@@ -1,0 +1,878 @@
+import React, { useEffect, useState } from 'react';
+import {
+  Check,
+  Download,
+  KeyRound,
+  LogOut,
+  Moon,
+  Palette,
+  Save,
+  Sun,
+  Trash2,
+  UserCog,
+  Volume2,
+} from 'lucide-react';
+import { playSound } from '../../utils/sound';
+import type {
+  AccentId,
+  AccountPreferences,
+  AccountProfile,
+  ColorMode,
+  DensityMode,
+  UserPortalCache,
+} from '../../types/portal';
+
+async function safeReadJson<T>(res: Response): Promise<T | null> {
+  try {
+    return (await res.json()) as T;
+  } catch {
+    return null;
+  }
+}
+
+interface AccountTabProps {
+  token: string;
+  account: AccountProfile;
+  cache: UserPortalCache;
+  onAccountUpdated: (updated: AccountProfile) => void;
+  onUpdateGoal: (goal: string) => void;
+  onClearedData: () => void;
+  onDeletedAccount: () => void;
+  onLogout: () => void;
+  onNotify: (msg: string) => void;
+}
+
+const ACCENT_OPTIONS: Array<{ id: AccentId; label: string; swatch: string }> = [
+  { id: 'forest', label: 'Forest', swatch: '#166534' },
+  { id: 'cobalt', label: 'Cobalt', swatch: '#1d4ed8' },
+  { id: 'ochre', label: 'Ochre', swatch: '#b45309' },
+  { id: 'crimson', label: 'Crimson', swatch: '#be123c' },
+  { id: 'plum', label: 'Plum', swatch: '#6d28d9' },
+];
+
+const SUBJECT_CHOICES = [
+  { code: '9701', label: 'Chemistry (9701)' },
+  { code: '9702', label: 'Physics (9702)' },
+  { code: '9709', label: 'Mathematics (9709)' },
+  { code: '9608', label: 'Computer Science (9608)' },
+  { code: '9618', label: 'Computer Science (9618)' },
+];
+
+export const AccountTab: React.FC<AccountTabProps> = ({
+  token,
+  account,
+  cache,
+  onAccountUpdated,
+  onUpdateGoal,
+  onClearedData,
+  onDeletedAccount,
+  onLogout,
+  onNotify,
+}) => {
+  const [name, setName] = useState(account.name);
+  const [email, setEmail] = useState(account.email);
+  const [bio, setBio] = useState(account.bio);
+  const [examSessionLabel, setExamSessionLabel] = useState(account.examSessionLabel);
+  const [examTargetDate, setExamTargetDate] = useState(account.examTargetDate);
+  const [targetSubjects, setTargetSubjects] = useState<string[]>(account.targetSubjects);
+  const [prefs, setPrefs] = useState<AccountPreferences>(account.preferences);
+  const [weeklyGoal, setWeeklyGoal] = useState(cache.goal || '5');
+
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [pendingPreviewUrl, setPendingPreviewUrl] = useState<string | null>(null);
+  const [resendingPending, setResendingPending] = useState(false);
+
+  // Security / Password
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmNewPassword, setConfirmNewPassword] = useState('');
+  const [savingPassword, setSavingPassword] = useState(false);
+
+  // Danger Zone
+  const [confirmClearOpen, setConfirmClearOpen] = useState(false);
+  const [clearingData, setClearingData] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deletePassword, setDeletePassword] = useState('');
+  const [deleting, setDeleting] = useState(false);
+
+  useEffect(() => {
+    setName(account.name);
+    setEmail(account.email);
+    setBio(account.bio);
+    setExamSessionLabel(account.examSessionLabel);
+    setExamTargetDate(account.examTargetDate);
+    setTargetSubjects(account.targetSubjects);
+    setPrefs(account.preferences);
+  }, [account]);
+
+  useEffect(() => {
+    setWeeklyGoal(cache.goal || '5');
+  }, [cache.goal]);
+
+  const toggleSubject = (code: string) => {
+    setTargetSubjects((prev) => {
+      if (prev.includes(code)) {
+        if (prev.length === 1) {
+          onNotify('Keep at least one target subject selected.');
+          return prev;
+        }
+        return prev.filter((c) => c !== code);
+      }
+      return [...prev, code];
+    });
+  };
+
+  const patchAccount = async (
+    payload: Record<string, unknown>,
+    successMsg: string
+  ): Promise<boolean> => {
+    const res = await fetch('/api/account', {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(payload),
+    });
+
+    const data =
+      (await safeReadJson<{
+        account?: AccountProfile;
+        emailChangePending?: boolean;
+        deliveryMode?: 'email' | 'preview';
+        previewVerifyUrl?: string;
+        error?: string;
+      }>(res)) || {};
+    if (!res.ok || !data.account) {
+      if (data.account) onAccountUpdated(data.account);
+      onNotify(data.error || `Could not update account (HTTP ${res.status}).`);
+      return false;
+    }
+
+    onAccountUpdated(data.account);
+    if (data.emailChangePending) {
+      setPendingPreviewUrl(data.previewVerifyUrl || null);
+      onNotify(
+        data.deliveryMode === 'email'
+          ? `Confirmation email sent to ${data.account.pendingEmail}. Click the email link to switch addresses.`
+          : `Email change saved as pending. Use the confirmation button below to verify ${data.account.pendingEmail}.`
+      );
+    } else {
+      onNotify(successMsg);
+    }
+    return true;
+  };
+
+  const handleSaveProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingProfile(true);
+    try {
+      const ok = await patchAccount(
+        {
+          name,
+          email,
+          bio,
+          examSessionLabel,
+          examTargetDate,
+          targetSubjects,
+          preferences: prefs,
+        },
+        'Profile and workspace settings saved.'
+      );
+      if (ok) {
+        const g = parseInt(weeklyGoal, 10);
+        if (!Number.isNaN(g) && g > 0) {
+          onUpdateGoal(String(g));
+        }
+      }
+    } finally {
+      setSavingProfile(false);
+    }
+  };
+
+  const handleResendPendingEmail = async () => {
+    if (!account.pendingEmail) return;
+    setResendingPending(true);
+    try {
+      const res = await fetch('/api/auth', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'resend_verification',
+          email: account.pendingEmail,
+        }),
+      });
+      const data =
+        (await safeReadJson<{
+          previewVerifyUrl?: string;
+          message?: string;
+          error?: string;
+        }>(res)) || {};
+      if (!res.ok) {
+        onNotify(data.error || 'Could not resend confirmation email.');
+        return;
+      }
+      if (data.previewVerifyUrl) {
+        setPendingPreviewUrl(data.previewVerifyUrl);
+      }
+      onNotify(data.message || 'Verification email resent.');
+    } finally {
+      setResendingPending(false);
+    }
+  };
+
+  const handleConfirmPendingPreview = async () => {
+    if (!pendingPreviewUrl) return;
+    try {
+      const parsed = new URL(pendingPreviewUrl, window.location.origin);
+      if (parsed.origin !== window.location.origin) return;
+      const verifyToken = parsed.searchParams.get('verify_token');
+      if (!verifyToken) return;
+      const res = await fetch('/api/auth', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'verify_email', token: verifyToken }),
+      });
+      const data =
+        (await safeReadJson<{ account?: AccountProfile; error?: string }>(res)) || {};
+      if (!res.ok || !data.account) {
+        onNotify(data.error || 'Verification failed.');
+        return;
+      }
+      setPendingPreviewUrl(null);
+      onAccountUpdated(data.account);
+      onNotify('New email address confirmed.');
+    } catch {
+      onNotify('Could not verify email.');
+    }
+  };
+
+  const handleInstantPreference = (nextPrefs: AccountPreferences) => {
+    setPrefs(nextPrefs);
+    void patchAccount({ preferences: nextPrefs }, 'Workspace appearance updated.');
+  };
+
+  const handleChangePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (newPassword.length < 6) {
+      onNotify('New password must be at least 6 characters.');
+      return;
+    }
+    if (newPassword !== confirmNewPassword) {
+      onNotify('New password confirmation does not match.');
+      return;
+    }
+    setSavingPassword(true);
+    try {
+      const ok = await patchAccount(
+        { currentPassword, newPassword },
+        'Password updated successfully.'
+      );
+      if (ok) {
+        setCurrentPassword('');
+        setNewPassword('');
+        setConfirmNewPassword('');
+      }
+    } finally {
+      setSavingPassword(false);
+    }
+  };
+
+  const handleExportBackup = () => {
+    const backup = {
+      account: {
+        name: account.name,
+        email: account.email,
+        examSessionLabel: account.examSessionLabel,
+        examTargetDate: account.examTargetDate,
+        targetSubjects: account.targetSubjects,
+      },
+      studyData: cache,
+    };
+    const blob = new Blob([JSON.stringify(backup, null, 2)], {
+      type: 'application/json',
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `alevel_desk_export_${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleClearStudyData = async () => {
+    setClearingData(true);
+    try {
+      const res = await fetch('/api/account', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ action: 'clear_data' }),
+      });
+      if (!res.ok) {
+        onNotify('Failed to clear study progress.');
+        return;
+      }
+      setConfirmClearOpen(false);
+      onClearedData();
+      onNotify('All study logs and topic ratings cleared.');
+    } finally {
+      setClearingData(false);
+    }
+  };
+
+  const handleDeleteAccount = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!deletePassword) {
+      onNotify('Enter your current password to confirm account deletion.');
+      return;
+    }
+    setDeleting(true);
+    try {
+      const res = await fetch('/api/account', {
+        method: 'DELETE',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ password: deletePassword }),
+      });
+      const data =
+        (await safeReadJson<{ deleted?: boolean; error?: string }>(res)) || {};
+      if (!res.ok || !data.deleted) {
+        onNotify(data.error || 'Could not delete account.');
+        return;
+      }
+      onDeletedAccount();
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  return (
+    <section className="space-y-8">
+      <div className="border-b border-stone-200 dark:border-stone-800 pb-5 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+        <div>
+          <p className="text-xs font-mono uppercase tracking-widest text-stone-500 dark:text-stone-400">
+            Account &amp; Workspace Settings
+          </p>
+          <h2 className="font-display text-2xl sm:text-3xl font-semibold text-stone-900 dark:text-stone-50 mt-1">
+            {account.name}
+          </h2>
+          <p className="text-xs text-stone-500 dark:text-stone-400 font-mono mt-1">
+            {account.email} · {account.emailVerified !== false ? 'Verified' : 'Unverified'} · Joined{' '}
+            {new Date(account.createdAt).toLocaleDateString()}
+          </p>
+          {account.pendingEmail && (
+            <div className="mt-2.5 flex flex-wrap items-center gap-2 text-xs text-amber-800 dark:text-amber-300">
+              <span>
+                Pending switch to <strong className="font-mono">{account.pendingEmail}</strong>
+              </span>
+              <button
+                type="button"
+                disabled={resendingPending}
+                onClick={handleResendPendingEmail}
+                className="px-2.5 py-1 bg-amber-100 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-700 rounded-md font-semibold cursor-pointer"
+              >
+                {resendingPending ? 'Sending...' : 'Resend Email'}
+              </button>
+              {pendingPreviewUrl && (
+                <button
+                  type="button"
+                  onClick={handleConfirmPendingPreview}
+                  className="px-2.5 py-1 bg-[var(--accent-solid)] text-[var(--accent-fg)] rounded-md font-semibold cursor-pointer"
+                >
+                  Confirm New Email (Preview)
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+
+        <button
+          type="button"
+          onClick={onLogout}
+          className="px-4 py-2 bg-white dark:bg-[#14171D] border border-stone-300 dark:border-stone-700 hover:border-stone-500 text-stone-800 dark:text-stone-200 text-xs font-semibold rounded-lg inline-flex items-center gap-2 self-start sm:self-auto cursor-pointer"
+        >
+          <LogOut className="w-3.5 h-3.5" />
+          <span>Sign Out</span>
+        </button>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+        {/* Left column: Quick Appearance Customizer */}
+        <div className="lg:col-span-4 space-y-6">
+          <div className="bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 rounded-xl p-5 space-y-5">
+            <div className="flex items-center gap-2 border-b border-stone-200 dark:border-stone-800 pb-3">
+              <Palette className="w-4 h-4 text-[var(--accent-ink)]" />
+              <h3 className="text-sm font-semibold text-stone-900 dark:text-stone-100">
+                Theme &amp; Appearance
+              </h3>
+            </div>
+
+            <div className="space-y-2">
+              <label className="block text-xs font-medium text-stone-600 dark:text-stone-400">
+                Surface Mode
+              </label>
+              <div className="grid grid-cols-2 gap-2">
+                {(['light', 'dark'] as ColorMode[]).map((mode) => {
+                  const active = prefs.colorMode === mode;
+                  return (
+                    <button
+                      key={mode}
+                      type="button"
+                      onClick={() =>
+                        handleInstantPreference({ ...prefs, colorMode: mode })
+                      }
+                      className={`py-2 px-3 rounded-lg border text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                        active
+                          ? 'bg-[var(--accent-solid)] text-[var(--accent-fg)] border-transparent'
+                          : 'bg-[#FAF8F4] dark:bg-[#0D1015] border-stone-200 dark:border-stone-800 text-stone-700 dark:text-stone-300'
+                      }`}
+                    >
+                      {mode === 'light' ? (
+                        <Sun className="w-3.5 h-3.5" />
+                      ) : (
+                        <Moon className="w-3.5 h-3.5" />
+                      )}
+                      <span>{mode === 'light' ? 'Paper Light' : 'Ink Dark'}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <label className="block text-xs font-medium text-stone-600 dark:text-stone-400">
+                Accent Ink
+              </label>
+              <div className="grid grid-cols-2 gap-2">
+                {ACCENT_OPTIONS.map((opt) => {
+                  const active = prefs.accent === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() =>
+                        handleInstantPreference({ ...prefs, accent: opt.id })
+                      }
+                      className={`py-2 px-3 rounded-lg border text-xs font-medium inline-flex items-center gap-2 cursor-pointer transition-colors ${
+                        active
+                          ? 'border-[var(--accent-solid)] bg-[var(--accent-wash)] text-stone-900 dark:text-white font-semibold'
+                          : 'border-stone-200 dark:border-stone-800 bg-[#FAF8F4] dark:bg-[#0D1015] text-stone-700 dark:text-stone-300'
+                      }`}
+                    >
+                      <span
+                        className="w-3 h-3 rounded-sm shrink-0"
+                        style={{ backgroundColor: opt.swatch }}
+                        aria-hidden="true"
+                      />
+                      <span>{opt.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <label className="block text-xs font-medium text-stone-600 dark:text-stone-400">
+                Layout Density
+              </label>
+              <div className="grid grid-cols-2 gap-2">
+                {(['comfortable', 'compact'] as DensityMode[]).map((d) => {
+                  const active = prefs.density === d;
+                  return (
+                    <button
+                      key={d}
+                      type="button"
+                      onClick={() =>
+                        handleInstantPreference({ ...prefs, density: d })
+                      }
+                      className={`py-2 px-3 rounded-lg border text-xs font-semibold capitalize cursor-pointer ${
+                        active
+                          ? 'bg-[var(--accent-solid)] text-[var(--accent-fg)] border-transparent'
+                          : 'bg-[#FAF8F4] dark:bg-[#0D1015] border-stone-200 dark:border-stone-800 text-stone-700 dark:text-stone-300'
+                      }`}
+                    >
+                      {d}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="space-y-2 pt-2 border-t border-stone-200 dark:border-stone-800">
+              <label className="block text-xs font-medium text-stone-600 dark:text-stone-400">
+                Default Study Timer Preset
+              </label>
+              <div className="flex flex-wrap gap-1.5">
+                {[45, 60, 75, 90, 120].map((mins) => (
+                  <button
+                    key={mins}
+                    type="button"
+                    onClick={() =>
+                      handleInstantPreference({
+                        ...prefs,
+                        defaultTimerMinutes: mins,
+                      })
+                    }
+                    className={`px-2.5 py-1 rounded-md text-xs font-mono cursor-pointer border ${
+                      prefs.defaultTimerMinutes === mins
+                        ? 'bg-[var(--accent-solid)] text-[var(--accent-fg)] border-transparent font-semibold'
+                        : 'bg-[#FAF8F4] dark:bg-[#0D1015] border-stone-200 dark:border-stone-800 text-stone-700 dark:text-stone-300'
+                    }`}
+                  >
+                    {mins}m
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <label className="flex items-center justify-between gap-3 pt-2 border-t border-stone-200 dark:border-stone-800 cursor-pointer">
+              <span className="text-xs text-stone-700 dark:text-stone-300">
+                Notify when timer finishes
+              </span>
+              <input
+                type="checkbox"
+                checked={prefs.timerAlert}
+                onChange={(e) =>
+                  handleInstantPreference({
+                    ...prefs,
+                    timerAlert: e.target.checked,
+                  })
+                }
+                className="w-4 h-4 accent-[var(--accent-solid)]"
+              />
+            </label>
+
+            <div className="pt-2 border-t border-stone-200 dark:border-stone-800 space-y-2.5">
+              <label className="flex items-center justify-between gap-3 cursor-pointer">
+                <span className="text-xs text-stone-700 dark:text-stone-300">
+                  Sound notifications (chimes)
+                </span>
+                <input
+                  type="checkbox"
+                  checked={prefs.soundEnabled !== false}
+                  onChange={(e) => {
+                    const enabled = e.target.checked;
+                    handleInstantPreference({
+                      ...prefs,
+                      soundEnabled: enabled,
+                    });
+                    if (enabled) playSound('success', true);
+                  }}
+                  className="w-4 h-4 accent-[var(--accent-solid)]"
+                />
+              </label>
+
+              <button
+                type="button"
+                onClick={() => playSound('timer', true)}
+                className="w-full py-1.5 px-3 bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-200 dark:border-stone-800 hover:border-[var(--accent-solid)] rounded-lg text-xs font-medium text-stone-700 dark:text-stone-300 inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <Volume2 className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
+                <span>Test Notification Chime</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Right column: Profile, Security, Danger Zone */}
+        <div className="lg:col-span-8 space-y-8">
+          <form
+            onSubmit={handleSaveProfile}
+            className="bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 rounded-xl p-6 space-y-5"
+          >
+            <div className="flex items-center gap-2 border-b border-stone-200 dark:border-stone-800 pb-3">
+              <UserCog className="w-4 h-4 text-[var(--accent-ink)]" />
+              <h3 className="text-sm font-semibold text-stone-900 dark:text-stone-100">
+                Profile &amp; Exam Customization
+              </h3>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-medium text-stone-600 dark:text-stone-400 mb-1">
+                  Display Name
+                </label>
+                <input
+                  type="text"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  className="w-full bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-300 dark:border-stone-700 text-sm rounded-lg px-3 py-2 text-stone-900 dark:text-stone-100 focus:outline-none focus:border-[var(--accent-solid)]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-stone-600 dark:text-stone-400 mb-1">
+                  Email Address
+                </label>
+                <input
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  className="w-full bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-300 dark:border-stone-700 text-sm rounded-lg px-3 py-2 text-stone-900 dark:text-stone-100 focus:outline-none focus:border-[var(--accent-solid)]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-stone-600 dark:text-stone-400 mb-1">
+                  Exam Series Label
+                </label>
+                <input
+                  type="text"
+                  placeholder="e.g. May/June 2027"
+                  value={examSessionLabel}
+                  onChange={(e) => setExamSessionLabel(e.target.value)}
+                  className="w-full bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-300 dark:border-stone-700 text-sm rounded-lg px-3 py-2 text-stone-900 dark:text-stone-100 focus:outline-none focus:border-[var(--accent-solid)]"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-stone-600 dark:text-stone-400 mb-1">
+                    Countdown Date
+                  </label>
+                  <input
+                    type="date"
+                    value={examTargetDate}
+                    onChange={(e) => setExamTargetDate(e.target.value)}
+                    className="w-full bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-300 dark:border-stone-700 text-xs rounded-lg px-2.5 py-2 text-stone-900 dark:text-stone-100 focus:outline-none focus:border-[var(--accent-solid)]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-stone-600 dark:text-stone-400 mb-1">
+                    Weekly Goal
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={50}
+                    value={weeklyGoal}
+                    onChange={(e) => setWeeklyGoal(e.target.value)}
+                    className="w-full bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-300 dark:border-stone-700 text-sm font-mono rounded-lg px-3 py-2 text-stone-900 dark:text-stone-100 focus:outline-none focus:border-[var(--accent-solid)]"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-stone-600 dark:text-stone-400 mb-1">
+                Study Focus / Personal Note
+              </label>
+              <textarea
+                rows={2}
+                placeholder="e.g. Targeting A* in 9701 & 9709; focus on Organic Synthesis and Mechanics."
+                value={bio}
+                onChange={(e) => setBio(e.target.value)}
+                className="w-full bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-300 dark:border-stone-700 text-sm rounded-lg px-3 py-2 text-stone-900 dark:text-stone-100 focus:outline-none focus:border-[var(--accent-solid)]"
+              />
+            </div>
+
+            <div className="space-y-2">
+              <label className="block text-xs font-medium text-stone-600 dark:text-stone-400">
+                My Registered Subjects (sets workspace defaults)
+              </label>
+              <div className="flex flex-wrap gap-2">
+                {SUBJECT_CHOICES.map((sub) => {
+                  const selected = targetSubjects.includes(sub.code);
+                  return (
+                    <button
+                      key={sub.code}
+                      type="button"
+                      onClick={() => toggleSubject(sub.code)}
+                      className={`px-3 py-1.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                        selected
+                          ? 'bg-[var(--accent-wash)] border-[var(--accent-solid)] text-stone-900 dark:text-white font-semibold'
+                          : 'bg-[#FAF8F4] dark:bg-[#0D1015] border-stone-200 dark:border-stone-800 text-stone-600 dark:text-stone-400'
+                      }`}
+                    >
+                      {selected && <Check className="w-3 h-3 text-[var(--accent-ink)]" />}
+                      <span>{sub.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="pt-2 flex justify-end border-t border-stone-200 dark:border-stone-800">
+              <button
+                type="submit"
+                disabled={savingProfile}
+                className="px-5 py-2 bg-[var(--accent-solid)] text-[var(--accent-fg)] text-xs font-semibold rounded-lg inline-flex items-center gap-2 cursor-pointer disabled:opacity-60"
+              >
+                <Save className="w-3.5 h-3.5" />
+                <span>{savingProfile ? 'Saving...' : 'Save Profile Changes'}</span>
+              </button>
+            </div>
+          </form>
+
+          {/* Security: Password */}
+          <form
+            onSubmit={handleChangePassword}
+            className="bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 rounded-xl p-6 space-y-4"
+          >
+            <div className="flex items-center gap-2 border-b border-stone-200 dark:border-stone-800 pb-3">
+              <KeyRound className="w-4 h-4 text-[var(--accent-ink)]" />
+              <h3 className="text-sm font-semibold text-stone-900 dark:text-stone-100">
+                Change Password
+              </h3>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label className="block text-xs text-stone-600 dark:text-stone-400 mb-1">
+                  Current Password
+                </label>
+                <input
+                  type="password"
+                  value={currentPassword}
+                  onChange={(e) => setCurrentPassword(e.target.value)}
+                  className="w-full bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-300 dark:border-stone-700 text-sm rounded-lg px-3 py-2 text-stone-900 dark:text-stone-100 focus:outline-none focus:border-[var(--accent-solid)]"
+                />
+              </div>
+              <div>
+                <label className="block text-xs text-stone-600 dark:text-stone-400 mb-1">
+                  New Password
+                </label>
+                <input
+                  type="password"
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  className="w-full bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-300 dark:border-stone-700 text-sm rounded-lg px-3 py-2 text-stone-900 dark:text-stone-100 focus:outline-none focus:border-[var(--accent-solid)]"
+                />
+              </div>
+              <div>
+                <label className="block text-xs text-stone-600 dark:text-stone-400 mb-1">
+                  Confirm New Password
+                </label>
+                <input
+                  type="password"
+                  value={confirmNewPassword}
+                  onChange={(e) => setConfirmNewPassword(e.target.value)}
+                  className="w-full bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-300 dark:border-stone-700 text-sm rounded-lg px-3 py-2 text-stone-900 dark:text-stone-100 focus:outline-none focus:border-[var(--accent-solid)]"
+                />
+              </div>
+            </div>
+
+            <div className="flex justify-end">
+              <button
+                type="submit"
+                disabled={savingPassword}
+                className="px-4 py-2 bg-[#FAF8F4] dark:bg-[#1B1F27] border border-stone-300 dark:border-stone-700 hover:border-stone-500 text-stone-900 dark:text-stone-100 text-xs font-semibold rounded-lg cursor-pointer"
+              >
+                {savingPassword ? 'Updating...' : 'Update Password'}
+              </button>
+            </div>
+          </form>
+
+          {/* Data Management & Account Deletion */}
+          <div className="bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 rounded-xl p-6 space-y-5">
+            <div className="border-b border-stone-200 dark:border-stone-800 pb-3">
+              <h3 className="text-sm font-semibold text-stone-900 dark:text-stone-100">
+                Data &amp; Account Deletion
+              </h3>
+              <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5">
+                Export your progress archive, reset study records, or permanently remove your account.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap gap-3">
+              <button
+                type="button"
+                onClick={handleExportBackup}
+                className="px-4 py-2 bg-[#FAF8F4] dark:bg-[#1B1F27] border border-stone-300 dark:border-stone-700 text-stone-800 dark:text-stone-200 text-xs font-semibold rounded-lg inline-flex items-center gap-2 cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Download Full Archive</span>
+              </button>
+
+              {!confirmClearOpen ? (
+                <button
+                  type="button"
+                  onClick={() => setConfirmClearOpen(true)}
+                  className="px-4 py-2 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300 text-xs font-semibold rounded-lg cursor-pointer"
+                >
+                  Reset Study Progress
+                </button>
+              ) : (
+                <div className="flex items-center gap-2 bg-amber-50 dark:bg-amber-950/30 border border-amber-300 dark:border-amber-800 rounded-lg px-3 py-1.5">
+                  <span className="text-xs text-amber-900 dark:text-amber-200">
+                    Clear all logs &amp; topics?
+                  </span>
+                  <button
+                    type="button"
+                    disabled={clearingData}
+                    onClick={handleClearStudyData}
+                    className="px-2.5 py-1 bg-amber-600 text-white text-xs font-semibold rounded cursor-pointer"
+                  >
+                    {clearingData ? 'Clearing...' : 'Confirm'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmClearOpen(false)}
+                    className="px-2 py-1 text-xs text-stone-600 dark:text-stone-300 cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              )}
+
+              {!deleteOpen && (
+                <button
+                  type="button"
+                  onClick={() => setDeleteOpen(true)}
+                  className="px-4 py-2 bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Delete Account</span>
+                </button>
+              )}
+            </div>
+
+            {deleteOpen && (
+              <form
+                onSubmit={handleDeleteAccount}
+                className="p-4 bg-rose-50 dark:bg-rose-950/25 border border-rose-200 dark:border-rose-800/70 rounded-xl space-y-3"
+              >
+                <p className="text-xs font-semibold text-rose-800 dark:text-rose-300">
+                  Confirm permanent deletion: all scores, topic ratings, and account settings will be erased.
+                </p>
+                <div className="flex flex-col sm:flex-row gap-2.5">
+                  <input
+                    type="password"
+                    placeholder="Enter your current password to confirm"
+                    value={deletePassword}
+                    onChange={(e) => setDeletePassword(e.target.value)}
+                    className="flex-1 bg-white dark:bg-[#0D1015] border border-rose-300 dark:border-rose-800 text-sm rounded-lg px-3 py-2 text-stone-900 dark:text-stone-100 focus:outline-none"
+                  />
+                  <div className="flex gap-2">
+                    <button
+                      type="submit"
+                      disabled={deleting}
+                      className="px-4 py-2 bg-rose-700 hover:bg-rose-800 text-white text-xs font-semibold rounded-lg cursor-pointer disabled:opacity-60"
+                    >
+                      {deleting ? 'Deleting...' : 'Permanently Delete'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDeleteOpen(false);
+                        setDeletePassword('');
+                      }}
+                      className="px-3 py-2 bg-white dark:bg-[#1B1F27] border border-stone-300 dark:border-stone-700 text-xs font-medium rounded-lg text-stone-700 dark:text-stone-300 cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              </form>
+            )}
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+};

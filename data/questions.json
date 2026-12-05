@@ -1,0 +1,68 @@
+[
+  {
+    "id": "sample_9701_q1",
+    "subject_code": "9701",
+    "paper": "1",
+    "paper_code": "9701_sample_12",
+    "topic": "Chemical energetics",
+    "q_image_path": "resources/Alevel/samples/sample_9701_q1_q.png",
+    "ms_image_path": "resources/Alevel/samples/sample_9701_q1_ms.png",
+    "answer": "B",
+    "answer_status": "Sample Verified"
+  },
+  {
+    "id": "sample_9701_q2",
+    "subject_code": "9701",
+    "paper": "2",
+    "paper_code": "9701_sample_22",
+    "topic": "Equilibria",
+    "q_image_path": "resources/Alevel/samples/sample_9701_q2_q.png",
+    "ms_image_path": "resources/Alevel/samples/sample_9701_q2_ms.png",
+    "answer": "Kc increases with temperature",
+    "answer_status": "Sample Verified"
+  },
+  {
+    "id": "sample_9702_q1",
+    "subject_code": "9702",
+    "paper": "1",
+    "paper_code": "9702_sample_12",
+    "topic": "Kinematics",
+    "q_image_path": "resources/Alevel/samples/sample_9702_q1_q.png",
+    "ms_image_path": "resources/Alevel/samples/sample_9702_q1_ms.png",
+    "answer": "C",
+    "answer_status": "Sample Verified"
+  },
+  {
+    "id": "sample_9702_q2",
+    "subject_code": "9702",
+    "paper": "2",
+    "paper_code": "9702_sample_22",
+    "topic": "Waves",
+    "q_image_path": "resources/Alevel/samples/sample_9702_q2_q.png",
+    "ms_image_path": "resources/Alevel/samples/sample_9702_q2_ms.png",
+    "answer": "0.40 m",
+    "answer_status": "Sample Verified"
+  },
+  {
+    "id": "sample_9709_q1",
+    "subject_code": "9709",
+    "paper": "1",
+    "paper_code": "9709_sample_12",
+    "topic": "Differentiation",
+    "q_image_path": "resources/Alevel/samples/sample_9709_q1_q.png",
+    "ms_image_path": "resources/Alevel/samples/sample_9709_q1_ms.png",
+    "answer": "x = 2",
+    "answer_status": "Sample Verified"
+  },
+  {
+    "id": "sample_9608_q1",
+    "subject_code": "9608",
+    "paper": "1",
+    "paper_code": "9608_sample_12",
+    "topic": "Information representation",
+    "q_image_path": "resources/Alevel/samples/sample_9608_q1_q.png",
+    "ms_image_path": "resources/Alevel/samples/sample_9608_q1_ms.png",
+    "answer": "0xAF",
+    "answer_status": "Sample Verified"
+  }
+]

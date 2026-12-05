@@ -1,0 +1,647 @@
+import React, { useMemo, useState } from 'react';
+import {
+  AlertTriangle,
+  BookMarked,
+  Clock,
+  Copy,
+  Download,
+  FileInput,
+  Pencil,
+  Plus,
+  Star,
+  Trash2,
+  Upload,
+} from 'lucide-react';
+import {
+  CartesianGrid,
+  Line,
+  LineChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
+import { getLetterGrade } from '../../data/studyData';
+import type { FlaggedPaper, PaperLog, TopicConfidence, UserPortalCache } from '../../types/portal';
+import { PromptModal } from '../Modals';
+
+interface StatsTabProps {
+  currentUserName: string;
+  cache: UserPortalCache;
+  onUpdateGoal: (goal: string) => void;
+  onAddStudyMinutes: (minutes: number, dateKey?: string) => void;
+  onDeleteLog: (id: number) => void;
+  onToggleFlag: (code: string, name: string) => void;
+  onImportPeer: (peerUser: string, peerLogs: PaperLog[]) => void;
+  onRestoreBackup: (data: UserPortalCache) => void;
+  onNotify: (msg: string) => void;
+}
+
+function toLocalDateKey(date: Date): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function formatMinutesLabel(totalMinutes: number): string {
+  if (totalMinutes < 60) return `${totalMinutes}m`;
+  const hrs = Math.floor(totalMinutes / 60);
+  const rem = totalMinutes % 60;
+  return rem === 0 ? `${hrs}h` : `${hrs}h ${rem}m`;
+}
+
+function encodeSnippet(payload: unknown): string {
+  const json = JSON.stringify(payload);
+  const bytes = new TextEncoder().encode(json);
+  let binary = '';
+  bytes.forEach((b) => {
+    binary += String.fromCharCode(b);
+  });
+  return btoa(binary);
+}
+
+function decodeSnippet(raw: string): unknown {
+  const binary = atob(raw.trim());
+  const bytes = Uint8Array.from(binary, (c) => c.charCodeAt(0));
+  const json = new TextDecoder().decode(bytes);
+  return JSON.parse(json);
+}
+
+export const StatsTab: React.FC<StatsTabProps> = ({
+  currentUserName,
+  cache,
+  onUpdateGoal,
+  onAddStudyMinutes,
+  onDeleteLog,
+  onToggleFlag,
+  onImportPeer,
+  onRestoreBackup,
+  onNotify,
+}) => {
+  const [goalModalOpen, setGoalModalOpen] = useState(false);
+  const [snippetModalOpen, setSnippetModalOpen] = useState(false);
+  const [logMinutes, setLogMinutes] = useState('45');
+  const [logDateKey, setLogDateKey] = useState(() => toLocalDateKey(new Date()));
+
+  const logs: PaperLog[] = cache.logs || [];
+  const flagged: FlaggedPaper[] = cache.flagged || [];
+  const topics = cache.topics || {};
+  const goalTarget = parseInt(cache.goal || '5', 10) || 5;
+  const streak = cache.streak || 0;
+  const peerData = cache.peer_data || {};
+  const studyMinutesMap = cache.study_minutes || {};
+
+  const last7Days = useMemo(() => {
+    const out: Array<{
+      dateKey: string;
+      shortDay: string;
+      fullLabel: string;
+      minutes: number;
+    }> = [];
+    for (let offset = 6; offset >= 0; offset--) {
+      const d = new Date();
+      d.setDate(d.getDate() - offset);
+      const dateKey = toLocalDateKey(d);
+      const shortDay = d.toLocaleDateString(undefined, { weekday: 'short' });
+      const fullLabel = d.toLocaleDateString(undefined, {
+        weekday: 'short',
+        month: 'short',
+        day: 'numeric',
+      });
+      out.push({
+        dateKey,
+        shortDay,
+        fullLabel,
+        minutes: Number(studyMinutesMap[dateKey] || 0),
+      });
+    }
+    return out;
+  }, [studyMinutesMap]);
+
+  const total7dMinutes = useMemo(
+    () => last7Days.reduce((acc, item) => acc + item.minutes, 0),
+    [last7Days]
+  );
+  const avg7dMinutes = Math.round(total7dMinutes / 7);
+
+  const avgPct =
+    logs.length > 0
+      ? Math.round(
+          (logs.reduce((acc, l) => acc + (l.total > 0 ? l.marks / l.total : 0), 0) / logs.length) *
+            100
+        )
+      : 0;
+  const gradeInfo = logs.length > 0 ? getLetterGrade(avgPct) : null;
+
+  const weakTopics: string[] = [];
+  Object.entries(topics).forEach(([sub, map]) => {
+    Object.entries(map).forEach(([topic, status]) => {
+      if ((status as TopicConfidence) === 'weak') {
+        weakTopics.push(`[${sub}] ${topic}`);
+      }
+    });
+  });
+
+  const logsWithNotes = logs.filter((l) => l.notes && l.notes.trim() !== '');
+
+  const handleLogDurationSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const parsed = parseInt(logMinutes, 10);
+    if (Number.isNaN(parsed) || parsed <= 0 || parsed > 720) {
+      onNotify('Enter a study session duration between 1 and 720 minutes.');
+      return;
+    }
+    onAddStudyMinutes(parsed, logDateKey);
+  };
+
+  const handleCopySnippet = async () => {
+    const snippet = encodeSnippet({ user: currentUserName, logs });
+    try {
+      await navigator.clipboard.writeText(snippet);
+      onNotify('Copied your score snippet to clipboard.');
+    } catch {
+      onNotify('Could not copy automatically. Please allow clipboard access.');
+    }
+  };
+
+  const handleImportSnippet = (rawInput: string) => {
+    setSnippetModalOpen(false);
+    if (!rawInput.trim()) return;
+    try {
+      const parsed = decodeSnippet(rawInput) as { user?: string; logs?: PaperLog[] };
+      if (parsed && parsed.user && Array.isArray(parsed.logs)) {
+        onImportPeer(parsed.user, parsed.logs);
+        onNotify(`Imported stats for ${parsed.user}.`);
+      } else {
+        onNotify('Invalid snippet format.');
+      }
+    } catch {
+      onNotify('Invalid snippet code.');
+    }
+  };
+
+  const handleExportBackup = () => {
+    const backupData = {
+      user: currentUserName,
+      logs,
+      flagged,
+      topics,
+      study_minutes: studyMinutesMap,
+      goal: String(goalTarget),
+    };
+    const blob = new Blob([JSON.stringify(backupData, null, 2)], {
+      type: 'application/json',
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `alevel_portal_backup_${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleRestoreFile = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      try {
+        const parsed = JSON.parse(String(e.target?.result || '{}')) as UserPortalCache;
+        onRestoreBackup(parsed);
+        onNotify('Successfully restored portal progress from backup.');
+      } catch {
+        onNotify('Invalid backup JSON file.');
+      }
+    };
+    reader.readAsText(file);
+    event.target.value = '';
+  };
+
+  return (
+    <section className="space-y-8">
+      <div className="border-b border-stone-200 dark:border-stone-800 pb-4">
+        <p className="text-xs font-mono uppercase tracking-widest text-stone-500 dark:text-stone-400">
+          Performance Ledger
+        </p>
+        <h2 className="font-display text-2xl font-semibold text-stone-900 dark:text-stone-50 mt-0.5">
+          Study Progress &amp; Analytics
+        </h2>
+      </div>
+
+      {/* Single-elevation unified KPI strip */}
+      <div className="bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 rounded-xl grid grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-stone-200 dark:divide-stone-800">
+        <div className="p-5">
+          <p className="text-xs text-stone-500 dark:text-stone-400">Attempted Papers</p>
+          <p className="text-2xl font-bold font-mono tabular-nums text-stone-900 dark:text-stone-50 mt-1">
+            {logs.length}
+          </p>
+        </div>
+
+        <div className="p-5">
+          <p className="text-xs text-stone-500 dark:text-stone-400">Average Score &amp; Grade</p>
+          <div className="flex items-baseline gap-2.5 mt-1">
+            <p className="text-2xl font-bold font-mono tabular-nums text-[var(--accent-ink)]">
+              {avgPct}%
+            </p>
+            <span
+              className={`text-xs font-mono font-bold ${
+                gradeInfo ? gradeInfo.colorClass : 'text-stone-400'
+              }`}
+            >
+              {gradeInfo ? `Grade ${gradeInfo.grade}` : 'No data'}
+            </span>
+          </div>
+        </div>
+
+        <div className="p-5">
+          <p className="text-xs text-stone-500 dark:text-stone-400">Weekly Paper Goal</p>
+          <div className="flex items-center justify-between mt-1">
+            <p className="text-2xl font-bold font-mono tabular-nums text-stone-900 dark:text-stone-50">
+              {logs.length} / {goalTarget}
+            </p>
+            <button
+              type="button"
+              onClick={() => setGoalModalOpen(true)}
+              aria-label="Edit weekly paper goal"
+              className="p-1 text-stone-400 hover:text-stone-900 dark:hover:text-white cursor-pointer"
+            >
+              <Pencil className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+
+        <div className="p-5">
+          <p className="text-xs text-stone-500 dark:text-stone-400">Study Streak</p>
+          <p className="text-2xl font-bold font-mono tabular-nums text-amber-700 dark:text-amber-400 mt-1">
+            {streak} {streak === 1 ? 'Day' : 'Days'}
+          </p>
+        </div>
+      </div>
+
+      {/* 7-Day Daily Study Duration Chart (Recharts) */}
+      <div className="bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 rounded-xl p-5 sm:p-6 space-y-5">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-stone-200 dark:border-stone-800 pb-4">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2">
+              <Clock className="w-4 h-4 text-[var(--accent-ink)]" />
+              <h3 className="text-sm font-semibold text-stone-900 dark:text-stone-100">
+                Daily Study Duration (Last 7 Days)
+              </h3>
+            </div>
+            <p className="text-xs text-stone-500 dark:text-stone-400 font-mono tabular-nums">
+              7-Day Total:{' '}
+              <strong className="text-[var(--accent-ink)]">
+                {formatMinutesLabel(total7dMinutes)}
+              </strong>{' '}
+              · Daily Avg:{' '}
+              <strong className="text-stone-900 dark:text-stone-100">
+                {formatMinutesLabel(avg7dMinutes)}
+              </strong>{' '}
+              · Recorded automatically by the header timer or logged manually.
+            </p>
+          </div>
+
+          <form
+            onSubmit={handleLogDurationSubmit}
+            className="flex flex-wrap items-center gap-2 shrink-0"
+          >
+            <select
+              value={logDateKey}
+              onChange={(e) => setLogDateKey(e.target.value)}
+              aria-label="Study session date"
+              className="bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-300 dark:border-stone-700 text-xs rounded-lg px-2.5 py-1.5 text-stone-900 dark:text-stone-100 focus:outline-none focus:border-[var(--accent-solid)]"
+            >
+              {last7Days.map((day) => (
+                <option key={day.dateKey} value={day.dateKey}>
+                  {day.fullLabel}
+                </option>
+              ))}
+            </select>
+            <input
+              type="number"
+              min={1}
+              max={720}
+              value={logMinutes}
+              onChange={(e) => setLogMinutes(e.target.value)}
+              aria-label="Study duration in minutes"
+              className="w-20 bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-300 dark:border-stone-700 text-xs font-mono rounded-lg px-2.5 py-1.5 text-stone-900 dark:text-stone-100 focus:outline-none focus:border-[var(--accent-solid)]"
+            />
+            <button
+              type="submit"
+              className="px-3 py-1.5 bg-[var(--accent-solid)] text-[var(--accent-fg)] text-xs font-semibold rounded-lg inline-flex items-center gap-1 cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Log Mins</span>
+            </button>
+          </form>
+        </div>
+
+        <div className="w-full h-64 min-w-0">
+          <ResponsiveContainer
+            width="100%"
+            height="100%"
+            minWidth={0}
+            minHeight={240}
+            initialDimension={{ width: 640, height: 256 }}
+          >
+            <LineChart data={last7Days} margin={{ top: 10, right: 16, left: -12, bottom: 0 }}>
+              <CartesianGrid
+                strokeDasharray="3 3"
+                vertical={false}
+                stroke="currentColor"
+                className="text-stone-200 dark:text-stone-800"
+              />
+              <XAxis
+                dataKey="shortDay"
+                tickLine={false}
+                axisLine={false}
+                tick={{ fill: '#78716c', fontSize: 11, fontFamily: 'var(--font-mono)' }}
+              />
+              <YAxis
+                allowDecimals={false}
+                tickLine={false}
+                axisLine={false}
+                unit="m"
+                tick={{ fill: '#78716c', fontSize: 11, fontFamily: 'var(--font-mono)' }}
+              />
+              <Tooltip
+                cursor={{ stroke: 'var(--accent-solid)', strokeOpacity: 0.35 }}
+                content={({ active, payload }) => {
+                  if (!active || !payload || payload.length === 0) return null;
+                  const item = payload[0].payload as {
+                    fullLabel: string;
+                    minutes: number;
+                  };
+                  return (
+                    <div className="bg-white dark:bg-[#0D1015] border border-stone-200 dark:border-stone-700 rounded-lg px-3 py-2 shadow-lg text-xs">
+                      <p className="text-stone-500 dark:text-stone-400">{item.fullLabel}</p>
+                      <p className="font-mono font-bold text-[var(--accent-ink)] mt-0.5">
+                        {formatMinutesLabel(item.minutes)} ({item.minutes} min)
+                      </p>
+                    </div>
+                  );
+                }}
+              />
+              <Line
+                type="monotone"
+                dataKey="minutes"
+                stroke="var(--accent-solid)"
+                strokeWidth={2.5}
+                dot={{
+                  r: 4,
+                  fill: 'var(--accent-solid)',
+                  strokeWidth: 2,
+                  stroke: '#14171D',
+                }}
+                activeDot={{
+                  r: 6,
+                  fill: 'var(--accent-ink)',
+                }}
+              />
+            </LineChart>
+          </ResponsiveContainer>
+        </div>
+      </div>
+
+      {/* Peer & Backup Strip */}
+      <div className="bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 p-5 rounded-xl space-y-4">
+        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
+          <div>
+            <h3 className="text-sm font-semibold text-stone-900 dark:text-stone-100">
+              Peer Comparison &amp; JSON Backup
+            </h3>
+            <p className="text-xs text-stone-500 dark:text-stone-400">
+              Share score snippets with classmates or restore from a saved JSON archive.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={handleCopySnippet}
+              className="px-3 py-1.5 bg-[var(--accent-solid)] text-[var(--accent-fg)] text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <Copy className="w-3.5 h-3.5" />
+              <span>Copy Snippet</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setSnippetModalOpen(true)}
+              className="px-3 py-1.5 bg-[#FAF8F4] dark:bg-[#1B1F27] border border-stone-300 dark:border-stone-700 text-stone-800 dark:text-stone-200 text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <FileInput className="w-3.5 h-3.5" />
+              <span>Import Peer</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleExportBackup}
+              className="px-3 py-1.5 bg-[#FAF8F4] dark:bg-[#1B1F27] border border-stone-300 dark:border-stone-700 text-stone-800 dark:text-stone-200 text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Backup JSON</span>
+            </button>
+            <label className="px-3 py-1.5 bg-[#FAF8F4] dark:bg-[#1B1F27] border border-stone-300 dark:border-stone-700 text-stone-800 dark:text-stone-200 text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 cursor-pointer">
+              <Upload className="w-3.5 h-3.5" />
+              <span>Restore JSON</span>
+              <input
+                type="file"
+                accept=".json"
+                onChange={handleRestoreFile}
+                className="hidden"
+              />
+            </label>
+          </div>
+        </div>
+
+        {Object.keys(peerData).length > 0 && (
+          <div className="divide-y divide-stone-200 dark:divide-stone-800 pt-2 border-t border-stone-200 dark:border-stone-800">
+            {Object.entries(peerData).map(([peerUser, pLogs]) => {
+              const pAvg =
+                pLogs.length > 0
+                  ? Math.round(
+                      (pLogs.reduce((a, l) => a + (l.total > 0 ? l.marks / l.total : 0), 0) /
+                        pLogs.length) *
+                        100
+                    )
+                  : 0;
+              const pGrade = getLetterGrade(pAvg);
+              return (
+                <div
+                  key={peerUser}
+                  className="py-2.5 flex justify-between items-center text-xs"
+                >
+                  <div>
+                    <span className="font-semibold text-stone-900 dark:text-stone-100 capitalize">
+                      {peerUser}
+                    </span>
+                    <span className="text-stone-500 dark:text-stone-400 font-mono ml-2">
+                      · {pLogs.length} papers
+                    </span>
+                  </div>
+                  <span className={`font-mono tabular-nums font-bold ${pGrade.colorClass}`}>
+                    {pAvg}% · Grade {pGrade.grade}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+        <div className="bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 rounded-xl p-5 space-y-3">
+          <h4 className="text-xs font-semibold text-amber-700 dark:text-amber-400 flex items-center gap-1.5 border-b border-stone-200 dark:border-stone-800 pb-2.5">
+            <Star className="w-3.5 h-3.5" />
+            <span>Flagged for Review</span>
+          </h4>
+          {flagged.length === 0 ? (
+            <p className="text-xs text-stone-500 dark:text-stone-400">
+              No papers flagged for review yet.
+            </p>
+          ) : (
+            <div className="divide-y divide-stone-200 dark:divide-stone-800 text-xs">
+              {flagged.map((f) => (
+                <div
+                  key={f.code}
+                  className="py-2.5 flex justify-between items-center gap-2"
+                >
+                  <span className="text-stone-800 dark:text-stone-200 truncate">{f.name}</span>
+                  <button
+                    type="button"
+                    onClick={() => onToggleFlag(f.code, f.name)}
+                    aria-label={`Remove ${f.name} from review list`}
+                    className="text-rose-600 dark:text-rose-400 cursor-pointer shrink-0"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 rounded-xl p-5 space-y-3">
+          <h4 className="text-xs font-semibold text-rose-700 dark:text-rose-400 flex items-center gap-1.5 border-b border-stone-200 dark:border-stone-800 pb-2.5">
+            <AlertTriangle className="w-3.5 h-3.5" />
+            <span>Focus Priority (Weak Topics)</span>
+          </h4>
+          {weakTopics.length === 0 ? (
+            <p className="text-xs text-stone-500 dark:text-stone-400">
+              No weak topics rated yet. Rate topics in the Topics tab.
+            </p>
+          ) : (
+            <div className="divide-y divide-stone-200 dark:divide-stone-800">
+              {weakTopics.map((wt) => (
+                <div
+                  key={wt}
+                  className="py-2 font-mono text-xs text-rose-700 dark:text-rose-300"
+                >
+                  {wt}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Mistakes Journal */}
+      <div className="bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 rounded-xl p-5 space-y-3">
+        <h4 className="text-xs font-semibold text-[var(--accent-ink)] flex items-center gap-1.5 border-b border-stone-200 dark:border-stone-800 pb-2.5">
+          <BookMarked className="w-3.5 h-3.5" />
+          <span>Mistakes &amp; Revision Journal</span>
+        </h4>
+        {logsWithNotes.length === 0 ? (
+          <p className="text-xs text-stone-500 dark:text-stone-400">
+            No revision notes added yet. Add notes when logging your scores.
+          </p>
+        ) : (
+          <div className="divide-y divide-stone-200 dark:divide-stone-800 text-xs">
+            {logsWithNotes.map((l) => (
+              <div key={l.id} className="py-3 space-y-1">
+                <div className="flex justify-between font-semibold text-stone-900 dark:text-stone-100 gap-3">
+                  <span>{l.name}</span>
+                  <span className="text-stone-500 font-mono tabular-nums shrink-0">{l.date}</span>
+                </div>
+                <p className="text-stone-600 dark:text-stone-400 leading-relaxed">{l.notes}</p>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Progress History Ledger */}
+      <div className="bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 rounded-xl overflow-hidden">
+        <div className="px-5 py-3.5 border-b border-stone-200 dark:border-stone-800 text-xs font-semibold text-stone-900 dark:text-stone-100">
+          Progress History
+        </div>
+        {logs.length === 0 ? (
+          <div className="p-8 text-center text-xs text-stone-500 dark:text-stone-400">
+            No practice papers completed yet. Log a score from the Practice tab to track your progress.
+          </div>
+        ) : (
+          <div className="divide-y divide-stone-200 dark:divide-stone-800">
+            {logs.map((l) => {
+              const pct = l.total > 0 ? Math.round((l.marks / l.total) * 100) : 0;
+              const g = getLetterGrade(pct);
+              return (
+                <div key={l.id} className="px-5 py-3.5 space-y-1 text-xs">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="min-w-0 flex-1">
+                      <p className="font-semibold text-stone-900 dark:text-stone-100 truncate">
+                        {l.name}
+                      </p>
+                      <p className="text-stone-500 dark:text-stone-400">Completed on {l.date}</p>
+                    </div>
+                    <div className="flex items-center gap-3 shrink-0 font-mono tabular-nums">
+                      <span className="text-stone-800 dark:text-stone-200 font-semibold">
+                        {l.marks} / {l.total} ({pct}%)
+                      </span>
+                      <span className={`font-bold ${g.colorClass}`}>Grade {g.grade}</span>
+                      <button
+                        type="button"
+                        onClick={() => onDeleteLog(l.id)}
+                        aria-label={`Delete log for ${l.name}`}
+                        className="text-stone-400 hover:text-rose-600 dark:hover:text-rose-400 p-1 cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                  {l.notes && (
+                    <p className="text-stone-600 dark:text-stone-400 pt-1">{l.notes}</p>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      <PromptModal
+        open={goalModalOpen}
+        title="Weekly Paper Goal"
+        label="Set your weekly paper completion target:"
+        placeholder="e.g. 5"
+        defaultValue={String(goalTarget)}
+        inputType="number"
+        onClose={() => setGoalModalOpen(false)}
+        onConfirm={(val) => {
+          setGoalModalOpen(false);
+          const parsed = parseInt(val, 10);
+          if (!Number.isNaN(parsed) && parsed > 0) {
+            onUpdateGoal(String(parsed));
+          }
+        }}
+      />
+
+      <PromptModal
+        open={snippetModalOpen}
+        title="Import Friend's Score Snippet"
+        label="Paste your friend's exported snippet code:"
+        placeholder="Paste base64 snippet..."
+        onClose={() => setSnippetModalOpen(false)}
+        onConfirm={handleImportSnippet}
+      />
+    </section>
+  );
+};

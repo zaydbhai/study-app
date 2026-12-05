@@ -1,0 +1,658 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Search, X } from 'lucide-react';
+import { playSound, unlockAudio, type SoundKind } from './utils/sound';
+import { AuthScreen } from './components/AuthScreen';
+import {
+  LogScoreModal,
+  McqSolverModal,
+  NoteReaderModal,
+  PdfViewerModal,
+} from './components/Modals';
+import { PortalHeader } from './components/PortalHeader';
+import { AccountTab } from './components/tabs/AccountTab';
+import { GeneratorTab } from './components/tabs/GeneratorTab';
+import { NotesTab } from './components/tabs/NotesTab';
+import { PracticeTab } from './components/tabs/PracticeTab';
+import { StatsTab } from './components/tabs/StatsTab';
+import { TimetableTab } from './components/tabs/TimetableTab';
+import { ToolsTab } from './components/tabs/ToolsTab';
+import { TopicsTab } from './components/tabs/TopicsTab';
+import type {
+  AccentId,
+  AccountProfile,
+  ColorMode,
+  PaperLog,
+  PortalTab,
+  RichNote,
+  TopicConfidence,
+  UserPortalCache,
+} from './types/portal';
+
+function loadLocalMirror(userId: string): UserPortalCache {
+  try {
+    const raw = localStorage.getItem(`portal_cache_${userId}`);
+    return raw ? (JSON.parse(raw) as UserPortalCache) : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveLocalMirror(userId: string, data: UserPortalCache) {
+  try {
+    localStorage.setItem(`portal_cache_${userId}`, JSON.stringify(data));
+  } catch {
+    // Ignore quota errors
+  }
+}
+
+function applyThemeToDocument(colorMode: ColorMode, accent: AccentId) {
+  const root = document.documentElement;
+  root.classList.toggle('dark', colorMode === 'dark');
+  root.setAttribute('data-accent', accent);
+}
+
+function loadPreLoginTheme(): ColorMode {
+  try {
+    const saved = localStorage.getItem('portal_theme_preview');
+    return saved === 'light' ? 'light' : 'dark';
+  } catch {
+    return 'dark';
+  }
+}
+
+function toLocalDateKey(date: Date): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export default function App() {
+  const [authToken, setAuthToken] = useState<string | null>(null);
+  const [account, setAccount] = useState<AccountProfile | null>(null);
+  const [preLoginColorMode, setPreLoginColorMode] = useState<ColorMode>(() =>
+    loadPreLoginTheme()
+  );
+  const [verifyingToken, setVerifyingToken] = useState(false);
+  const [verifyError, setVerifyError] = useState('');
+  const [activeTab, setActiveTab] = useState<PortalTab>('practice');
+  const [searchQuery, setSearchQuery] = useState('');
+
+  const [cache, setCache] = useState<UserPortalCache>({});
+  const cacheRef = useRef<UserPortalCache>({});
+  const elapsedStudySecRef = useRef(0);
+  const didCheckVerifyRef = useRef(false);
+  const [toast, setToast] = useState<string | null>(null);
+
+  // Study timer
+  const [timerSeconds, setTimerSeconds] = useState(0);
+  const [timerRunning, setTimerRunning] = useState(false);
+
+  // Active modals
+  const [pdfModal, setPdfModal] = useState<{ path: string; title: string } | null>(null);
+  const [noteModal, setNoteModal] = useState<RichNote | null>(null);
+  const [mcqModal, setMcqModal] = useState<{ key: string; name: string } | null>(null);
+  const [logModalPaper, setLogModalPaper] = useState<string | null>(null);
+
+  const soundEnabled = account?.preferences.soundEnabled !== false;
+
+  const notify = useCallback(
+    (message: string, soundKind?: SoundKind) => {
+      setToast(message);
+      if (soundKind) {
+        playSound(soundKind, soundEnabled);
+      }
+    },
+    [soundEnabled]
+  );
+
+  useEffect(() => {
+    cacheRef.current = cache;
+  }, [cache]);
+
+  useEffect(() => {
+    if (!toast) return;
+    const id = window.setTimeout(() => setToast(null), 4000);
+    return () => window.clearTimeout(id);
+  }, [toast]);
+
+  // Keep <html> dual-theme attributes synced with account preferences or pre-login choice (default Ink Dark)
+  useEffect(() => {
+    const mode = account?.preferences.colorMode || preLoginColorMode;
+    const accent = account?.preferences.accent || 'forest';
+    applyThemeToDocument(mode, accent);
+  }, [account?.preferences.colorMode, account?.preferences.accent, preLoginColorMode]);
+
+  const persistCache = useCallback(
+    (nextCache: UserPortalCache, tokenOverride?: string, userIdOverride?: string) => {
+      const uid = userIdOverride || account?.id;
+      const activeToken = tokenOverride || authToken;
+      cacheRef.current = nextCache;
+      setCache(nextCache);
+      if (uid) saveLocalMirror(uid, nextCache);
+      if (activeToken) {
+        fetch('/api/data', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${activeToken}`,
+          },
+          body: JSON.stringify(nextCache),
+        }).catch(() => {
+          // Local mirror already persisted
+        });
+      }
+    },
+    [authToken, account?.id]
+  );
+
+  const applyDailyStreak = useCallback(
+    (loaded: UserPortalCache, token: string, userId: string) => {
+      const todayKey = toLocalDateKey(new Date());
+      const todayLocale = new Date().toLocaleDateString();
+      const lastActive = loaded.last_active;
+      let streak = Number(loaded.streak || 0);
+
+      if (lastActive !== todayKey && lastActive !== todayLocale) {
+        if (lastActive) {
+          const yesterday = new Date();
+          yesterday.setDate(yesterday.getDate() - 1);
+          const yKey = toLocalDateKey(yesterday);
+          const yLocale = yesterday.toLocaleDateString();
+          streak = lastActive === yKey || lastActive === yLocale ? streak + 1 : 1;
+        } else {
+          streak = 1;
+        }
+        const updated: UserPortalCache = {
+          ...loaded,
+          last_active: todayKey,
+          streak,
+        };
+        persistCache(updated, token, userId);
+      } else {
+        cacheRef.current = loaded;
+        setCache(loaded);
+        saveLocalMirror(userId, loaded);
+      }
+    },
+    [persistCache]
+  );
+
+  const handleLoginSuccess = useCallback(
+    async (profile: AccountProfile, token: string) => {
+      setAccount(profile);
+      setAuthToken(token);
+      applyThemeToDocument(profile.preferences.colorMode, profile.preferences.accent);
+      const localData = loadLocalMirror(profile.id);
+
+      try {
+        const res = await fetch('/api/data', {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (res.ok) {
+          const serverData = (await res.json()) as UserPortalCache;
+          const merged: UserPortalCache =
+            Object.keys(serverData).length > 0 ? serverData : localData;
+          applyDailyStreak(merged, token, profile.id);
+          return;
+        }
+      } catch {
+        // Fallback to local mirror
+      }
+      applyDailyStreak(localData, token, profile.id);
+    },
+    [applyDailyStreak]
+  );
+
+  const handleVerifyEmailToken = useCallback(
+    async (verifyToken: string) => {
+      setVerifyingToken(true);
+      setVerifyError('');
+      try {
+        const res = await fetch('/api/auth', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'verify_email', token: verifyToken }),
+        });
+        const data = (await res.json()) as {
+          verified?: boolean;
+          token?: string;
+          account?: AccountProfile;
+          error?: string;
+        };
+        if (!res.ok || !data.verified || !data.token || !data.account) {
+          const msg = data.error || 'Email verification link is invalid or expired.';
+          setVerifyError(msg);
+          notify(msg);
+          return;
+        }
+        await handleLoginSuccess(data.account, data.token);
+        notify('Email confirmed. Your study account is active.');
+      } catch {
+        setVerifyError('Unable to verify email right now.');
+      } finally {
+        setVerifyingToken(false);
+      }
+    },
+    [handleLoginSuccess, notify]
+  );
+
+  useEffect(() => {
+    if (didCheckVerifyRef.current) return;
+    didCheckVerifyRef.current = true;
+    const params = new URLSearchParams(window.location.search);
+    const token = params.get('verify_token');
+    if (token) {
+      window.history.replaceState({}, '', window.location.pathname);
+      void handleVerifyEmailToken(token);
+    }
+  }, [handleVerifyEmailToken]);
+
+  const handleTogglePreLoginColorMode = () => {
+    setPreLoginColorMode((prev) => {
+      const next: ColorMode = prev === 'light' ? 'dark' : 'light';
+      try {
+        localStorage.setItem('portal_theme_preview', next);
+      } catch {
+        // Ignore storage errors
+      }
+      return next;
+    });
+  };
+
+  const resetToAuth = useCallback(() => {
+    if (authToken) {
+      fetch('/api/auth', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${authToken}`,
+        },
+        body: JSON.stringify({ action: 'logout' }),
+      }).catch(() => {
+        // Ignore logout network errors
+      });
+    }
+    setAuthToken(null);
+    setAccount(null);
+    setCache({});
+    setTimerRunning(false);
+    setTimerSeconds(0);
+    setActiveTab('practice');
+    applyThemeToDocument(preLoginColorMode, 'forest');
+  }, [authToken, preLoginColorMode]);
+
+  const handleToggleColorMode = async () => {
+    if (!account || !authToken) return;
+    const nextMode: ColorMode =
+      account.preferences.colorMode === 'light' ? 'dark' : 'light';
+    const nextPrefs = { ...account.preferences, colorMode: nextMode };
+    setAccount({ ...account, preferences: nextPrefs });
+
+    try {
+      const res = await fetch('/api/account', {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${authToken}`,
+        },
+        body: JSON.stringify({ preferences: nextPrefs }),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { account?: AccountProfile };
+        if (data.account) setAccount(data.account);
+      }
+    } catch {
+      // Local state already updated
+    }
+  };
+
+  const handleAddStudyMinutes = useCallback(
+    (minutes: number, dateKey?: string) => {
+      const mins = Math.round(minutes);
+      if (!Number.isFinite(mins) || mins <= 0) return;
+      const targetDay =
+        dateKey && /^\d{4}-\d{2}-\d{2}$/.test(dateKey) ? dateKey : toLocalDateKey(new Date());
+      const current = cacheRef.current;
+      const prevMap = current.study_minutes || {};
+      const nextTotal = Math.min(1440, (prevMap[targetDay] || 0) + mins);
+      persistCache({
+        ...current,
+        study_minutes: {
+          ...prevMap,
+          [targetDay]: nextTotal,
+        },
+      });
+    },
+    [persistCache]
+  );
+
+  // Study timer tick & active minute recorder
+  useEffect(() => {
+    if (!timerRunning) return;
+    const id = window.setInterval(() => {
+      elapsedStudySecRef.current += 1;
+      if (elapsedStudySecRef.current >= 60) {
+        const minsToFlush = Math.floor(elapsedStudySecRef.current / 60);
+        elapsedStudySecRef.current %= 60;
+        handleAddStudyMinutes(minsToFlush);
+      }
+
+      setTimerSeconds((prev) => {
+        if (prev === 1) {
+          setTimerRunning(false);
+          if (elapsedStudySecRef.current >= 30) {
+            elapsedStudySecRef.current = 0;
+            handleAddStudyMinutes(1);
+          }
+          if (account?.preferences.timerAlert !== false) {
+            notify('Time is up for your study session.', 'timer');
+          }
+          return 0;
+        }
+        if (prev > 1) return prev - 1;
+        return prev + 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [timerRunning, notify, account?.preferences.timerAlert, handleAddStudyMinutes]);
+
+  const daysToExam = useMemo(() => {
+    const targetStr = account?.examTargetDate || '2027-05-01';
+    const target = new Date(targetStr);
+    const diff = Math.ceil((target.getTime() - Date.now()) / (1000 * 60 * 60 * 24));
+    return Number.isFinite(diff) && diff > 0 ? diff : 0;
+  }, [account?.examTargetDate]);
+
+  const handleToggleFlag = (code: string, name: string) => {
+    const current = cache.flagged || [];
+    const exists = current.some((f) => f.code === code);
+    const nextFlagged = exists
+      ? current.filter((f) => f.code !== code)
+      : [...current, { code, name }];
+    persistCache({ ...cache, flagged: nextFlagged });
+  };
+
+  const handleOpenPdf = (path: string, title: string, code?: string) => {
+    if (code) {
+      const currentRecent = cache.recent_papers || [];
+      const nextRecent = [
+        { name: title, path, code },
+        ...currentRecent.filter((p) => p.code !== code),
+      ].slice(0, 4);
+      persistCache({ ...cache, recent_papers: nextRecent });
+    }
+    setPdfModal({ path, title });
+  };
+
+  const handleAddScoreLog = (marks: number, total: number, notes: string, name: string) => {
+    const currentLogs = cache.logs || [];
+    const newEntry: PaperLog = {
+      id: Date.now(),
+      name,
+      marks,
+      total,
+      notes,
+      date: new Date().toLocaleDateString(),
+    };
+    persistCache({ ...cache, logs: [newEntry, ...currentLogs] });
+  };
+
+  const handleSetTopicConfidence = (
+    subject: string,
+    topic: string,
+    status: Exclude<TopicConfidence, 'none'>
+  ) => {
+    const nextTopics = {
+      ...(cache.topics || {}),
+      [subject]: {
+        ...((cache.topics || {})[subject] || {}),
+        [topic]: status,
+      },
+    };
+    persistCache({ ...cache, topics: nextTopics });
+  };
+
+  if (!authToken || !account) {
+    return (
+      <AuthScreen
+        onSuccess={handleLoginSuccess}
+        colorMode={preLoginColorMode}
+        onToggleColorMode={handleTogglePreLoginColorMode}
+        verifyingToken={verifyingToken}
+        verifyError={verifyError}
+        onClearVerifyError={() => setVerifyError('')}
+        onVerifyToken={handleVerifyEmailToken}
+      />
+    );
+  }
+
+  const defaultSubject = account.targetSubjects[0] || '9701';
+  const isCompact = account.preferences.density === 'compact';
+
+  return (
+    <div className="min-h-screen flex flex-col bg-[#FAF8F4] dark:bg-[#0D1015] text-stone-900 dark:text-stone-100">
+      <PortalHeader
+        activeTab={activeTab}
+        onSelectTab={setActiveTab}
+        userName={account.name}
+        streak={cache.streak || 0}
+        daysToExam={daysToExam}
+        examSessionLabel={account.examSessionLabel || 'May/June 2027'}
+        timerSeconds={timerSeconds}
+        timerRunning={timerRunning}
+        defaultTimerMinutes={account.preferences.defaultTimerMinutes || 75}
+        onToggleTimer={() => {
+          unlockAudio();
+          setTimerRunning((r) => {
+            if (r && elapsedStudySecRef.current >= 30) {
+              elapsedStudySecRef.current = 0;
+              handleAddStudyMinutes(1);
+            }
+            return !r;
+          });
+        }}
+        onPresetTimer={(minutes) => {
+          unlockAudio();
+          setTimerRunning(false);
+          setTimerSeconds(minutes * 60);
+        }}
+        onResetTimer={() => {
+          setTimerRunning(false);
+          if (elapsedStudySecRef.current >= 30) {
+            elapsedStudySecRef.current = 0;
+            handleAddStudyMinutes(1);
+          } else {
+            elapsedStudySecRef.current = 0;
+          }
+          setTimerSeconds(0);
+        }}
+        colorMode={account.preferences.colorMode}
+        onToggleColorMode={handleToggleColorMode}
+      />
+
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 py-7 flex-1 w-full space-y-6">
+        {(activeTab === 'practice' || activeTab === 'notes') && (
+          <div className="bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 px-3.5 py-2.5 rounded-xl flex items-center gap-3 no-print">
+            <Search className="w-4 h-4 text-stone-400 shrink-0" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search past papers, codes, formulas, or syllabus guides..."
+              className="w-full bg-transparent text-sm text-stone-900 dark:text-stone-100 placeholder-stone-400 focus:outline-none"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                aria-label="Clear search"
+                className="text-stone-400 hover:text-stone-700 dark:hover:text-stone-200 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+        )}
+
+        {activeTab === 'practice' && (
+          <PracticeTab
+            searchQuery={searchQuery}
+            defaultSubjectCode={defaultSubject}
+            compact={isCompact}
+            logs={cache.logs || []}
+            flagged={cache.flagged || []}
+            recentPapers={cache.recent_papers || []}
+            onToggleFlag={handleToggleFlag}
+            onOpenPdf={handleOpenPdf}
+            onOpenMcq={(vCode, name) => setMcqModal({ key: vCode, name })}
+            onOpenLog={(name) => setLogModalPaper(name)}
+            onNotify={notify}
+          />
+        )}
+
+        {activeTab === 'checklist' && (
+          <TopicsTab
+            defaultSubjectCode={defaultSubject}
+            topicsState={cache.topics || {}}
+            onSetConfidence={handleSetTopicConfidence}
+          />
+        )}
+
+        {activeTab === 'notes' && (
+          <NotesTab
+            searchQuery={searchQuery}
+            onReadNote={(note) => setNoteModal(note)}
+            onOpenPdf={(path, title) => handleOpenPdf(path, title)}
+          />
+        )}
+
+        {activeTab === 'tools' && <ToolsTab />}
+
+        {activeTab === 'tracker' && (
+          <StatsTab
+            currentUserName={account.name}
+            cache={cache}
+            onUpdateGoal={(goal) => persistCache({ ...cache, goal })}
+            onAddStudyMinutes={(mins, dateKey) => {
+              handleAddStudyMinutes(mins, dateKey);
+              notify(`Logged ${mins}m study session.`, 'success');
+            }}
+            onDeleteLog={(id) =>
+              persistCache({
+                ...cache,
+                logs: (cache.logs || []).filter((l) => l.id !== id),
+              })
+            }
+            onToggleFlag={handleToggleFlag}
+            onImportPeer={(peerUser, peerLogs) =>
+              persistCache({
+                ...cache,
+                peer_data: { ...(cache.peer_data || {}), [peerUser]: peerLogs },
+              })
+            }
+            onRestoreBackup={(restored) =>
+              persistCache({
+                ...cache,
+                logs: restored.logs || cache.logs || [],
+                flagged: restored.flagged || cache.flagged || [],
+                topics: restored.topics || cache.topics || {},
+                study_minutes: restored.study_minutes || cache.study_minutes || {},
+                goal: restored.goal || cache.goal || '5',
+              })
+            }
+            onNotify={notify}
+          />
+        )}
+
+        {activeTab === 'timetable' && <TimetableTab />}
+
+        {activeTab === 'generator' && (
+          <GeneratorTab
+            token={authToken}
+            defaultSubjectCode={defaultSubject}
+            onNotify={notify}
+          />
+        )}
+
+        {activeTab === 'account' && (
+          <AccountTab
+            token={authToken}
+            account={account}
+            cache={cache}
+            onAccountUpdated={(updated) => setAccount(updated)}
+            onUpdateGoal={(goal) => persistCache({ ...cache, goal })}
+            onClearedData={() => {
+              setCache({});
+              saveLocalMirror(account.id, {});
+            }}
+            onDeletedAccount={() => {
+              localStorage.removeItem(`portal_cache_${account.id}`);
+              resetToAuth();
+              notify('Your account has been permanently deleted.');
+            }}
+            onLogout={resetToAuth}
+            onNotify={notify}
+          />
+        )}
+      </main>
+
+      {toast && (
+        <div
+          role="status"
+          className="fixed bottom-5 right-5 z-50 bg-stone-900 dark:bg-stone-100 text-stone-100 dark:text-stone-900 text-xs font-medium px-4 py-3 rounded-lg shadow-xl flex items-center gap-3 max-w-sm no-print"
+        >
+          <span className="flex-1">{toast}</span>
+          <button
+            type="button"
+            onClick={() => setToast(null)}
+            aria-label="Dismiss notification"
+            className="opacity-70 hover:opacity-100 cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
+      <PdfViewerModal
+        filePath={pdfModal?.path || null}
+        title={pdfModal?.title || ''}
+        token={authToken}
+        onClose={() => setPdfModal(null)}
+      />
+
+      <NoteReaderModal
+        note={noteModal}
+        onClose={() => setNoteModal(null)}
+        onOpenPdf={(path, title) => handleOpenPdf(path, title)}
+      />
+
+      <McqSolverModal
+        paperKey={mcqModal?.key || null}
+        paperName={mcqModal?.name || ''}
+        onClose={() => setMcqModal(null)}
+        onSaveScore={(score, total, name) => {
+          handleAddScoreLog(
+            score,
+            total,
+            `Auto-graded via Interactive MCQ Solver (${score}/${total})`,
+            `${name} (Interactive MCQ)`
+          );
+          notify(`Saved MCQ score: ${score}/${total}`, 'success');
+        }}
+      />
+
+      <LogScoreModal
+        paperName={logModalPaper}
+        onClose={() => setLogModalPaper(null)}
+        onSubmit={(marks, total, notes) => {
+          if (logModalPaper) {
+            handleAddScoreLog(marks, total, notes, logModalPaper);
+            notify(`Logged score for ${logModalPaper}`, 'success');
+          }
+          setLogModalPaper(null);
+        }}
+      />
+    </div>
+  );
+}

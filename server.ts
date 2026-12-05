@@ -1,0 +1,62 @@
+import 'dotenv/config';
+import express from 'express';
+import fs from 'node:fs';
+import path from 'node:path';
+import { createServer as createViteServer } from 'vite';
+import accountHandler from './api/account';
+import authHandler from './api/auth';
+import dataHandler from './api/data';
+import imageHandler from './api/image';
+import pdfHandler from './api/pdf';
+import questionsHandler from './api/questions';
+
+async function startServer() {
+  const app = express();
+  const PORT = 3000;
+
+  app.use(express.json({ limit: '2mb' }));
+
+  const runHandler = (
+    fn: (req: express.Request, res: express.Response) => Promise<void>,
+    req: express.Request,
+    res: express.Response
+  ) => {
+    void fn(req, res).catch(() => {
+      if (!res.headersSent) {
+        res.status(500).json({ error: 'Internal server error.' });
+      }
+    });
+  };
+
+  app.all('/api/auth', (req, res) => runHandler(authHandler, req, res));
+  app.all('/api/account', (req, res) => runHandler(accountHandler, req, res));
+  app.all('/api/data', (req, res) => runHandler(dataHandler, req, res));
+  app.get('/api/questions', (req, res) => runHandler(questionsHandler, req, res));
+  app.get('/api/image', (req, res) => runHandler(imageHandler, req, res));
+  app.get('/api/pdf', (req, res) => runHandler(pdfHandler, req, res));
+
+  if (process.env.NODE_ENV !== 'production') {
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distDir = path.resolve(process.cwd(), 'dist');
+    app.use(express.static(distDir));
+    app.get('*', (_req, res) => {
+      const indexFile = path.join(distDir, 'index.html');
+      if (fs.existsSync(indexFile)) {
+        res.sendFile(indexFile);
+      } else {
+        res.status(404).send('Build output not found.');
+      }
+    });
+  }
+
+  app.listen(PORT, '0.0.0.0', () => {
+    console.log(`Server listening on http://localhost:${PORT}`);
+  });
+}
+
+void startServer();

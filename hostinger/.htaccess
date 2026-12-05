@@ -1,0 +1,22 @@
+Options -Indexes
+
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+
+  # Preserve Authorization Bearer headers under Hostinger PHP-FPM / FastCGI
+  RewriteCond %{HTTP:Authorization} ^(.*)
+  RewriteRule .* - [E=HTTP_AUTHORIZATION:%1]
+
+  # Block direct public access to stored data, questions dataset, and internal PHP config
+  RewriteRule ^(\.data|data)(/|$) - [F,L]
+  RewriteRule ^api/(_common|config(\.example)?)\.php$ - [F,L]
+
+  # Route clean /api/* URLs to Hostinger PHP endpoints
+  RewriteRule ^api/(auth|account|data|questions|image|pdf)/?$ api/$1.php [L,QSA]
+
+  # Single-page app fallback
+  RewriteCond %{REQUEST_FILENAME} !-f
+  RewriteCond %{REQUEST_FILENAME} !-d
+  RewriteCond %{REQUEST_URI} !^/api/
+  RewriteRule ^ index.html [L]
+</IfModule>

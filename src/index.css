@@ -1,0 +1,141 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-display: "Fraunces", Georgia, serif;
+  --font-sans: "Plus Jakarta Sans", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  --color-accent: var(--accent-solid, #166534);
+  --color-accent-ink: var(--accent-ink, #166534);
+  --color-accent-fg: var(--accent-fg, #ffffff);
+  --color-accent-wash: var(--accent-wash, #dcfce7);
+}
+
+:root {
+  --accent-solid: #166534;
+  --accent-ink: #14532d;
+  --accent-fg: #ffffff;
+  --accent-wash: #dcfce7;
+}
+
+.dark {
+  --accent-solid: #10b981;
+  --accent-ink: #34d399;
+  --accent-fg: #052e16;
+  --accent-wash: rgba(16, 185, 129, 0.14);
+}
+
+/* Accent palettes calibrated for Paper Light and Ink Dark */
+[data-accent="forest"] {
+  --accent-solid: #166534;
+  --accent-ink: #14532d;
+  --accent-fg: #ffffff;
+  --accent-wash: #dcfce7;
+}
+.dark[data-accent="forest"] {
+  --accent-solid: #10b981;
+  --accent-ink: #34d399;
+  --accent-fg: #052e16;
+  --accent-wash: rgba(16, 185, 129, 0.14);
+}
+
+[data-accent="cobalt"] {
+  --accent-solid: #1d4ed8;
+  --accent-ink: #1e40af;
+  --accent-fg: #ffffff;
+  --accent-wash: #dbeafe;
+}
+.dark[data-accent="cobalt"] {
+  --accent-solid: #38bdf8;
+  --accent-ink: #7dd3fc;
+  --accent-fg: #082f49;
+  --accent-wash: rgba(56, 189, 248, 0.14);
+}
+
+[data-accent="ochre"] {
+  --accent-solid: #b45309;
+  --accent-ink: #92400e;
+  --accent-fg: #ffffff;
+  --accent-wash: #fef3c7;
+}
+.dark[data-accent="ochre"] {
+  --accent-solid: #f59e0b;
+  --accent-ink: #fcd34d;
+  --accent-fg: #451a03;
+  --accent-wash: rgba(245, 158, 11, 0.14);
+}
+
+[data-accent="crimson"] {
+  --accent-solid: #be123c;
+  --accent-ink: #9f1239;
+  --accent-fg: #ffffff;
+  --accent-wash: #ffe4e6;
+}
+.dark[data-accent="crimson"] {
+  --accent-solid: #fb7185;
+  --accent-ink: #fda4af;
+  --accent-fg: #4c0519;
+  --accent-wash: rgba(251, 113, 133, 0.14);
+}
+
+[data-accent="plum"] {
+  --accent-solid: #6d28d9;
+  --accent-ink: #5b21b6;
+  --accent-fg: #ffffff;
+  --accent-wash: #ede9fe;
+}
+.dark[data-accent="plum"] {
+  --accent-solid: #a78bfa;
+  --accent-ink: #c4b5fd;
+  --accent-fg: #2e1065;
+  --accent-wash: rgba(167, 139, 250, 0.14);
+}
+
+body {
+  font-family: var(--font-sans);
+  font-variant-numeric: tabular-nums;
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.print-only {
+  display: none;
+}
+
+@media print {
+  header,
+  .no-print {
+    display: none !important;
+  }
+
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+
+  .print-only {
+    display: block !important;
+  }
+
+  .print-page-break {
+    page-break-before: always;
+    break-before: page;
+  }
+
+  .question-card {
+    break-inside: avoid;
+    border: 1px solid #cbd5e1 !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+}

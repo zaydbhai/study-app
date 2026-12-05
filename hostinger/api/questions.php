@@ -16,9 +16,12 @@ $component = isset($_GET['component']) && is_string($_GET['component']) ? $_GET[
 $topic = isset($_GET['topic']) && is_string($_GET['topic']) ? $_GET['topic'] : 'all';
 
 $root = get_app_root();
+$parentRoot = dirname($root);
 $candidates = [
     $root . '/data/questions.json',
     $root . '/questions.json',
+    $parentRoot . '/data/questions.json',
+    $parentRoot . '/questions.json',
 ];
 
 $questionsFile = null;

@@ -465,23 +465,36 @@ function resolve_safe_resource_file(string $requestedPath, array $allowedExtensi
         return ['error' => 'Server root unavailable.', 'status' => 500];
     }
 
+    $strippedResources = preg_replace('#^resources/#', '', $clean) ?: $clean;
     $strippedPrefix = preg_replace('#^resources/Alevel/#', '', $clean) ?: $clean;
-    $allowedRoots = array_values(array_filter([
-        $root,
-        realpath($root . '/resources/Alevel'),
-    ], static function ($v) {
-        return $v !== false;
-    }));
 
-    $candidates = [
-        $root . '/' . $clean,
-        $root . '/resources/Alevel/' . $clean,
-        $root . '/' . $strippedPrefix,
-    ];
+    $searchRoots = [$root];
+    $parentResources = @realpath(dirname($root) . '/resources');
+    if ($parentResources !== false && is_dir($parentResources)) {
+        $searchRoots[] = $parentResources;
+    }
+
+    $allowedRoots = [];
+    $candidates = [];
+    foreach ($searchRoots as $base) {
+        $allowedRoots[] = $base;
+        foreach ([$base . '/Alevel', $base . '/resources/Alevel'] as $sub) {
+            $realSub = @realpath($sub);
+            if ($realSub !== false && is_dir($realSub)) {
+                $allowedRoots[] = $realSub;
+            }
+        }
+        $candidates[] = $base . '/' . $clean;
+        $candidates[] = $base . '/' . $strippedResources;
+        $candidates[] = $base . '/Alevel/' . $strippedPrefix;
+        $candidates[] = $base . '/resources/Alevel/' . $clean;
+        $candidates[] = $base . '/resources/Alevel/' . $strippedPrefix;
+        $candidates[] = $base . '/' . $strippedPrefix;
+    }
 
     $resolvedFile = null;
     foreach ($candidates as $candidate) {
-        $real = realpath($candidate);
+        $real = @realpath($candidate);
         if ($real === false || !is_file($real)) {
             continue;
         }

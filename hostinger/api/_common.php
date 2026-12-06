@@ -683,7 +683,7 @@ function extract_email_addr(string $headerAddr): string
     return trim($headerAddr);
 }
 
-function smtp_expect($fp, array $expectedCodes): bool
+function smtp_expect($fp, array $expectedCodes, ?string &$lastResponse = null): bool
 {
     $response = '';
     while (($line = fgets($fp, 515)) !== false) {
@@ -692,6 +692,7 @@ function smtp_expect($fp, array $expectedCodes): bool
             break;
         }
     }
+    $lastResponse = trim(preg_replace('/\s+/', ' ', $response) ?? '');
     $code = (int) substr($response, 0, 3);
     return in_array($code, $expectedCodes, true);
 }
@@ -704,27 +705,30 @@ function send_smtp_email_php(string $host, int $port, string $user, string $pass
     $errstr = '';
     $fp = @stream_socket_client($scheme . $cleanHost . ':' . $port, $errno, $errstr, 12);
     if ($fp === false) {
-        return ['ok' => false, 'error' => 'SMTP connection failed: ' . $errstr];
+        $lastErr = error_get_last();
+        $detail = $errstr !== '' ? $errstr : (string) ($lastErr['message'] ?? 'connection refused or TLS failed');
+        return ['ok' => false, 'error' => 'SMTP connection failed: ' . $detail];
     }
 
     stream_set_timeout($fp, 12);
-    if (!smtp_expect($fp, [220])) {
+    $smtpReply = '';
+    if (!smtp_expect($fp, [220], $smtpReply)) {
         fclose($fp);
-        return ['ok' => false, 'error' => 'SMTP greeting rejected.'];
+        return ['ok' => false, 'error' => 'SMTP greeting rejected: ' . $smtpReply];
     }
 
     $serverName = preg_replace('/[^a-zA-Z0-9.-]/', '', (string) ($_SERVER['HTTP_HOST'] ?? 'localhost')) ?: 'localhost';
     fwrite($fp, "EHLO {$serverName}\r\n");
-    if (!smtp_expect($fp, [250])) {
+    if (!smtp_expect($fp, [250], $smtpReply)) {
         fclose($fp);
-        return ['ok' => false, 'error' => 'SMTP EHLO failed.'];
+        return ['ok' => false, 'error' => 'SMTP EHLO failed: ' . $smtpReply];
     }
 
     if ($port !== 465) {
         fwrite($fp, "STARTTLS\r\n");
-        if (!smtp_expect($fp, [220])) {
+        if (!smtp_expect($fp, [220], $smtpReply)) {
             fclose($fp);
-            return ['ok' => false, 'error' => 'SMTP STARTTLS failed.'];
+            return ['ok' => false, 'error' => 'SMTP STARTTLS failed: ' . $smtpReply];
         }
         $cryptoOk = @stream_socket_enable_crypto($fp, true, STREAM_CRYPTO_METHOD_TLSv1_2_CLIENT | STREAM_CRYPTO_METHOD_TLS_CLIENT);
         if ($cryptoOk !== true) {
@@ -732,45 +736,45 @@ function send_smtp_email_php(string $host, int $port, string $user, string $pass
             return ['ok' => false, 'error' => 'SMTP TLS handshake failed.'];
         }
         fwrite($fp, "EHLO {$serverName}\r\n");
-        if (!smtp_expect($fp, [250])) {
+        if (!smtp_expect($fp, [250], $smtpReply)) {
             fclose($fp);
-            return ['ok' => false, 'error' => 'SMTP post-TLS EHLO failed.'];
+            return ['ok' => false, 'error' => 'SMTP post-TLS EHLO failed: ' . $smtpReply];
         }
     }
 
     fwrite($fp, "AUTH LOGIN\r\n");
-    if (!smtp_expect($fp, [334])) {
+    if (!smtp_expect($fp, [334], $smtpReply)) {
         fclose($fp);
-        return ['ok' => false, 'error' => 'SMTP AUTH LOGIN not accepted.'];
+        return ['ok' => false, 'error' => 'SMTP AUTH LOGIN not accepted: ' . $smtpReply];
     }
     fwrite($fp, base64_encode($user) . "\r\n");
-    if (!smtp_expect($fp, [334])) {
+    if (!smtp_expect($fp, [334], $smtpReply)) {
         fclose($fp);
-        return ['ok' => false, 'error' => 'SMTP username rejected.'];
+        return ['ok' => false, 'error' => 'SMTP username rejected: ' . $smtpReply];
     }
     fwrite($fp, base64_encode($pass) . "\r\n");
-    if (!smtp_expect($fp, [235])) {
+    if (!smtp_expect($fp, [235], $smtpReply)) {
         fclose($fp);
-        return ['ok' => false, 'error' => 'SMTP authentication failed.'];
+        return ['ok' => false, 'error' => 'SMTP authentication failed (check study@almeharconstruction.com password in api/config.php): ' . $smtpReply];
     }
 
     $fromEmail = str_replace(["\r", "\n"], '', extract_email_addr($fromHeader));
     fwrite($fp, "MAIL FROM:<{$fromEmail}>\r\n");
-    if (!smtp_expect($fp, [250])) {
+    if (!smtp_expect($fp, [250], $smtpReply)) {
         fclose($fp);
-        return ['ok' => false, 'error' => 'SMTP MAIL FROM rejected.'];
+        return ['ok' => false, 'error' => 'SMTP MAIL FROM rejected: ' . $smtpReply];
     }
 
     fwrite($fp, "RCPT TO:<{$to}>\r\n");
-    if (!smtp_expect($fp, [250, 251])) {
+    if (!smtp_expect($fp, [250, 251], $smtpReply)) {
         fclose($fp);
-        return ['ok' => false, 'error' => 'SMTP RCPT TO rejected.'];
+        return ['ok' => false, 'error' => 'SMTP RCPT TO rejected: ' . $smtpReply];
     }
 
     fwrite($fp, "DATA\r\n");
-    if (!smtp_expect($fp, [354])) {
+    if (!smtp_expect($fp, [354], $smtpReply)) {
         fclose($fp);
-        return ['ok' => false, 'error' => 'SMTP DATA rejected.'];
+        return ['ok' => false, 'error' => 'SMTP DATA rejected: ' . $smtpReply];
     }
 
     $boundary = 'bnd_' . bin2hex(random_bytes(12));
@@ -797,9 +801,9 @@ function send_smtp_email_php(string $host, int $port, string $user, string $pass
     $normalizedBody = str_replace(["\r\n", "\r", "\n"], "\r\n", $bodyContent);
     $dotStuffed = preg_replace('/^\./m', '..', $normalizedBody);
     fwrite($fp, $dotStuffed . "\r\n.\r\n");
-    if (!smtp_expect($fp, [250])) {
+    if (!smtp_expect($fp, [250], $smtpReply)) {
         fclose($fp);
-        return ['ok' => false, 'error' => 'SMTP message rejected.'];
+        return ['ok' => false, 'error' => 'SMTP message rejected: ' . $smtpReply];
     }
 
     fwrite($fp, "QUIT\r\n");

@@ -419,15 +419,22 @@ if ($method === 'POST') {
         });
 
         if (empty($outcome['created'])) {
-            log_security_event('register_existing_email', 'generic_response', $email);
             if (!empty($outcome['resendExisting'])) {
                 $verifyUrl = get_public_origin() . '/?verify_token=' . rawurlencode($rawToken);
-                send_verification_email_php(
+                $resendRes = send_verification_email_php(
                     (string) $outcome['resendExisting']['email'],
                     (string) ($outcome['resendExisting']['name'] ?? 'Student'),
                     $verifyUrl,
                     false
                 );
+                log_security_event(
+                    'register_existing_resend',
+                    !empty($resendRes['ok']) ? 'sent' : 'delivery_error',
+                    $email,
+                    (string) ($outcome['resendExisting']['id'] ?? '')
+                );
+            } else {
+                log_security_event('register_existing_email', 'generic_response', $email);
             }
             send_json(201, [
                 'verificationRequired' => true,

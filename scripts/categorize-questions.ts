@@ -21,6 +21,7 @@ interface CliOptions {
   outPath: string;
   subject?: string;
   model: string;
+  batchSize: number;
   limit?: number;
   concurrency: number;
   saveEvery: number;
@@ -38,9 +39,18 @@ interface ScannedQuestionTask {
   sortQ: number;
 }
 
-interface ClassificationPayload {
+interface BatchClassificationItem {
+  index?: unknown;
   topic?: unknown;
   confidence?: unknown;
+}
+
+interface ParsedApiError {
+  summary: string;
+  isFatalConfigOrAuth: boolean;
+  isDailyQuota: boolean;
+  isRateLimitOrTransient: boolean;
+  retryDelaySec?: number;
 }
 
 const SUBJECT_NAMES: Record<string, string> = {
@@ -65,21 +75,22 @@ Options:
   --out <path>            Output JSON path (default: data/questions.json)
   --subject <code>        Filter to one subject code: 9701 | 9702 | 9709 | 9608 | 9618
   --model <name>          Gemini model ID (default: gemini-4-hydrogen; e.g. gemini-3.1-flash-lite)
+  --batch-size <n>        Questions sent per Gemini request, 1-20 (default: 15)
   --limit <n>             Classify at most <n> pending questions in this run
-  --concurrency <n>       Parallel Gemini requests, 1-8 (default: 3)
-  --save-every <n>        Save checkpoint every <n> classified items (default: 25)
+  --concurrency <n>       Parallel Gemini batch requests, 1-8 (default: 2)
+  --save-every <n>        Save checkpoint every <n> classified questions (default: 30)
   --with-ms               Also send paired mark scheme PNG to Gemini for extra context
   --reclassify            Re-classify items that already have a topic in --out
   --dry-run               Scan and pair PNGs and show counts without calling Gemini API
   -h, --help              Show this help message
 
 Environment:
-  GEMINI_API_KEY          Required unless --dry-run is set (can be placed in .env)
+  GEMINI_API_KEY          Required unless --dry-run is set (recommended: put in .env)
 
 Examples:
   npm run categorize:questions -- --dry-run
-  GEMINI_API_KEY="your-key" npm run categorize:questions -- --limit 25
-  GEMINI_API_KEY="your-key" npm run categorize:questions -- --questions-dir ~/Downloads/Alevel/questions --ms-dir ~/Downloads/Alevel/mark_schemes
+  npm run categorize:questions -- --model gemini-3.1-flash-lite --batch-size 15
+  npm run categorize:questions -- --questions-dir /path/to/questions --ms-dir /path/to/mark_schemes --limit 45
 `);
 }
 
@@ -87,8 +98,9 @@ function parseArgs(argv: string[]): CliOptions {
   const opts: CliOptions = {
     outPath: 'data/questions.json',
     model: 'gemini-4-hydrogen',
-    concurrency: 3,
-    saveEvery: 25,
+    batchSize: 15,
+    concurrency: 2,
+    saveEvery: 30,
     withMs: false,
     reclassify: false,
     dryRun: false,
@@ -144,6 +156,13 @@ function parseArgs(argv: string[]): CliOptions {
       case '--model': {
         const val = nextVal();
         if (val) opts.model = val.trim();
+        break;
+      }
+      case '--batch-size': {
+        const raw = Number(nextVal());
+        if (Number.isFinite(raw) && raw >= 1) {
+          opts.batchSize = Math.min(20, Math.max(1, Math.floor(raw)));
+        }
         break;
       }
       case '--limit': {
@@ -384,74 +403,174 @@ function writeDatasetAtomic(
   fs.renameSync(tmpPath, outAbsPath);
 }
 
-function isFatalConfigOrAuthError(err: unknown): boolean {
-  const msg = err instanceof Error ? err.message : String(err);
-  return (
-    msg.includes('API_KEY_INVALID') ||
-    msg.includes('PERMISSION_DENIED') ||
-    msg.includes('API key not valid') ||
-    msg.includes('NOT_FOUND') ||
-    msg.includes('is not found for API version')
-  );
-}
+export function parseGeminiApiError(err: unknown): ParsedApiError {
+  const raw = err instanceof Error ? err.message : String(err);
+  let extractedMessage = raw;
+  let code = 0;
+  let status = '';
+  let retryDelaySec: number | undefined;
+  let quotaId = '';
 
-function isRetryableError(err: unknown): boolean {
-  const msg = err instanceof Error ? err.message : String(err);
-  return (
-    msg.includes('429') ||
-    msg.includes('RESOURCE_EXHAUSTED') ||
-    msg.includes('500') ||
-    msg.includes('502') ||
-    msg.includes('503') ||
-    msg.includes('504') ||
-    msg.includes('ECONNRESET') ||
-    msg.includes('ETIMEDOUT') ||
-    msg.includes('fetch failed')
-  );
+  const jsonStart = raw.indexOf('{');
+  if (jsonStart >= 0) {
+    try {
+      const parsed = JSON.parse(raw.slice(jsonStart)) as {
+        error?: {
+          code?: number;
+          message?: string;
+          status?: string;
+          details?: Array<{
+            retryDelay?: string;
+            violations?: Array<{ quotaId?: string; quotaMetric?: string }>;
+          }>;
+        };
+      };
+      if (parsed.error) {
+        code = Number(parsed.error.code || 0);
+        status = String(parsed.error.status || '');
+        if (parsed.error.message) {
+          extractedMessage = parsed.error.message.split('\n')[0];
+        }
+        for (const d of parsed.error.details || []) {
+          if (typeof d.retryDelay === 'string') {
+            const m = /^(\d+)/.exec(d.retryDelay);
+            if (m) retryDelaySec = Number(m[1]);
+          }
+          for (const v of d.violations || []) {
+            if (v.quotaId) quotaId = v.quotaId;
+          }
+        }
+      }
+    } catch {
+      // Keep raw message if JSON snippet cannot be parsed
+    }
+  }
+
+  const isFatalConfigOrAuth =
+    raw.includes('API_KEY_INVALID') ||
+    raw.includes('PERMISSION_DENIED') ||
+    raw.includes('API key not valid') ||
+    raw.includes('NOT_FOUND') ||
+    raw.includes('is not found for API version');
+
+  const isDailyQuota =
+    (code === 429 || status === 'RESOURCE_EXHAUSTED' || raw.includes('429')) &&
+    (/per\s*day|PerDay/i.test(raw) ||
+      /per\s*day|PerDay/i.test(quotaId) ||
+      (typeof retryDelaySec === 'number' && retryDelaySec > 180));
+
+  const isRateLimitOrTransient =
+    !isDailyQuota &&
+    (code === 429 ||
+      code >= 500 ||
+      status === 'RESOURCE_EXHAUSTED' ||
+      status === 'UNAVAILABLE' ||
+      raw.includes('429') ||
+      raw.includes('500') ||
+      raw.includes('502') ||
+      raw.includes('503') ||
+      raw.includes('504') ||
+      raw.includes('ECONNRESET') ||
+      raw.includes('ETIMEDOUT') ||
+      raw.includes('fetch failed'));
+
+  const concise =
+    extractedMessage.length > 180
+      ? `${extractedMessage.slice(0, 177)}...`
+      : extractedMessage;
+
+  return {
+    summary: code ? `HTTP ${code}: ${concise}` : concise,
+    isFatalConfigOrAuth,
+    isDailyQuota,
+    isRateLimitOrTransient,
+    retryDelaySec,
+  };
 }
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-async function classifyQuestionImage(
+function formatDuration(totalSec: number): string {
+  if (!Number.isFinite(totalSec) || totalSec < 0) return '--';
+  const secs = Math.round(totalSec);
+  if (secs < 60) return `${secs}s`;
+  const mins = Math.floor(secs / 60);
+  const remSec = secs % 60;
+  if (mins < 60) return `${mins}m ${String(remSec).padStart(2, '0')}s`;
+  const hrs = Math.floor(mins / 60);
+  const remMin = mins % 60;
+  return `${hrs}h ${String(remMin).padStart(2, '0')}m`;
+}
+
+function createSubjectBatches(
+  tasks: ScannedQuestionTask[],
+  batchSize: number
+): ScannedQuestionTask[][] {
+  const bySubject = new Map<string, ScannedQuestionTask[]>();
+  for (const task of tasks) {
+    const sub = String(task.record.subject_code);
+    const list = bySubject.get(sub) || [];
+    list.push(task);
+    bySubject.set(sub, list);
+  }
+
+  const batches: ScannedQuestionTask[][] = [];
+  for (const sub of Array.from(bySubject.keys()).sort()) {
+    const subTasks = bySubject.get(sub) || [];
+    for (let i = 0; i < subTasks.length; i += batchSize) {
+      batches.push(subTasks.slice(i, i + batchSize));
+    }
+  }
+  return batches;
+}
+
+async function classifyQuestionBatch(
   ai: GoogleGenAI,
-  task: ScannedQuestionTask,
+  batch: ScannedQuestionTask[],
   model: string,
   withMs: boolean
-): Promise<{ topic: string; confidence: number }> {
-  const subjectCode = String(task.record.subject_code);
+): Promise<Map<string, string>> {
+  const subjectCode = String(batch[0].record.subject_code);
   const allowedTopics = GENERATOR_TOPICS[subjectCode] || ['Unclassified'];
   const subjectTitle = SUBJECT_NAMES[subjectCode] || `Subject ${subjectCode}`;
-  const paperHint = task.record.paper ? `Paper ${task.record.paper}` : 'A-Level paper';
 
   const parts: Array<
     { inlineData: { mimeType: string; data: string } } | { text: string }
   > = [
     {
+      text:
+        `Classify these ${batch.length} ${subjectTitle} exam questions (labeled Item 0 to Item ${batch.length - 1}).\n` +
+        `For EACH item, choose the single primary syllabus topic tested strictly from this allowed list:\n` +
+        allowedTopics.map((t) => `- ${t}`).join('\n') +
+        `\nReturn one JSON object per item with { "index": <0..${batch.length - 1}>, "topic": "<exact string from list>", "confidence": <0.0..1.0> }.\n` +
+        `Only use "Unclassified" if an image is unreadable or completely off-syllabus.`,
+    },
+  ];
+
+  for (let i = 0; i < batch.length; i++) {
+    const task = batch[i];
+    const paperHint = task.record.paper ? `Paper ${task.record.paper}` : 'A-Level';
+    parts.push({
+      text: `\n--- Item ${i} (${task.record.id}, ${paperHint}) ---`,
+    });
+    parts.push({
       inlineData: {
         mimeType: inferImageMimeType(task.qAbsPath),
         data: fs.readFileSync(task.qAbsPath).toString('base64'),
       },
-    },
-  ];
-
-  if (withMs && task.msAbsPath && fs.existsSync(task.msAbsPath)) {
-    parts.push({
-      inlineData: {
-        mimeType: inferImageMimeType(task.msAbsPath),
-        data: fs.readFileSync(task.msAbsPath).toString('base64'),
-      },
     });
+    if (withMs && task.msAbsPath && fs.existsSync(task.msAbsPath)) {
+      parts.push({ text: `Mark scheme for Item ${i}:` });
+      parts.push({
+        inlineData: {
+          mimeType: inferImageMimeType(task.msAbsPath),
+          data: fs.readFileSync(task.msAbsPath).toString('base64'),
+        },
+      });
+    }
   }
-
-  parts.push({
-    text:
-      `Classify this ${subjectTitle} (${paperHint}, ${task.record.paper_code || task.record.id}) exam question into the single primary syllabus topic tested.\n` +
-      `Pick exactly one string from this allowed list:\n` +
-      allowedTopics.map((t) => `- ${t}`).join('\n') +
-      `\nOnly return "Unclassified" if the image is unreadable or completely off-syllabus.`,
-  });
 
   const supportsThinkingLevel = model.startsWith('gemini-3') || model.startsWith('gemini-4');
 
@@ -463,55 +582,78 @@ async function classifyQuestionImage(
         contents: { parts },
         config: {
           systemInstruction:
-            'You are a Cambridge AS & A-Level examiner. Classify exam question screenshots strictly into the provided official syllabus topic list and return compact JSON.',
+            'You are a Cambridge AS & A-Level examiner. Classify each numbered exam question screenshot strictly into the official syllabus topic list and return compact JSON.',
           ...(supportsThinkingLevel
             ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } }
             : {}),
           responseMimeType: 'application/json',
           responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              topic: {
-                type: Type.STRING,
-                enum: allowedTopics,
-                description: 'Exact syllabus topic name from the allowed list.',
+            type: Type.ARRAY,
+            items: {
+              type: Type.OBJECT,
+              properties: {
+                index: {
+                  type: Type.INTEGER,
+                  description: `Item index from 0 to ${batch.length - 1}.`,
+                },
+                topic: {
+                  type: Type.STRING,
+                  enum: allowedTopics,
+                  description: 'Exact syllabus topic name from the allowed list.',
+                },
+                confidence: {
+                  type: Type.NUMBER,
+                  description: 'Confidence between 0.0 and 1.0.',
+                },
               },
-              confidence: {
-                type: Type.NUMBER,
-                description: 'Confidence between 0.0 and 1.0.',
-              },
+              required: ['index', 'topic', 'confidence'],
             },
-            required: ['topic', 'confidence'],
           },
         },
       });
 
-      const parsed = JSON.parse((response.text ?? '{}').trim()) as ClassificationPayload;
-      const conf =
-        typeof parsed.confidence === 'number' && Number.isFinite(parsed.confidence)
-          ? parsed.confidence
-          : 0.9;
-      return {
-        topic: normalizeMatchedTopic(parsed.topic, conf, allowedTopics),
-        confidence: conf,
-      };
+      const parsed = JSON.parse((response.text ?? '[]').trim());
+      if (!Array.isArray(parsed)) {
+        throw new Error('Model returned non-array JSON response for batch.');
+      }
+
+      const resultById = new Map<string, string>();
+      for (const entry of parsed as BatchClassificationItem[]) {
+        const idx = typeof entry.index === 'number' ? Math.floor(entry.index) : -1;
+        if (idx < 0 || idx >= batch.length) continue;
+        const conf =
+          typeof entry.confidence === 'number' && Number.isFinite(entry.confidence)
+            ? entry.confidence
+            : 0.9;
+        resultById.set(
+          batch[idx].record.id,
+          normalizeMatchedTopic(entry.topic, conf, allowedTopics)
+        );
+      }
+
+      return resultById;
     } catch (err) {
-      if (isFatalConfigOrAuthError(err)) {
+      const info = parseGeminiApiError(err);
+      if (info.isFatalConfigOrAuth || info.isDailyQuota) {
         throw err;
       }
-      if (attempt < maxAttempts && isRetryableError(err)) {
-        const delayMs = 1500 * Math.pow(2, attempt - 1) + Math.floor(Math.random() * 500);
-        await sleep(delayMs);
+      if (attempt < maxAttempts && info.isRateLimitOrTransient) {
+        const serverWaitMs =
+          typeof info.retryDelaySec === 'number' && info.retryDelaySec > 0
+            ? Math.min(90000, info.retryDelaySec * 1000)
+            : 0;
+        const backoffMs = 2000 * Math.pow(2, attempt - 1) + Math.floor(Math.random() * 800);
+        await sleep(Math.max(serverWaitMs, backoffMs));
         continue;
       }
       if (attempt === maxAttempts) {
         throw err;
       }
-      await sleep(1000);
+      await sleep(1500);
     }
   }
 
-  return { topic: 'Unclassified', confidence: 0 };
+  return new Map<string, string>();
 }
 
 async function main(): Promise<void> {
@@ -586,6 +728,10 @@ async function main(): Promise<void> {
     if (pendingSet.has(task.record.id)) subjectCounts[sub].pending += 1;
   }
 
+  const toProcess =
+    typeof opts.limit === 'number' ? pendingTasks.slice(0, opts.limit) : pendingTasks;
+  const batches = createSubjectBatches(toProcess, opts.batchSize);
+
   console.log('\nScan Summary:');
   for (const [sub, stats] of Object.entries(subjectCounts).sort()) {
     console.log(
@@ -593,15 +739,12 @@ async function main(): Promise<void> {
     );
   }
   console.log(
-    `Total matched: ${filteredTasks.length} | Already classified: ${preservedCount} | Pending: ${pendingTasks.length}`
+    `Total matched: ${filteredTasks.length} | Already classified: ${preservedCount} | Pending: ${pendingTasks.length} | Batches needed (size ${opts.batchSize}): ${batches.length}`
   );
-
-  const toProcess =
-    typeof opts.limit === 'number' ? pendingTasks.slice(0, opts.limit) : pendingTasks;
 
   if (opts.dryRun) {
     console.log(
-      `\nDry run complete (${toProcess.length} question(s) would be sent to Gemini Vision). No API calls made and no files written.`
+      `\nDry run complete (${toProcess.length} question(s) in ${batches.length} API batch(es) would be sent to ${opts.model}). No API calls made and no files written.`
     );
     return;
   }
@@ -632,24 +775,13 @@ async function main(): Promise<void> {
   const startedAtMs = Date.now();
   const isTTY = Boolean(process.stdout.isTTY);
   let stopRequested = false;
-  let fatalError: unknown = null;
+  const fatalState: { info: ParsedApiError | null } = { info: null };
   let processed = 0;
   let classifiedOk = 0;
   let failedCount = 0;
-  let cursor = 0;
+  let nextSaveAt = opts.saveEvery;
+  let batchCursor = 0;
   let lastLabel = 'starting...';
-
-  const formatDuration = (totalSec: number): string => {
-    if (!Number.isFinite(totalSec) || totalSec < 0) return '--';
-    const secs = Math.round(totalSec);
-    if (secs < 60) return `${secs}s`;
-    const mins = Math.floor(secs / 60);
-    const remSec = secs % 60;
-    if (mins < 60) return `${mins}m ${String(remSec).padStart(2, '0')}s`;
-    const hrs = Math.floor(mins / 60);
-    const remMin = mins % 60;
-    return `${hrs}h ${String(remMin).padStart(2, '0')}m`;
-  };
 
   const buildProgressLine = (): string => {
     const total = toProcess.length;
@@ -661,9 +793,10 @@ async function main(): Promise<void> {
     const pct = String(Math.round(ratio * 100)).padStart(3, ' ');
     const elapsedSec = Math.max(0.1, (Date.now() - startedAtMs) / 1000);
     const rate = processed > 0 ? processed / elapsedSec : 0;
-    const etaText = rate > 0 && remaining > 0 ? formatDuration(remaining / rate) : remaining === 0 ? '0s' : '--';
+    const etaText =
+      rate > 0 && remaining > 0 ? formatDuration(remaining / rate) : remaining === 0 ? '0s' : '--';
     const failPart = failedCount > 0 ? `, ${failedCount} err` : '';
-    const line = `[${bar}] ${pct}% | ${processed}/${total} done, ${remaining} left${failPart} | ${rate.toFixed(1)}/s | ETA ${etaText} | ${lastLabel}`;
+    const line = `[${bar}] ${pct}% | ${processed}/${total} done, ${remaining} left${failPart} | ${rate.toFixed(1)} q/s | ETA ${etaText} | ${lastLabel}`;
     const maxCols = process.stdout.columns ? Math.max(60, process.stdout.columns - 1) : 140;
     return line.length > maxCols ? `${line.slice(0, maxCols - 3)}...` : line;
   };
@@ -672,7 +805,7 @@ async function main(): Promise<void> {
     const line = buildProgressLine();
     if (isTTY) {
       process.stdout.write(`\r\x1b[K${line}`);
-    } else if (forcePrintNonTty || processed === toProcess.length || toProcess.length <= 25 || processed % 5 === 0) {
+    } else if (forcePrintNonTty || processed === toProcess.length || processed > 0) {
       console.log(line);
     }
   };
@@ -701,46 +834,65 @@ async function main(): Promise<void> {
   process.on('SIGTERM', handleSignal);
 
   console.log(
-    `\nClassifying ${toProcess.length} question(s) with ${opts.model} (concurrency=${opts.concurrency}, saveEvery=${opts.saveEvery})...`
+    `\nClassifying ${toProcess.length} question(s) in ${batches.length} batch(es) of up to ${opts.batchSize} using ${opts.model} (concurrency=${opts.concurrency}, saveEvery=${opts.saveEvery})...`
   );
   drawProgressBar(true);
 
   const worker = async () => {
-    while (!stopRequested && !fatalError) {
-      const idx = cursor;
-      cursor += 1;
-      if (idx >= toProcess.length) return;
+    while (!stopRequested && !fatalState.info) {
+      const bIdx = batchCursor;
+      batchCursor += 1;
+      if (bIdx >= batches.length) return;
 
-      const task = toProcess[idx];
+      const batch = batches[bIdx];
       try {
-        const result = await classifyQuestionImage(ai, task, opts.model, opts.withMs);
-        workingById.set(task.record.id, {
-          ...task.record,
-          topic: result.topic,
-        });
-        classifiedOk += 1;
-        lastLabel = `${task.record.id} -> ${result.topic}`;
+        const resultMap = await classifyQuestionBatch(ai, batch, opts.model, opts.withMs);
+        let batchOk = 0;
+        let batchMiss = 0;
+
+        for (const task of batch) {
+          const assigned = resultMap.get(task.record.id);
+          if (assigned) {
+            workingById.set(task.record.id, {
+              ...task.record,
+              topic: assigned,
+            });
+            classifiedOk += 1;
+            batchOk += 1;
+            lastLabel = `${task.record.id} -> ${assigned}`;
+          } else {
+            failedCount += 1;
+            batchMiss += 1;
+          }
+        }
+
+        if (batchMiss > 0 && batchOk === 0) {
+          lastLabel = `batch ${bIdx + 1} returned empty`;
+        }
       } catch (err) {
-        if (isFatalConfigOrAuthError(err)) {
-          fatalError = err;
-          stopRequested = true;
+        const info = parseGeminiApiError(err);
+        if (info.isFatalConfigOrAuth || info.isDailyQuota) {
+          if (!fatalState.info) {
+            fatalState.info = info;
+            stopRequested = true;
+          }
           return;
         }
-        failedCount += 1;
-        lastLabel = `${task.record.id} -> error`;
-        logAboveBar(
-          `[WARN] ${task.record.id}: ${err instanceof Error ? err.message : String(err)}`,
-          true
-        );
+        failedCount += batch.length;
+        lastLabel = `batch ${bIdx + 1} failed`;
+        logAboveBar(`[WARN] Batch ${bIdx + 1}: ${info.summary}`, true);
       }
 
-      processed += 1;
-      drawProgressBar();
+      processed += batch.length;
+      drawProgressBar(true);
 
-      if (processed % opts.saveEvery === 0) {
+      if (processed >= nextSaveAt) {
+        while (nextSaveAt <= processed) {
+          nextSaveAt += opts.saveEvery;
+        }
         writeDatasetAtomic(outAbsPath, workingById);
         logAboveBar(
-          `  Checkpoint saved (${processed}/${toProcess.length} done, ${Math.max(0, toProcess.length - processed)} left)`
+          `  Checkpoint saved (${classifiedOk} classified, ${Math.max(0, pendingTasks.length - classifiedOk)} left overall)`
         );
       }
     }
@@ -757,15 +909,31 @@ async function main(): Promise<void> {
 
   writeDatasetAtomic(outAbsPath, workingById);
 
-  if (fatalError) {
-    console.error(
-      `\nStopped due to Gemini API key/model error: ${
-        fatalError instanceof Error ? fatalError.message : String(fatalError)
-      }`
-    );
-    console.error(
-      `Check your GEMINI_API_KEY or try a different model (e.g. --model gemini-3.1-flash-lite) and rerun to resume.`
-    );
+  if (fatalState.info) {
+    const info = fatalState.info;
+    const remainingOverallOnFail = Math.max(0, pendingTasks.length - classifiedOk);
+    const estRemainingBatches = Math.max(1, Math.ceil(remainingOverallOnFail / opts.batchSize));
+    if (info.isDailyQuota) {
+      const resetNote = info.retryDelaySec
+        ? ` (resets in ~${formatDuration(info.retryDelaySec)})`
+        : '';
+      console.error(`\nStopped: Daily Gemini API request quota exceeded for ${opts.model}${resetNote}.`);
+      console.error(
+        `Saved ${classifiedOk} newly classified question(s) to ${opts.outPath}; ${remainingOverallOnFail} remain (~${estRemainingBatches} batched requests left).`
+      );
+      console.error('Next steps:');
+      console.error(
+        `  1. Try Lite model with higher quota: npm run categorize:questions -- --model gemini-3.1-flash-lite --questions-dir "${opts.questionsDir || 'resources/Alevel/questions'}"`
+      );
+      console.error(
+        `  2. Or enable Pay-as-you-go billing on your Google AI Studio project (~${estRemainingBatches} batched requests left at batch-size ${opts.batchSize}) and rerun to resume.`
+      );
+    } else {
+      console.error(`\nStopped due to Gemini API configuration error: ${info.summary}`);
+      console.error(
+        'Check your GEMINI_API_KEY in .env or try --model gemini-3.1-flash-lite, then rerun to resume.'
+      );
+    }
     process.exit(1);
   }
 

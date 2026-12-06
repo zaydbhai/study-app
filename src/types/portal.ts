@@ -6,7 +6,6 @@ export type PortalTab =
   | 'practice'
   | 'checklist'
   | 'notes'
-  | 'tools'
   | 'tracker'
   | 'timetable'
   | 'generator'

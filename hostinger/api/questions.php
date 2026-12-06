@@ -17,16 +17,24 @@ $topic = isset($_GET['topic']) && is_string($_GET['topic']) ? $_GET['topic'] : '
 
 $root = get_app_root();
 $parentRoot = dirname($root);
+$parent2 = dirname($root, 2);
 $candidates = [
     $root . '/data/questions.json',
     $root . '/questions.json',
     $parentRoot . '/data/questions.json',
     $parentRoot . '/questions.json',
+    $parent2 . '/almeharconstruction.com/public_html/data/questions.json',
+    $parent2 . '/almeharconstruction.com/public_html/questions.json',
 ];
+foreach (get_resource_search_bases_php() as $base) {
+    $candidates[] = $base . '/questions.json';
+    $candidates[] = dirname($base) . '/questions.json';
+    $candidates[] = dirname($base) . '/data/questions.json';
+}
 
 $questionsFile = null;
 foreach ($candidates as $candidate) {
-    if (is_file($candidate)) {
+    if (@is_file($candidate)) {
         $questionsFile = $candidate;
         break;
     }

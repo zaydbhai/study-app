@@ -777,7 +777,11 @@ function send_smtp_email_php(string $host, int $port, string $user, string $pass
     $cleanSubject = str_replace(["\r", "\n"], '', $subject);
     $cleanFromHeader = str_replace(["\r", "\n"], '', $fromHeader);
     $cleanTo = str_replace(["\r", "\n"], '', $to);
-    $bodyContent = "From: {$cleanFromHeader}\r\n"
+    $msgDomain = preg_replace('/[^a-zA-Z0-9.-]/', '', (string) ($_SERVER['HTTP_HOST'] ?? 'localhost')) ?: 'localhost';
+    $messageId = '<' . bin2hex(random_bytes(12)) . '@' . $msgDomain . '>';
+    $bodyContent = "Date: " . gmdate('r') . "\r\n"
+        . "Message-ID: {$messageId}\r\n"
+        . "From: {$cleanFromHeader}\r\n"
         . "To: <{$cleanTo}>\r\n"
         . "Subject: {$cleanSubject}\r\n"
         . "MIME-Version: 1.0\r\n"
@@ -929,6 +933,78 @@ function send_password_reset_email_php(string $to, string $recipientName, string
     );
 }
 
+function get_resource_search_bases_php(): array
+{
+    $root = @realpath(get_app_root());
+    if ($root === false) {
+        return [];
+    }
+
+    $candidates = [];
+    $configuredDir = trim((string) get_config_value('RESOURCES_DIR', ''));
+    if ($configuredDir !== '') {
+        $candidates[] = $configuredDir;
+    }
+
+    $candidates[] = $root . '/resources';
+    $candidates[] = $root;
+    $parent1 = dirname($root);
+    $candidates[] = $parent1 . '/resources';
+    $candidates[] = $parent1;
+
+    $parent2 = dirname($root, 2);
+    $candidates[] = $parent2 . '/resources';
+    $candidates[] = $parent2 . '/public_html/resources';
+    $candidates[] = $parent2 . '/almeharconstruction.com/public_html/resources';
+
+    $parent3 = dirname($root, 3);
+    $candidates[] = $parent3 . '/public_html/resources';
+    $candidates[] = $parent3 . '/almeharconstruction.com/public_html/resources';
+
+    // Also inspect sibling domain public_html/resources folders in same Hostinger account
+    foreach ([$parent1, $parent2] as $domainsBase) {
+        $matches = @glob($domainsBase . '/*/public_html/resources', GLOB_ONLYDIR);
+        if (is_array($matches)) {
+            foreach ($matches as $m) {
+                $candidates[] = $m;
+            }
+        }
+    }
+
+    $bases = [];
+    foreach ($candidates as $cand) {
+        $real = @realpath($cand);
+        if ($real !== false && is_dir($real) && !in_array($real, $bases, true)) {
+            $bases[] = $real;
+        }
+    }
+    return $bases;
+}
+
+function get_alevel_resource_dirs_php(): array
+{
+    $bases = get_resource_search_bases_php();
+    $dirs = [];
+    foreach ($bases as $base) {
+        foreach ([$base . '/Alevel', $base . '/resources/Alevel', $base] as $cand) {
+            $real = @realpath($cand);
+            if ($real === false || !is_dir($real)) {
+                continue;
+            }
+            $hasAlevelStructure = is_dir($real . '/Alevel Past Papers')
+                || is_dir($real . '/mark_schemes')
+                || is_dir($real . '/Alevel notes')
+                || is_dir($real . '/samples');
+            if (basename($real) === 'Alevel' || $hasAlevelStructure) {
+                if (!in_array($real, $dirs, true)) {
+                    $dirs[] = $real;
+                }
+            }
+        }
+    }
+    return $dirs;
+}
+
 function resolve_safe_resource_file(string $requestedPath, array $allowedExtensions): array
 {
     $clean = str_replace("\0", '', ltrim($requestedPath, '/\\'));
@@ -936,19 +1012,13 @@ function resolve_safe_resource_file(string $requestedPath, array $allowedExtensi
         return ['error' => 'Invalid file path.', 'status' => 400];
     }
 
-    $root = realpath(get_app_root());
-    if ($root === false) {
+    $searchRoots = get_resource_search_bases_php();
+    if (count($searchRoots) === 0) {
         return ['error' => 'Server root unavailable.', 'status' => 500];
     }
 
     $strippedResources = preg_replace('#^resources/#', '', $clean) ?: $clean;
-    $strippedPrefix = preg_replace('#^resources/Alevel/#', '', $clean) ?: $clean;
-
-    $searchRoots = [$root];
-    $parentResources = @realpath(dirname($root) . '/resources');
-    if ($parentResources !== false && is_dir($parentResources)) {
-        $searchRoots[] = $parentResources;
-    }
+    $strippedPrefix = preg_replace('#^(?:resources/)?Alevel/#', '', $clean) ?: $clean;
 
     $allowedRoots = [];
     $candidates = [];
@@ -956,7 +1026,7 @@ function resolve_safe_resource_file(string $requestedPath, array $allowedExtensi
         $allowedRoots[] = $base;
         foreach ([$base . '/Alevel', $base . '/resources/Alevel'] as $sub) {
             $realSub = @realpath($sub);
-            if ($realSub !== false && is_dir($realSub)) {
+            if ($realSub !== false && is_dir($realSub) && !in_array($realSub, $allowedRoots, true)) {
                 $allowedRoots[] = $realSub;
             }
         }

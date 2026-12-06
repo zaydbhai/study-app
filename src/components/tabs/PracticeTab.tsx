@@ -1,15 +1,18 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowUpRight,
   Check,
   Dices,
   FileText,
+  FolderSearch,
   History,
+  RefreshCw,
   Star,
   Zap,
 } from 'lucide-react';
 import { getLetterGrade } from '../../data/studyData';
 import type { FlaggedPaper, PaperLog, RecentPaper } from '../../types/portal';
+import { apiFetch } from '../../utils/api';
 
 interface PracticeTabProps {
   searchQuery: string;
@@ -27,14 +30,53 @@ interface PracticeTabProps {
 
 type CompletionFilter = 'all' | 'unattempted' | 'completed';
 
-const SUBJECT_OPTIONS = [
-  { value: '9701_Chemistry', label: 'Chemistry (9701)' },
-  { value: '9702_Physics', label: 'Physics (9702)' },
-  { value: '9709_Mathematics', label: 'Mathematics (9709)' },
-  { value: '9608_Computer Science', label: 'Computer Science (9608)' },
-];
+interface ScannedPaperItem {
+  code: string;
+  name: string;
+  subject: string;
+  year: string;
+  session: string;
+  paper: string;
+  variant: string;
+  category: string;
+  fullPath: string;
+  vCode: string;
+  isP1: boolean;
+  isChemOrPhys: boolean;
+}
 
-const YEARS = Array.from({ length: 11 }, (_, i) => String(2026 - i));
+interface PapersApiResponse {
+  sourceFound: boolean;
+  totalIndexed: number;
+  totalMatched: number;
+  papers: ScannedPaperItem[];
+  randomPaper?: ScannedPaperItem | null;
+  facets?: {
+    subjects: string[];
+    years: string[];
+    sessions: string[];
+    variants: string[];
+    categories: string[];
+  };
+  error?: string;
+}
+
+const SUBJECT_LABELS: Record<string, string> = {
+  '9701': 'Chemistry (9701)',
+  '9702': 'Physics (9702)',
+  '9709': 'Mathematics (9709)',
+  '9608': 'Computer Science (9608)',
+  '9618': 'Computer Science (9618)',
+  other: 'Other / General',
+};
+
+const SESSION_LABELS: Record<string, string> = {
+  Spring: 'Spring (Feb/Mar)',
+  Summer: 'Summer (May/June)',
+  Winter: 'Winter (Oct/Nov)',
+};
+
+const PAGE_SIZE = 60;
 
 export const PracticeTab: React.FC<PracticeTabProps> = ({
   searchQuery,
@@ -49,89 +91,163 @@ export const PracticeTab: React.FC<PracticeTabProps> = ({
   onOpenLog,
   onNotify,
 }) => {
-  const initialSubject =
-    SUBJECT_OPTIONS.find((s) => s.value.startsWith(defaultSubjectCode || ''))?.value ||
-    '9701_Chemistry';
-
-  const [subject, setSubject] = useState(initialSubject);
-  const [year, setYear] = useState('2026');
-  const [session, setSession] = useState('Summer');
-  const [variant, setVariant] = useState('2');
-  const [category, setCategory] = useState('Question Papers');
+  const [subject, setSubject] = useState<string>(defaultSubjectCode || 'all');
+  const [year, setYear] = useState<string>('all');
+  const [session, setSession] = useState<string>('all');
+  const [variant, setVariant] = useState<string>('all');
+  const [category, setCategory] = useState<string>('all');
   const [completionFilter, setCompletionFilter] = useState<CompletionFilter>('all');
 
-  const papers = useMemo(() => {
-    const prefix = subject.split('_')[0];
-    const yrShort = year.slice(2);
-    const sessChar = session.toLowerCase()[0];
-    const subFolder = `resources/Alevel/Alevel Past Papers/${subject}/${year}/${session}/${category}`;
+  const [papers, setPapers] = useState<ScannedPaperItem[]>([]);
+  const [facets, setFacets] = useState<NonNullable<PapersApiResponse['facets']>>({
+    subjects: ['9701', '9702', '9709', '9608'],
+    years: [],
+    sessions: ['Spring', 'Summer', 'Winter'],
+    variants: ['1', '2', '3'],
+    categories: ['Question Papers', 'Mark Schemes', 'Examiner Reports', 'Grade Thresholds'],
+  });
+  const [totalIndexed, setTotalIndexed] = useState(0);
+  const [totalMatched, setTotalMatched] = useState(0);
+  const [sourceFound, setSourceFound] = useState(true);
+  const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [rescanning, setRescanning] = useState(false);
+  const [loadError, setLoadError] = useState('');
+  const didValidateDefaultSubject = useRef(false);
 
-    let typeCode = 'qp';
-    let typeLabel = 'Question Paper';
-    if (category === 'Mark Schemes') {
-      typeCode = 'ms';
-      typeLabel = 'Mark Scheme';
-    } else if (category === 'Examiner Reports') {
-      typeCode = 'er';
-      typeLabel = 'Examiner Report';
-    } else if (category === 'Grade Thresholds') {
-      typeCode = 'gt';
-      typeLabel = 'Grade Thresholds';
-    }
+  const buildQueryUrl = useCallback(
+    (opts: {
+      subj?: string;
+      yr?: string;
+      sess?: string;
+      varnt?: string;
+      cat?: string;
+      q?: string;
+      offset?: number;
+      refresh?: boolean;
+      random?: boolean;
+    }) => {
+      const qs = new URLSearchParams();
+      qs.set('subject', opts.subj ?? subject);
+      qs.set('year', opts.yr ?? year);
+      qs.set('session', opts.sess ?? session);
+      qs.set('variant', opts.varnt ?? variant);
+      qs.set('category', opts.cat ?? category);
+      if ((opts.q ?? searchQuery).trim()) {
+        qs.set('q', (opts.q ?? searchQuery).trim());
+      }
+      qs.set('limit', String(PAGE_SIZE));
+      qs.set('offset', String(opts.offset ?? 0));
+      if (opts.refresh) qs.set('refresh', '1');
+      if (opts.random) qs.set('random', '1');
+      return `/api/papers?${qs.toString()}`;
+    },
+    [subject, year, session, variant, category, searchQuery]
+  );
 
-    const baseList =
-      typeCode === 'gt'
-        ? [
-            {
-              code: `${prefix}_${sessChar}${yrShort}_gt.pdf`,
-              name: `Grade Thresholds (${year} ${session})`,
-              isP1: false,
-              vCode: '',
-            },
-          ]
-        : [1, 2, 3, 4, 5].map((num) => ({
-            code: `${prefix}_${sessChar}${yrShort}_${typeCode}_${num}${variant}.pdf`,
-            name: `Paper ${num}${variant} - ${typeLabel} (${year} ${session})`,
-            isP1: num === 1,
-            vCode: `${prefix}_${sessChar}${yrShort}_ms_1${variant}`,
-          }));
+  const fetchPapers = useCallback(
+    async (opts?: { refresh?: boolean; appendOffset?: number; subjectOverride?: string }) => {
+      const isAppend = typeof opts?.appendOffset === 'number' && opts.appendOffset > 0;
+      if (opts?.refresh) {
+        setRescanning(true);
+      } else if (isAppend) {
+        setLoadingMore(true);
+      } else {
+        setLoading(true);
+      }
+      setLoadError('');
 
-    return baseList.map((p) => ({
-      ...p,
-      fullPath: `${subFolder}/${p.code}`,
-      isChemOrPhys: prefix === '9701' || prefix === '9702',
-    }));
-  }, [subject, year, session, variant, category]);
+      try {
+        const url = buildQueryUrl({
+          subj: opts?.subjectOverride,
+          offset: opts?.appendOffset ?? 0,
+          refresh: opts?.refresh,
+        });
+        const res = await apiFetch(url);
+        const data = (await res.json().catch(() => ({}))) as PapersApiResponse;
+        if (!res.ok) {
+          setLoadError(data.error || `Failed to load papers (HTTP ${res.status}).`);
+          return;
+        }
 
-  const filteredPapers = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+        setSourceFound(Boolean(data.sourceFound));
+        setTotalIndexed(Number(data.totalIndexed || 0));
+        setTotalMatched(Number(data.totalMatched || 0));
+        if (data.facets) {
+          setFacets(data.facets);
+          // If the user's preferred subject has 0 indexed papers, fall back cleanly to 'all' once
+          if (
+            !didValidateDefaultSubject.current &&
+            (opts?.subjectOverride ?? subject) !== 'all' &&
+            data.totalIndexed > 0 &&
+            data.totalMatched === 0
+          ) {
+            didValidateDefaultSubject.current = true;
+            setSubject('all');
+            return;
+          }
+          didValidateDefaultSubject.current = true;
+        }
+
+        if (isAppend) {
+          setPapers((prev) => [...prev, ...(data.papers || [])]);
+        } else {
+          setPapers(data.papers || []);
+        }
+      } catch {
+        setLoadError('Unable to reach server paper index.');
+      } finally {
+        setLoading(false);
+        setLoadingMore(false);
+        setRescanning(false);
+      }
+    },
+    [buildQueryUrl, subject]
+  );
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void fetchPapers();
+    }, searchQuery ? 200 : 0);
+    return () => window.clearTimeout(timer);
+  }, [fetchPapers, searchQuery]);
+
+  const visiblePapers = useMemo(() => {
     return papers.filter((p) => {
       const isCompleted = logs.some((l) => l.name === p.name || l.name.includes(p.code));
       if (completionFilter === 'unattempted' && isCompleted) return false;
       if (completionFilter === 'completed' && !isCompleted) return false;
-      if (q && !`${p.name} ${p.code}`.toLowerCase().includes(q)) return false;
       return true;
     });
-  }, [papers, logs, completionFilter, searchQuery]);
+  }, [papers, logs, completionFilter]);
 
-  const handleRoulette = () => {
-    const pickSubject = SUBJECT_OPTIONS[Math.floor(Math.random() * SUBJECT_OPTIONS.length)].value;
-    const pickYear = String(Math.floor(Math.random() * (2026 - 2018 + 1)) + 2018);
-    const sessions = ['Spring', 'Summer', 'Winter'];
-    const pickSession = sessions[Math.floor(Math.random() * sessions.length)];
-    const variants = ['1', '2', '3'];
-    const pickVariant = variants[Math.floor(Math.random() * variants.length)];
-    const categories = ['Question Papers', 'Mark Schemes', 'Examiner Reports'];
-    const pickCategory = categories[Math.floor(Math.random() * categories.length)];
+  const handleRoulette = async () => {
+    try {
+      const res = await apiFetch(buildQueryUrl({ random: true }));
+      const data = (await res.json().catch(() => ({}))) as PapersApiResponse;
+      const picked = data.randomPaper;
+      if (!picked) {
+        onNotify('No past papers available in resources folder yet.');
+        return;
+      }
+      if (picked.subject) setSubject(picked.subject);
+      if (picked.year) setYear(picked.year);
+      if (picked.session) setSession(picked.session);
+      if (picked.variant) setVariant(picked.variant);
+      if (picked.category) setCategory(picked.category);
+      onNotify(`Roulette picked: ${picked.name} (${picked.code})`);
+    } catch {
+      onNotify('Could not pick a random paper right now.');
+    }
+  };
 
-    setSubject(pickSubject);
-    setYear(pickYear);
-    setSession(pickSession);
-    setVariant(pickVariant);
-    setCategory(pickCategory);
-    onNotify(
-      `Roulette picked ${pickSubject.split('_')[1]} (${pickYear} ${pickSession}) · Var ${pickVariant} · ${pickCategory}`
-    );
+  const resetFilters = () => {
+    setSubject('all');
+    setYear('all');
+    setSession('all');
+    setVariant('all');
+    setCategory('all');
+    setCompletionFilter('all');
   };
 
   return (
@@ -139,14 +255,14 @@ export const PracticeTab: React.FC<PracticeTabProps> = ({
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 border-b border-stone-200 dark:border-stone-800 pb-4">
         <div>
           <p className="text-xs font-mono uppercase tracking-widest text-stone-500 dark:text-stone-400">
-            Examination Archive · 2016–2026
+            Resources Archive · {totalIndexed.toLocaleString()} PDFs Indexed
           </p>
           <h2 className="font-display text-2xl font-semibold text-stone-900 dark:text-stone-50 mt-0.5">
             Past Paper Practice
           </h2>
         </div>
         <span className="text-xs font-mono tabular-nums text-stone-500 dark:text-stone-400">
-          {filteredPapers.length} of {papers.length} papers shown
+          Showing {visiblePapers.length} of {totalMatched.toLocaleString()} matching papers
         </span>
       </div>
 
@@ -180,9 +296,10 @@ export const PracticeTab: React.FC<PracticeTabProps> = ({
             onChange={(e) => setSubject(e.target.value)}
             className="w-full bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-300 dark:border-stone-700 text-xs rounded-lg px-2.5 py-2 text-stone-900 dark:text-stone-100 focus:outline-none focus:border-[var(--accent-solid)]"
           >
-            {SUBJECT_OPTIONS.map((opt) => (
-              <option key={opt.value} value={opt.value}>
-                {opt.label}
+            <option value="all">All Subjects</option>
+            {facets.subjects.map((sub) => (
+              <option key={sub} value={sub}>
+                {SUBJECT_LABELS[sub] || sub}
               </option>
             ))}
           </select>
@@ -197,7 +314,8 @@ export const PracticeTab: React.FC<PracticeTabProps> = ({
             onChange={(e) => setYear(e.target.value)}
             className="w-full bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-300 dark:border-stone-700 text-xs rounded-lg px-2.5 py-2 text-stone-900 dark:text-stone-100 focus:outline-none focus:border-[var(--accent-solid)]"
           >
-            {YEARS.map((y) => (
+            <option value="all">All Years</option>
+            {facets.years.map((y) => (
               <option key={y} value={y}>
                 {y}
               </option>
@@ -214,9 +332,12 @@ export const PracticeTab: React.FC<PracticeTabProps> = ({
             onChange={(e) => setSession(e.target.value)}
             className="w-full bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-300 dark:border-stone-700 text-xs rounded-lg px-2.5 py-2 text-stone-900 dark:text-stone-100 focus:outline-none focus:border-[var(--accent-solid)]"
           >
-            <option value="Spring">Spring (Feb/Mar)</option>
-            <option value="Summer">Summer (May/June)</option>
-            <option value="Winter">Winter (Oct/Nov)</option>
+            <option value="all">All Sessions</option>
+            {facets.sessions.map((s) => (
+              <option key={s} value={s}>
+                {SESSION_LABELS[s] || s}
+              </option>
+            ))}
           </select>
         </div>
 
@@ -229,9 +350,12 @@ export const PracticeTab: React.FC<PracticeTabProps> = ({
             onChange={(e) => setVariant(e.target.value)}
             className="w-full bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-300 dark:border-stone-700 text-xs rounded-lg px-2.5 py-2 text-stone-900 dark:text-stone-100 focus:outline-none focus:border-[var(--accent-solid)]"
           >
-            <option value="1">Variant 1 (11, 21...)</option>
-            <option value="2">Variant 2 (12, 22...)</option>
-            <option value="3">Variant 3 (13, 23...)</option>
+            <option value="all">All Variants</option>
+            {facets.variants.map((v) => (
+              <option key={v} value={v}>
+                Variant {v}
+              </option>
+            ))}
           </select>
         </div>
 
@@ -244,10 +368,12 @@ export const PracticeTab: React.FC<PracticeTabProps> = ({
             onChange={(e) => setCategory(e.target.value)}
             className="w-full bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-300 dark:border-stone-700 text-xs rounded-lg px-2.5 py-2 text-stone-900 dark:text-stone-100 focus:outline-none focus:border-[var(--accent-solid)]"
           >
-            <option value="Question Papers">Question Papers</option>
-            <option value="Mark Schemes">Mark Schemes</option>
-            <option value="Examiner Reports">Examiner Reports</option>
-            <option value="Grade Thresholds">Grade Thresholds</option>
+            <option value="all">All Documents</option>
+            {facets.categories.map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
           </select>
         </div>
 
@@ -281,30 +407,71 @@ export const PracticeTab: React.FC<PracticeTabProps> = ({
           ))}
         </div>
 
-        <button
-          type="button"
-          onClick={() =>
-            onOpenPdf(
-              'resources/Alevel/samples/sample_syllabus_paper.pdf',
-              'Sample Test Paper PDF (9701 Chemistry)',
-              'sample_syllabus_paper'
-            )
-          }
-          className="px-3 py-1.5 bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 hover:border-[var(--accent-solid)] text-stone-800 dark:text-stone-200 text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 cursor-pointer"
-        >
-          <FileText className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
-          <span>Preview Sample PDF</span>
-        </button>
+        <div className="flex items-center gap-2">
+          {(subject !== 'all' ||
+            year !== 'all' ||
+            session !== 'all' ||
+            variant !== 'all' ||
+            category !== 'all') && (
+            <button
+              type="button"
+              onClick={resetFilters}
+              className="px-3 py-1.5 bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 hover:border-stone-400 text-stone-700 dark:text-stone-300 text-xs font-medium rounded-lg cursor-pointer"
+            >
+              Reset Filters
+            </button>
+          )}
+          <button
+            type="button"
+            disabled={rescanning}
+            onClick={() => void fetchPapers({ refresh: true })}
+            className="px-3 py-1.5 bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 hover:border-[var(--accent-solid)] text-stone-800 dark:text-stone-200 text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 text-[var(--accent-ink)] ${rescanning ? 'animate-spin' : ''}`} />
+            <span>{rescanning ? 'Scanning...' : 'Rescan Resources'}</span>
+          </button>
+        </div>
       </div>
+
+      {!sourceFound && !loading && (
+        <div className="p-4 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 text-xs text-amber-900 dark:text-amber-200 flex items-start gap-3">
+          <FolderSearch className="w-4 h-4 shrink-0 mt-0.5" />
+          <div className="space-y-1">
+            <p className="font-semibold">Resources folder not detected on this server yet</p>
+            <p className="opacity-90 leading-relaxed">
+              The portal automatically checks <code className="font-mono">resources/Alevel/</code> inside your site folder as well as <code className="font-mono">almeharconstruction.com/public_html/resources/Alevel/</code>. If your files live elsewhere, set <code className="font-mono">RESOURCES_DIR</code> in <code className="font-mono">api/config.php</code> and click <strong>Rescan Resources</strong>.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {loadError && (
+        <div className="p-4 rounded-xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800 text-xs text-rose-700 dark:text-rose-300">
+          {loadError}
+        </div>
+      )}
 
       {/* Tabular Paper Ledger */}
       <div className="bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 rounded-xl divide-y divide-stone-200 dark:divide-stone-800 overflow-hidden">
-        {filteredPapers.length === 0 ? (
+        {loading ? (
           <div className="p-8 text-center text-xs text-stone-500 dark:text-stone-400">
-            No papers match the current filter.
+            Scanning past papers from resources folder...
+          </div>
+        ) : visiblePapers.length === 0 ? (
+          <div className="p-8 text-center text-xs text-stone-500 dark:text-stone-400 space-y-2">
+            <p>No past papers match the current filter.</p>
+            {totalIndexed > 0 && (
+              <button
+                type="button"
+                onClick={resetFilters}
+                className="px-3 py-1.5 bg-[#FAF8F4] dark:bg-[#1B1F27] border border-stone-300 dark:border-stone-700 rounded-lg text-xs font-semibold text-stone-800 dark:text-stone-200 cursor-pointer"
+              >
+                Show All {totalIndexed.toLocaleString()} Papers
+              </button>
+            )}
           </div>
         ) : (
-          filteredPapers.map((p) => {
+          visiblePapers.map((p) => {
             const isFlagged = flagged.some((f) => f.code === p.code);
             const hasMcqSolver = p.isChemOrPhys && p.isP1;
             const paperLogs = logs.filter((l) => l.name === p.name || l.name.includes(p.code));
@@ -317,7 +484,7 @@ export const PracticeTab: React.FC<PracticeTabProps> = ({
 
             return (
               <div
-                key={p.code}
+                key={p.fullPath}
                 className={`${
                   compact ? 'px-4 py-2.5' : 'px-4 py-3.5'
                 } flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-[#FAF8F4] dark:hover:bg-[#181C24] transition-colors`}
@@ -342,6 +509,14 @@ export const PracticeTab: React.FC<PracticeTabProps> = ({
                     </h4>
                     <p className="text-xs text-stone-500 dark:text-stone-400 font-mono tabular-nums flex flex-wrap items-center gap-2">
                       <span>{p.code}</span>
+                      {p.subject !== 'other' && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span>{p.subject}</span>
+                        </>
+                      )}
+                      <span aria-hidden="true">·</span>
+                      <span>{p.category}</span>
                       {pbInfo && (
                         <>
                           <span aria-hidden="true">·</span>
@@ -387,6 +562,21 @@ export const PracticeTab: React.FC<PracticeTabProps> = ({
           })
         )}
       </div>
+
+      {papers.length < totalMatched && (
+        <div className="flex justify-center">
+          <button
+            type="button"
+            disabled={loadingMore}
+            onClick={() => void fetchPapers({ appendOffset: papers.length })}
+            className="px-5 py-2.5 bg-white dark:bg-[#14171D] border border-stone-300 dark:border-stone-700 hover:border-[var(--accent-solid)] text-stone-800 dark:text-stone-200 text-xs font-semibold rounded-lg cursor-pointer disabled:opacity-60"
+          >
+            {loadingMore
+              ? 'Loading more...'
+              : `Load More Papers (${(totalMatched - papers.length).toLocaleString()} remaining)`}
+          </button>
+        </div>
+      )}
     </section>
   );
 };

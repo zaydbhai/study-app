@@ -16,7 +16,6 @@ import { NotesTab } from './components/tabs/NotesTab';
 import { PracticeTab } from './components/tabs/PracticeTab';
 import { StatsTab } from './components/tabs/StatsTab';
 import { TimetableTab } from './components/tabs/TimetableTab';
-import { ToolsTab } from './components/tabs/ToolsTab';
 import { TopicsTab } from './components/tabs/TopicsTab';
 import type {
   AccentId,
@@ -565,8 +564,6 @@ export default function App() {
             onOpenPdf={(path, title) => handleOpenPdf(path, title)}
           />
         )}
-
-        {activeTab === 'tools' && <ToolsTab />}
 
         {activeTab === 'tracker' && (
           <StatsTab

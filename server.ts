@@ -8,6 +8,7 @@ import accountHandler from './api/account';
 import authHandler from './api/auth';
 import dataHandler from './api/data';
 import imageHandler from './api/image';
+import papersHandler from './api/papers';
 import pdfHandler from './api/pdf';
 import questionsHandler from './api/questions';
 import { applySecurityHeaders } from './lib/server/auth';
@@ -41,6 +42,7 @@ async function startServer() {
   app.all('/api/account', (req, res) => runHandler(accountHandler, req, res));
   app.all('/api/data', (req, res) => runHandler(dataHandler, req, res));
   app.get('/api/questions', (req, res) => runHandler(questionsHandler, req, res));
+  app.get('/api/papers', (req, res) => runHandler(papersHandler, req, res));
   app.get('/api/image', (req, res) => runHandler(imageHandler, req, res));
   app.get('/api/pdf', (req, res) => runHandler(pdfHandler, req, res));
 

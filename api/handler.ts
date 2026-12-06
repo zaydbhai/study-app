@@ -3,6 +3,7 @@ import accountHandler from './account';
 import authHandler from './auth';
 import dataHandler from './data';
 import imageHandler from './image';
+import papersHandler from './papers';
 import pdfHandler from './pdf';
 import questionsHandler from './questions';
 import { sendJson } from '../lib/server/auth';
@@ -28,6 +29,9 @@ export default async function handler(
       return;
     case 'questions':
       await questionsHandler(req, res);
+      return;
+    case 'papers':
+      await papersHandler(req, res);
       return;
     case 'image':
       await imageHandler(req, res);

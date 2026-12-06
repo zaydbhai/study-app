@@ -20,7 +20,7 @@ Options -Indexes -MultiViews
   RewriteRule ^api/(_common|config(\.example)?)\.php$ - [F,L]
 
   # Route clean /api/* URLs to Hostinger PHP endpoints
-  RewriteRule ^api/(auth|account|data|questions|image|pdf)/?$ api/$1.php [L,QSA]
+  RewriteRule ^api/(auth|account|data|questions|papers|image|pdf)/?$ api/$1.php [L,QSA]
 
   # Single-page app fallback
   RewriteCond %{REQUEST_FILENAME} !-f

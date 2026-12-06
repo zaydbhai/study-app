@@ -268,8 +268,174 @@ $category = isset($_GET['category']) && is_string($_GET['category']) ? $_GET['ca
 $q = isset($_GET['q']) && is_string($_GET['q']) ? strtolower(trim($_GET['q'])) : '';
 $refresh = ($_GET['refresh'] ?? '') === '1';
 $random = ($_GET['random'] ?? '') === '1';
+$grouped = ($_GET['grouped'] ?? '') === '1';
 $offset = max(0, (int) ($_GET['offset'] ?? 0));
 $limit = min(200, max(1, (int) ($_GET['limit'] ?? 60)));
+
+function build_grouped_papers_php(array $allPapers, string $subject, string $year, string $sessFilter, string $variant, string $category, string $q): array
+{
+    $pool = array_values(array_filter($allPapers, static function (array $p) use ($subject, $year, $sessFilter, $variant, $q): bool {
+        if ($subject !== 'all' && $p['subject'] !== $subject) return false;
+        if ($year !== 'all' && $p['year'] !== $year) return false;
+        if ($sessFilter !== 'all' && $p['session'] !== $sessFilter) return false;
+        if ($variant !== 'all' && $p['variant'] !== $variant) return false;
+        if ($q !== '') {
+            $haystack = strtolower($p['name'] . ' ' . $p['code'] . ' ' . $p['fullPath']);
+            if (strpos($haystack, $q) === false) return false;
+        }
+        return true;
+    }));
+
+    $gtBySession = [];
+    $erBySession = [];
+    $groups = [];
+    $standaloneFiles = [];
+
+    foreach ($pool as $p) {
+        $sessKey = $p['subject'] . '|' . $p['year'] . '|' . $p['session'];
+        $docRef = [
+            'code' => $p['code'],
+            'name' => $p['name'],
+            'fullPath' => $p['fullPath'],
+        ];
+
+        if ($p['category'] === 'Grade Thresholds') {
+            if ($p['subject'] !== '' && $p['year'] !== '' && $p['session'] !== '' && !isset($gtBySession[$sessKey])) {
+                $gtBySession[$sessKey] = $docRef;
+            } else {
+                $standaloneFiles[] = $p;
+            }
+            continue;
+        }
+
+        if ($p['category'] === 'Examiner Reports' && ($p['paper'] === '' || $p['variant'] === '')) {
+            if ($p['subject'] !== '' && $p['year'] !== '' && $p['session'] !== '' && !isset($erBySession[$sessKey])) {
+                $erBySession[$sessKey] = $docRef;
+            } else {
+                $standaloneFiles[] = $p;
+            }
+            continue;
+        }
+
+        $groupKey = ($p['paper'] !== '' && $p['variant'] !== '' && $p['year'] !== '' && $p['session'] !== '')
+            ? ($p['subject'] . '_' . $p['year'] . '_' . $p['session'] . '_' . $p['paper'] . $p['variant'])
+            : ('file:' . $p['fullPath']);
+
+        if (!isset($groups[$groupKey])) {
+            $displayName = ($p['paper'] !== '' && $p['variant'] !== '' && $p['year'] !== '' && $p['session'] !== '')
+                ? ('Paper ' . $p['paper'] . $p['variant'] . ' (' . $p['year'] . ' ' . $p['session'] . ')')
+                : $p['name'];
+            $groups[$groupKey] = [
+                'groupKey' => $groupKey,
+                'code' => $p['code'],
+                'name' => $displayName,
+                'subject' => $p['subject'],
+                'year' => $p['year'],
+                'session' => $p['session'],
+                'paper' => $p['paper'],
+                'variant' => $p['variant'],
+                'vCode' => $p['vCode'],
+                'isP1' => $p['isP1'],
+                'isChemOrPhys' => $p['isChemOrPhys'],
+                'qp' => null,
+                'ms' => null,
+                'er' => null,
+                'gt' => null,
+                'other' => [],
+            ];
+        }
+
+        if ($p['category'] === 'Question Papers' && $groups[$groupKey]['qp'] === null) {
+            $groups[$groupKey]['qp'] = $docRef;
+            $groups[$groupKey]['code'] = $p['code'];
+        } elseif ($p['category'] === 'Mark Schemes' && $groups[$groupKey]['ms'] === null) {
+            $groups[$groupKey]['ms'] = $docRef;
+        } elseif ($p['category'] === 'Examiner Reports' && $groups[$groupKey]['er'] === null) {
+            $groups[$groupKey]['er'] = $docRef;
+        } else {
+            $groups[$groupKey]['other'][] = $docRef;
+        }
+    }
+
+    $sessionsWithPaperGroups = [];
+    foreach ($groups as $k => $g) {
+        $sessKey = $g['subject'] . '|' . $g['year'] . '|' . $g['session'];
+        $sessionsWithPaperGroups[$sessKey] = true;
+        if ($g['gt'] === null && isset($gtBySession[$sessKey])) {
+            $groups[$k]['gt'] = $gtBySession[$sessKey];
+        }
+        if ($g['er'] === null && isset($erBySession[$sessKey])) {
+            $groups[$k]['er'] = $erBySession[$sessKey];
+        }
+    }
+
+    foreach ($gtBySession as $sessKey => $gtRef) {
+        if (!isset($sessionsWithPaperGroups[$sessKey]) || $category === 'Grade Thresholds') {
+            $parts = explode('|', $sessKey);
+            $sub = $parts[0] ?? '';
+            $yr = $parts[1] ?? '';
+            $sess = $parts[2] ?? '';
+            $groups['gt:' . $sessKey] = [
+                'groupKey' => 'gt:' . $sessKey,
+                'code' => $gtRef['code'],
+                'name' => $gtRef['name'],
+                'subject' => $sub,
+                'year' => $yr,
+                'session' => $sess,
+                'paper' => '',
+                'variant' => '',
+                'vCode' => $gtRef['code'],
+                'isP1' => false,
+                'isChemOrPhys' => ($sub === '9701' || $sub === '9702'),
+                'qp' => null,
+                'ms' => null,
+                'er' => $erBySession[$sessKey] ?? null,
+                'gt' => $gtRef,
+                'other' => [],
+            ];
+        }
+    }
+
+    foreach ($standaloneFiles as $p) {
+        $docRef = [
+            'code' => $p['code'],
+            'name' => $p['name'],
+            'fullPath' => $p['fullPath'],
+        ];
+        $groups['standalone:' . $p['fullPath']] = [
+            'groupKey' => 'standalone:' . $p['fullPath'],
+            'code' => $p['code'],
+            'name' => $p['name'],
+            'subject' => $p['subject'],
+            'year' => $p['year'],
+            'session' => $p['session'],
+            'paper' => $p['paper'],
+            'variant' => $p['variant'],
+            'vCode' => $p['vCode'],
+            'isP1' => $p['isP1'],
+            'isChemOrPhys' => $p['isChemOrPhys'],
+            'qp' => null,
+            'ms' => null,
+            'er' => $p['category'] === 'Examiner Reports' ? $docRef : null,
+            'gt' => $p['category'] === 'Grade Thresholds' ? $docRef : null,
+            'other' => ($p['category'] !== 'Examiner Reports' && $p['category'] !== 'Grade Thresholds') ? [$docRef] : [],
+        ];
+    }
+
+    $list = array_values($groups);
+    if ($category !== 'all') {
+        $list = array_values(array_filter($list, static function (array $g) use ($category): bool {
+            if ($category === 'Question Papers') return $g['qp'] !== null;
+            if ($category === 'Mark Schemes') return $g['ms'] !== null;
+            if ($category === 'Examiner Reports') return $g['er'] !== null;
+            if ($category === 'Grade Thresholds') return $g['gt'] !== null;
+            if ($category === 'Other Documents') return count($g['other']) > 0;
+            return true;
+        }));
+    }
+
+    return $list;
+}
 
 $scan = scan_past_papers_index_php($refresh);
 $allPapers = $scan['papers'];
@@ -308,6 +474,43 @@ $categories = array_values(array_filter([
     return isset($categoriesSet[$c]);
 }));
 
+$facets = [
+    'subjects' => $subjects,
+    'years' => $years,
+    'sessions' => $sessions,
+    'variants' => $variants,
+    'categories' => $categories,
+];
+
+if ($grouped) {
+    $groupedAll = build_grouped_papers_php($allPapers, $subject, $year, $sessFilter, $variant, $category, $q);
+    if ($random) {
+        $qpOnly = array_values(array_filter($groupedAll, static function (array $g): bool {
+            return $g['qp'] !== null;
+        }));
+        $pool = count($qpOnly) > 0 ? $qpOnly : $groupedAll;
+        $picked = count($pool) > 0 ? $pool[random_int(0, count($pool) - 1)] : null;
+        send_json(200, [
+            'sourceFound' => $scan['sourceFound'],
+            'totalIndexed' => count($allPapers),
+            'totalMatched' => count($pool),
+            'randomGroup' => $picked,
+            'groupedPapers' => $picked !== null ? [$picked] : [],
+            'papers' => [],
+            'facets' => $facets,
+        ]);
+    }
+
+    send_json(200, [
+        'sourceFound' => $scan['sourceFound'],
+        'totalIndexed' => count($allPapers),
+        'totalMatched' => count($groupedAll),
+        'groupedPapers' => array_slice($groupedAll, $offset, $limit),
+        'papers' => [],
+        'facets' => $facets,
+    ]);
+}
+
 $matched = array_values(array_filter($allPapers, static function (array $p) use ($subject, $year, $sessFilter, $variant, $category, $q): bool {
     if ($subject !== 'all' && $p['subject'] !== $subject) return false;
     if ($year !== 'all' && $p['year'] !== $year) return false;
@@ -320,14 +523,6 @@ $matched = array_values(array_filter($allPapers, static function (array $p) use 
     }
     return true;
 }));
-
-$facets = [
-    'subjects' => $subjects,
-    'years' => $years,
-    'sessions' => $sessions,
-    'variants' => $variants,
-    'categories' => $categories,
-];
 
 if ($random) {
     $pool = count($matched) > 0 ? $matched : $allPapers;

@@ -14,7 +14,7 @@ function sanitize_portal_data(array $raw): array
             }
             $marks = isset($item['marks']) && is_numeric($item['marks']) ? (float) $item['marks'] : 0;
             $total = isset($item['total']) && is_numeric($item['total']) && (float) $item['total'] > 0 ? (float) $item['total'] : 1;
-            $logs[] = [
+            $entry = [
                 'id' => isset($item['id']) && is_numeric($item['id']) ? (int) $item['id'] : (int) round(microtime(true) * 1000),
                 'name' => isset($item['name']) && is_string($item['name']) ? substr($item['name'], 0, 200) : 'Untitled Paper',
                 'marks' => $marks,
@@ -22,6 +22,19 @@ function sanitize_portal_data(array $raw): array
                 'notes' => isset($item['notes']) && is_string($item['notes']) ? substr($item['notes'], 0, 1000) : '',
                 'date' => isset($item['date']) && is_string($item['date']) ? substr($item['date'], 0, 40) : '',
             ];
+            if (isset($item['subject']) && is_string($item['subject']) && trim($item['subject']) !== '') {
+                $entry['subject'] = substr(trim($item['subject']), 0, 20);
+            }
+            if (isset($item['paper']) && is_string($item['paper']) && trim($item['paper']) !== '') {
+                $entry['paper'] = substr(trim($item['paper']), 0, 12);
+            }
+            if (isset($item['grade']) && is_string($item['grade']) && trim($item['grade']) !== '') {
+                $entry['grade'] = substr(trim($item['grade']), 0, 6);
+            }
+            if (isset($item['cutoffA']) && is_numeric($item['cutoffA']) && (float) $item['cutoffA'] >= 0) {
+                $entry['cutoffA'] = (float) $item['cutoffA'];
+            }
+            $logs[] = $entry;
         }
         $clean['logs'] = $logs;
     }
@@ -75,6 +88,65 @@ function sanitize_portal_data(array $raw): array
             }
         }
         $clean['recent_papers'] = $recent;
+    }
+
+    if (isset($raw['completed_questions']) && is_array($raw['completed_questions'])) {
+        $seenQ = [];
+        $completedQ = [];
+        foreach (array_slice($raw['completed_questions'], 0, 6000) as $id) {
+            if (!is_string($id)) {
+                continue;
+            }
+            $trimmedId = substr(trim($id), 0, 120);
+            if ($trimmedId !== '' && !isset($seenQ[$trimmedId])) {
+                $seenQ[$trimmedId] = true;
+                $completedQ[] = $trimmedId;
+            }
+        }
+        $clean['completed_questions'] = $completedQ;
+    }
+
+    if (isset($raw['review_questions']) && is_array($raw['review_questions'])) {
+        $reviewQ = [];
+        foreach (array_slice($raw['review_questions'], 0, 1000) as $item) {
+            if (!is_array($item)) {
+                continue;
+            }
+            $id = isset($item['id']) && is_string($item['id']) ? substr(trim($item['id']), 0, 120) : '';
+            $subCode = isset($item['subject_code']) && (is_string($item['subject_code']) || is_numeric($item['subject_code']))
+                ? substr((string) $item['subject_code'], 0, 20)
+                : '';
+            if ($id === '' || $subCode === '') {
+                continue;
+            }
+            $entry = [
+                'id' => $id,
+                'subject_code' => $subCode,
+            ];
+            if (isset($item['paper']) && (is_string($item['paper']) || is_numeric($item['paper']))) {
+                $entry['paper'] = substr((string) $item['paper'], 0, 12);
+            }
+            if (isset($item['paper_code']) && is_string($item['paper_code'])) {
+                $entry['paper_code'] = substr($item['paper_code'], 0, 80);
+            }
+            if (isset($item['topic']) && is_string($item['topic'])) {
+                $entry['topic'] = substr($item['topic'], 0, 140);
+            }
+            if (isset($item['q_image_path']) && is_string($item['q_image_path'])) {
+                $entry['q_image_path'] = substr($item['q_image_path'], 0, 400);
+            }
+            if (isset($item['ms_image_path']) && is_string($item['ms_image_path'])) {
+                $entry['ms_image_path'] = substr($item['ms_image_path'], 0, 400);
+            }
+            if (isset($item['answer']) && is_string($item['answer'])) {
+                $entry['answer'] = substr($item['answer'], 0, 40);
+            }
+            if (isset($item['addedAt']) && is_string($item['addedAt'])) {
+                $entry['addedAt'] = substr($item['addedAt'], 0, 40);
+            }
+            $reviewQ[] = $entry;
+        }
+        $clean['review_questions'] = $reviewQ;
     }
 
     if (isset($raw['goal']) && is_string($raw['goal'])) {

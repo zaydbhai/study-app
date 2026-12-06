@@ -26,6 +26,7 @@ export default async function handler(
   const q = url.searchParams.get('q') || '';
   const refresh = url.searchParams.get('refresh') === '1';
   const random = url.searchParams.get('random') === '1';
+  const grouped = url.searchParams.get('grouped') === '1';
   const limit = Number(url.searchParams.get('limit') || '60');
   const offset = Number(url.searchParams.get('offset') || '0');
 
@@ -38,6 +39,7 @@ export default async function handler(
     q,
     refresh,
     random,
+    grouped,
     limit: Number.isFinite(limit) ? limit : 60,
     offset: Number.isFinite(offset) ? offset : 0,
   });

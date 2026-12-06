@@ -21,6 +21,12 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
+import {
+  evaluateCambridgeGrade,
+  getGradeColorClass,
+  parsePaperIdentity,
+  SUBJECT_NAMES,
+} from '../../data/gradeThresholds';
 import { getLetterGrade } from '../../data/studyData';
 import type { FlaggedPaper, PaperLog, TopicConfidence, UserPortalCache } from '../../types/portal';
 import { PromptModal } from '../Modals';
@@ -133,6 +139,67 @@ export const StatsTab: React.FC<StatsTabProps> = ({
         )
       : 0;
   const gradeInfo = logs.length > 0 ? getLetterGrade(avgPct) : null;
+
+  const subjectSummaries = useMemo(() => {
+    const groups: Record<
+      string,
+      { subject: string; count: number; pctSum: number; gradePts: number }
+    > = {};
+    const gradeScoreMap: Record<string, number> = {
+      'A*': 6,
+      A: 5,
+      B: 4,
+      C: 3,
+      D: 2,
+      E: 1,
+      U: 0,
+    };
+    const ptsToGrade = (pts: number): string => {
+      if (pts >= 5.5) return 'A*';
+      if (pts >= 4.5) return 'A';
+      if (pts >= 3.5) return 'B';
+      if (pts >= 2.5) return 'C';
+      if (pts >= 1.5) return 'D';
+      if (pts >= 0.6) return 'E';
+      return 'U';
+    };
+
+    logs.forEach((l) => {
+      const parsed = parsePaperIdentity(l.name);
+      const sub = l.subject || parsed.subject;
+      if (!sub) return;
+      const evalRes = evaluateCambridgeGrade({
+        marks: l.marks,
+        total: l.total,
+        subject: sub,
+        paper: l.paper || parsed.paper,
+        paperName: l.name,
+        customCutoffA: l.cutoffA,
+      });
+      const pct = l.total > 0 ? (l.marks / l.total) * 100 : 0;
+      if (!groups[sub]) {
+        groups[sub] = { subject: sub, count: 0, pctSum: 0, gradePts: 0 };
+      }
+      groups[sub].count += 1;
+      groups[sub].pctSum += pct;
+      groups[sub].gradePts += gradeScoreMap[evalRes.grade] ?? 0;
+    });
+
+    return Object.values(groups)
+      .sort((a, b) => a.subject.localeCompare(b.subject))
+      .map((g) => {
+        const avg = Math.round(g.pctSum / g.count);
+        const estGrade = ptsToGrade(g.gradePts / g.count);
+        return {
+          subject: g.subject,
+          label: SUBJECT_NAMES[g.subject] || g.subject,
+          count: g.count,
+          avgPct: avg,
+          grade: estGrade,
+          colorClass: getGradeColorClass(estGrade),
+        };
+      });
+  }, [logs]);
 
   const weakTopics: string[] = [];
   Object.entries(topics).forEach(([sub, map]) => {
@@ -278,6 +345,39 @@ export const StatsTab: React.FC<StatsTabProps> = ({
           </p>
         </div>
       </div>
+
+      {subjectSummaries.length > 0 && (
+        <div className="bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 rounded-xl p-5 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-sm font-semibold text-stone-900 dark:text-stone-100">
+              Estimated Cambridge Grades by Subject
+            </h3>
+            <span className="text-xs font-mono text-stone-500 dark:text-stone-400">
+              Component Threshold Weighted
+            </span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            {subjectSummaries.map((item) => (
+              <div
+                key={item.subject}
+                className="bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-200 dark:border-stone-800 rounded-lg px-4 py-3 flex items-center justify-between gap-3"
+              >
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-stone-900 dark:text-stone-100 truncate">
+                    {item.label}
+                  </p>
+                  <p className="text-[11px] font-mono tabular-nums text-stone-500 dark:text-stone-400 mt-0.5">
+                    {item.count} paper{item.count === 1 ? '' : 's'} · Avg {item.avgPct}%
+                  </p>
+                </div>
+                <span className={`text-lg font-bold font-mono tabular-nums shrink-0 ${item.colorClass}`}>
+                  {item.grade}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* 7-Day Daily Study Duration Chart (Recharts) */}
       <div className="bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 rounded-xl p-5 sm:p-6 space-y-5">
@@ -582,7 +682,14 @@ export const StatsTab: React.FC<StatsTabProps> = ({
           <div className="divide-y divide-stone-200 dark:divide-stone-800">
             {logs.map((l) => {
               const pct = l.total > 0 ? Math.round((l.marks / l.total) * 100) : 0;
-              const g = getLetterGrade(pct);
+              const g = evaluateCambridgeGrade({
+                marks: l.marks,
+                total: l.total,
+                subject: l.subject,
+                paper: l.paper,
+                paperName: l.name,
+                customCutoffA: l.cutoffA,
+              });
               return (
                 <div key={l.id} className="px-5 py-3.5 space-y-1 text-xs">
                   <div className="flex items-center justify-between gap-3">
@@ -590,7 +697,12 @@ export const StatsTab: React.FC<StatsTabProps> = ({
                       <p className="font-semibold text-stone-900 dark:text-stone-100 truncate">
                         {l.name}
                       </p>
-                      <p className="text-stone-500 dark:text-stone-400">Completed on {l.date}</p>
+                      <p className="text-stone-500 dark:text-stone-400">
+                        Completed on {l.date}
+                        {g.cutoffA !== undefined && (
+                          <span className="font-mono"> · Grade A cutoff &ge; {g.cutoffA}</span>
+                        )}
+                      </p>
                     </div>
                     <div className="flex items-center gap-3 shrink-0 font-mono tabular-nums">
                       <span className="text-stone-800 dark:text-stone-200 font-semibold">

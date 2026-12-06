@@ -107,7 +107,7 @@ export function filterQuestions(
   });
 }
 
-interface ParsedAssetMeta {
+export interface ParsedAssetMeta {
   subject: string;
   sessChar: string;
   yrShort: string;
@@ -120,7 +120,7 @@ interface ParsedAssetMeta {
   baseQuestionKey: string;
 }
 
-function parseQuestionAssetMeta(fileName: string, relPath: string): ParsedAssetMeta {
+export function parseQuestionAssetMeta(fileName: string, relPath: string): ParsedAssetMeta {
   const stem = fileName.replace(/\.[a-z0-9]+$/i, '');
   const subMatch = /(9701|9702|9709|9608|9618)/.exec(`${stem} ${relPath}`);
   const subject = subMatch ? subMatch[1] : '';
@@ -216,7 +216,7 @@ function inferTopicFromSubfolder(relPath: string): string {
   return 'Unclassified';
 }
 
-function walkImageFiles(dirPath: string, maxDepth = 5, maxFiles = 30000): Array<{ abs: string; rel: string; name: string }> {
+export function walkImageFiles(dirPath: string, maxDepth = 5, maxFiles = 30000): Array<{ abs: string; rel: string; name: string }> {
   const results: Array<{ abs: string; rel: string; name: string }> = [];
   const walk = (curr: string, depth: number) => {
     if (depth > maxDepth || results.length >= maxFiles) return;
@@ -870,6 +870,214 @@ export function scanPastPapersIndex(forceRefresh = false): {
   return { papers: collected, sourceFound: true };
 }
 
+export interface PaperDocRef {
+  code: string;
+  name: string;
+  fullPath: string;
+}
+
+export interface GroupedPaperItem {
+  groupKey: string;
+  code: string;
+  name: string;
+  subject: string;
+  year: string;
+  session: string;
+  paper: string;
+  variant: string;
+  vCode: string;
+  isP1: boolean;
+  isChemOrPhys: boolean;
+  qp?: PaperDocRef | null;
+  ms?: PaperDocRef | null;
+  er?: PaperDocRef | null;
+  gt?: PaperDocRef | null;
+  other?: PaperDocRef[];
+}
+
+function buildGroupedPapers(
+  allPapers: ScannedPaperItem[],
+  params: {
+    subject?: string;
+    year?: string;
+    session?: string;
+    variant?: string;
+    category?: string;
+    q?: string;
+  }
+): GroupedPaperItem[] {
+  const qLower = (params.q || '').trim().toLowerCase();
+
+  // First narrow by structural filters (subject/year/session/variant/search),
+  // keeping all categories so companion MS/ER/GT stay linked when filtering by category.
+  const pool = allPapers.filter((p) => {
+    if (params.subject && params.subject !== 'all' && p.subject !== params.subject) return false;
+    if (params.year && params.year !== 'all' && p.year !== params.year) return false;
+    if (params.session && params.session !== 'all' && p.session !== params.session) return false;
+    if (params.variant && params.variant !== 'all' && p.variant !== params.variant) return false;
+    if (qLower && !`${p.name} ${p.code} ${p.fullPath}`.toLowerCase().includes(qLower)) {
+      return false;
+    }
+    return true;
+  });
+
+  const gtBySession = new Map<string, PaperDocRef>();
+  const erBySession = new Map<string, PaperDocRef>();
+  const groups = new Map<string, GroupedPaperItem>();
+  const standaloneFiles: ScannedPaperItem[] = [];
+
+  for (const p of pool) {
+    const sessKey = `${p.subject}|${p.year}|${p.session}`;
+    const docRef: PaperDocRef = { code: p.code, name: p.name, fullPath: p.fullPath };
+
+    if (p.category === 'Grade Thresholds') {
+      if (p.subject && p.year && p.session && !gtBySession.has(sessKey)) {
+        gtBySession.set(sessKey, docRef);
+      } else {
+        standaloneFiles.push(p);
+      }
+      continue;
+    }
+
+    if (p.category === 'Examiner Reports' && (!p.paper || !p.variant)) {
+      if (p.subject && p.year && p.session && !erBySession.has(sessKey)) {
+        erBySession.set(sessKey, docRef);
+      } else {
+        standaloneFiles.push(p);
+      }
+      continue;
+    }
+
+    const groupKey =
+      p.paper && p.variant && p.year && p.session
+        ? `${p.subject}_${p.year}_${p.session}_${p.paper}${p.variant}`
+        : `file:${p.fullPath}`;
+
+    let group = groups.get(groupKey);
+    if (!group) {
+      const displayName =
+        p.paper && p.variant && p.year && p.session
+          ? `Paper ${p.paper}${p.variant} (${p.year} ${p.session})`
+          : p.name;
+      group = {
+        groupKey,
+        code: p.code,
+        name: displayName,
+        subject: p.subject,
+        year: p.year,
+        session: p.session,
+        paper: p.paper,
+        variant: p.variant,
+        vCode: p.vCode,
+        isP1: p.isP1,
+        isChemOrPhys: p.isChemOrPhys,
+        qp: null,
+        ms: null,
+        er: null,
+        gt: null,
+        other: [],
+      };
+      groups.set(groupKey, group);
+    }
+
+    if (p.category === 'Question Papers' && !group.qp) {
+      group.qp = docRef;
+      group.code = p.code;
+    } else if (p.category === 'Mark Schemes' && !group.ms) {
+      group.ms = docRef;
+    } else if (p.category === 'Examiner Reports' && !group.er) {
+      group.er = docRef;
+    } else {
+      group.other = [...(group.other || []), docRef];
+    }
+  }
+
+  for (const group of groups.values()) {
+    const sessKey = `${group.subject}|${group.year}|${group.session}`;
+    if (!group.gt && gtBySession.has(sessKey)) {
+      group.gt = gtBySession.get(sessKey) || null;
+    }
+    if (!group.er && erBySession.has(sessKey)) {
+      group.er = erBySession.get(sessKey) || null;
+    }
+  }
+
+  // Include standalone session-level GT/ER only if no paper groups exist for their session
+  // OR if user specifically filters to Grade Thresholds / Examiner Reports
+  const sessionsWithPaperGroups = new Set(
+    Array.from(groups.values()).map((g) => `${g.subject}|${g.year}|${g.session}`)
+  );
+
+  for (const [sessKey, gtRef] of gtBySession.entries()) {
+    if (!sessionsWithPaperGroups.has(sessKey) || params.category === 'Grade Thresholds') {
+      const [subject, year, session] = sessKey.split('|');
+      groups.set(`gt:${sessKey}`, {
+        groupKey: `gt:${sessKey}`,
+        code: gtRef.code,
+        name: gtRef.name,
+        subject,
+        year,
+        session,
+        paper: '',
+        variant: '',
+        vCode: gtRef.code,
+        isP1: false,
+        isChemOrPhys: subject === '9701' || subject === '9702',
+        qp: null,
+        ms: null,
+        er: erBySession.get(sessKey) || null,
+        gt: gtRef,
+        other: [],
+      });
+    }
+  }
+
+  for (const p of standaloneFiles) {
+    const docRef: PaperDocRef = { code: p.code, name: p.name, fullPath: p.fullPath };
+    groups.set(`standalone:${p.fullPath}`, {
+      groupKey: `standalone:${p.fullPath}`,
+      code: p.code,
+      name: p.name,
+      subject: p.subject,
+      year: p.year,
+      session: p.session,
+      paper: p.paper,
+      variant: p.variant,
+      vCode: p.vCode,
+      isP1: p.isP1,
+      isChemOrPhys: p.isChemOrPhys,
+      qp: null,
+      ms: null,
+      er: p.category === 'Examiner Reports' ? docRef : null,
+      gt: p.category === 'Grade Thresholds' ? docRef : null,
+      other:
+        p.category !== 'Examiner Reports' && p.category !== 'Grade Thresholds' ? [docRef] : [],
+    });
+  }
+
+  let list = Array.from(groups.values());
+  if (params.category && params.category !== 'all') {
+    list = list.filter((g) => {
+      switch (params.category) {
+        case 'Question Papers':
+          return Boolean(g.qp);
+        case 'Mark Schemes':
+          return Boolean(g.ms);
+        case 'Examiner Reports':
+          return Boolean(g.er);
+        case 'Grade Thresholds':
+          return Boolean(g.gt);
+        case 'Other Documents':
+          return Boolean(g.other && g.other.length > 0);
+        default:
+          return true;
+      }
+    });
+  }
+
+  return list;
+}
+
 export function queryPastPapers(params: {
   subject?: string;
   year?: string;
@@ -879,6 +1087,7 @@ export function queryPastPapers(params: {
   q?: string;
   refresh?: boolean;
   random?: boolean;
+  grouped?: boolean;
   limit?: number;
   offset?: number;
 }) {
@@ -899,6 +1108,43 @@ export function queryPastPapers(params: {
     'Grade Thresholds',
     'Other Documents',
   ].filter((c) => allPapers.some((p) => p.category === c));
+
+  const facets = {
+    subjects,
+    years,
+    sessions,
+    variants,
+    categories,
+  };
+
+  if (params.grouped) {
+    const groupedAll = buildGroupedPapers(allPapers, params);
+    if (params.random) {
+      const candidates = groupedAll.filter((g) => Boolean(g.qp));
+      const pool = candidates.length > 0 ? candidates : groupedAll;
+      const picked = pool.length > 0 ? pool[Math.floor(Math.random() * pool.length)] : null;
+      return {
+        sourceFound,
+        totalIndexed: allPapers.length,
+        totalMatched: pool.length,
+        randomGroup: picked,
+        groupedPapers: picked ? [picked] : [],
+        papers: [],
+        facets,
+      };
+    }
+
+    const offset = Math.max(0, params.offset || 0);
+    const limit = Math.min(200, Math.max(1, params.limit || 60));
+    return {
+      sourceFound,
+      totalIndexed: allPapers.length,
+      totalMatched: groupedAll.length,
+      groupedPapers: groupedAll.slice(offset, offset + limit),
+      papers: [],
+      facets,
+    };
+  }
 
   const qLower = (params.q || '').trim().toLowerCase();
   const matched = allPapers.filter((p) => {
@@ -922,7 +1168,7 @@ export function queryPastPapers(params: {
       totalMatched: pool.length,
       randomPaper: picked,
       papers: picked ? [picked] : [],
-      facets: { subjects, years, sessions, variants, categories },
+      facets,
     };
   }
 
@@ -934,12 +1180,6 @@ export function queryPastPapers(params: {
     totalIndexed: allPapers.length,
     totalMatched: matched.length,
     papers: matched.slice(offset, offset + limit),
-    facets: {
-      subjects,
-      years,
-      sessions,
-      variants,
-      categories,
-    },
+    facets,
   };
 }

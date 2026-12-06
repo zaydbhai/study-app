@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowUpRight,
   Check,
+  Columns2,
   Dices,
   FileText,
   FolderSearch,
@@ -10,8 +11,8 @@ import {
   Star,
   Zap,
 } from 'lucide-react';
-import { getLetterGrade } from '../../data/studyData';
-import type { FlaggedPaper, PaperLog, RecentPaper } from '../../types/portal';
+import { evaluateCambridgeGrade } from '../../data/gradeThresholds';
+import type { FlaggedPaper, GroupedPaperItem, PaperLog, RecentPaper } from '../../types/portal';
 import { apiFetch } from '../../utils/api';
 
 interface PracticeTabProps {
@@ -23,12 +24,14 @@ interface PracticeTabProps {
   recentPapers: RecentPaper[];
   onToggleFlag: (code: string, name: string) => void;
   onOpenPdf: (path: string, name: string, code: string) => void;
+  onOpenSplit: (group: GroupedPaperItem) => void;
   onOpenMcq: (vCode: string, name: string) => void;
   onOpenLog: (name: string) => void;
   onNotify: (msg: string) => void;
 }
 
 type CompletionFilter = 'all' | 'unattempted' | 'completed';
+type ViewMode = 'grouped' | 'files';
 
 interface ScannedPaperItem {
   code: string;
@@ -50,7 +53,9 @@ interface PapersApiResponse {
   totalIndexed: number;
   totalMatched: number;
   papers: ScannedPaperItem[];
+  groupedPapers?: GroupedPaperItem[];
   randomPaper?: ScannedPaperItem | null;
+  randomGroup?: GroupedPaperItem | null;
   facets?: {
     subjects: string[];
     years: string[];
@@ -87,6 +92,7 @@ export const PracticeTab: React.FC<PracticeTabProps> = ({
   recentPapers,
   onToggleFlag,
   onOpenPdf,
+  onOpenSplit,
   onOpenMcq,
   onOpenLog,
   onNotify,
@@ -97,8 +103,10 @@ export const PracticeTab: React.FC<PracticeTabProps> = ({
   const [variant, setVariant] = useState<string>('all');
   const [category, setCategory] = useState<string>('all');
   const [completionFilter, setCompletionFilter] = useState<CompletionFilter>('all');
+  const [viewMode, setViewMode] = useState<ViewMode>('grouped');
 
   const [papers, setPapers] = useState<ScannedPaperItem[]>([]);
+  const [groupedPapers, setGroupedPapers] = useState<GroupedPaperItem[]>([]);
   const [facets, setFacets] = useState<NonNullable<PapersApiResponse['facets']>>({
     subjects: ['9701', '9702', '9709', '9608'],
     years: [],
@@ -126,6 +134,7 @@ export const PracticeTab: React.FC<PracticeTabProps> = ({
       offset?: number;
       refresh?: boolean;
       random?: boolean;
+      mode?: ViewMode;
     }) => {
       const qs = new URLSearchParams();
       qs.set('subject', opts.subj ?? subject);
@@ -138,11 +147,12 @@ export const PracticeTab: React.FC<PracticeTabProps> = ({
       }
       qs.set('limit', String(PAGE_SIZE));
       qs.set('offset', String(opts.offset ?? 0));
+      if ((opts.mode ?? viewMode) === 'grouped') qs.set('grouped', '1');
       if (opts.refresh) qs.set('refresh', '1');
       if (opts.random) qs.set('random', '1');
       return `/api/papers?${qs.toString()}`;
     },
-    [subject, year, session, variant, category, searchQuery]
+    [subject, year, session, variant, category, searchQuery, viewMode]
   );
 
   const fetchPapers = useCallback(
@@ -175,7 +185,6 @@ export const PracticeTab: React.FC<PracticeTabProps> = ({
         setTotalMatched(Number(data.totalMatched || 0));
         if (data.facets) {
           setFacets(data.facets);
-          // If the user's preferred subject has 0 indexed papers, fall back cleanly to 'all' once
           if (
             !didValidateDefaultSubject.current &&
             (opts?.subjectOverride ?? subject) !== 'all' &&
@@ -189,10 +198,20 @@ export const PracticeTab: React.FC<PracticeTabProps> = ({
           didValidateDefaultSubject.current = true;
         }
 
-        if (isAppend) {
-          setPapers((prev) => [...prev, ...(data.papers || [])]);
+        if (viewMode === 'grouped') {
+          const nextGroups = data.groupedPapers || [];
+          if (isAppend) {
+            setGroupedPapers((prev) => [...prev, ...nextGroups]);
+          } else {
+            setGroupedPapers(nextGroups);
+          }
         } else {
-          setPapers(data.papers || []);
+          const nextFiles = data.papers || [];
+          if (isAppend) {
+            setPapers((prev) => [...prev, ...nextFiles]);
+          } else {
+            setPapers(nextFiles);
+          }
         }
       } catch {
         setLoadError('Unable to reach server paper index.');
@@ -202,7 +221,7 @@ export const PracticeTab: React.FC<PracticeTabProps> = ({
         setRescanning(false);
       }
     },
-    [buildQueryUrl, subject]
+    [buildQueryUrl, subject, viewMode]
   );
 
   useEffect(() => {
@@ -212,19 +231,54 @@ export const PracticeTab: React.FC<PracticeTabProps> = ({
     return () => window.clearTimeout(timer);
   }, [fetchPapers, searchQuery]);
 
-  const visiblePapers = useMemo(() => {
-    return papers.filter((p) => {
-      const isCompleted = logs.some((l) => l.name === p.name || l.name.includes(p.code));
-      if (completionFilter === 'unattempted' && isCompleted) return false;
-      if (completionFilter === 'completed' && !isCompleted) return false;
+  const matchesLog = useCallback(
+    (itemName: string, itemCode: string, altCodes?: string[]) => {
+      return logs.some((l) => {
+        if (l.name === itemName || l.name.startsWith(itemName) || l.name.includes(itemCode)) {
+          return true;
+        }
+        return (altCodes || []).some((c) => c && l.name.includes(c));
+      });
+    },
+    [logs]
+  );
+
+  const visibleGroups = useMemo(() => {
+    return groupedPapers.filter((g) => {
+      const done = matchesLog(g.name, g.code, [g.qp?.code || '', g.ms?.code || '']);
+      if (completionFilter === 'unattempted' && done) return false;
+      if (completionFilter === 'completed' && !done) return false;
       return true;
     });
-  }, [papers, logs, completionFilter]);
+  }, [groupedPapers, matchesLog, completionFilter]);
+
+  const visiblePapers = useMemo(() => {
+    return papers.filter((p) => {
+      const done = matchesLog(p.name, p.code);
+      if (completionFilter === 'unattempted' && done) return false;
+      if (completionFilter === 'completed' && !done) return false;
+      return true;
+    });
+  }, [papers, matchesLog, completionFilter]);
 
   const handleRoulette = async () => {
     try {
       const res = await apiFetch(buildQueryUrl({ random: true }));
       const data = (await res.json().catch(() => ({}))) as PapersApiResponse;
+      if (viewMode === 'grouped') {
+        const picked = data.randomGroup;
+        if (!picked) {
+          onNotify('No past papers available in resources folder yet.');
+          return;
+        }
+        if (picked.subject) setSubject(picked.subject);
+        if (picked.year) setYear(picked.year);
+        if (picked.session) setSession(picked.session);
+        if (picked.variant) setVariant(picked.variant);
+        onNotify(`Roulette picked: ${picked.name} (${picked.code})`);
+        return;
+      }
+
       const picked = data.randomPaper;
       if (!picked) {
         onNotify('No past papers available in resources folder yet.');
@@ -250,6 +304,9 @@ export const PracticeTab: React.FC<PracticeTabProps> = ({
     setCompletionFilter('all');
   };
 
+  const activeCount = viewMode === 'grouped' ? visibleGroups.length : visiblePapers.length;
+  const loadedCount = viewMode === 'grouped' ? groupedPapers.length : papers.length;
+
   return (
     <section className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 border-b border-stone-200 dark:border-stone-800 pb-4">
@@ -262,7 +319,8 @@ export const PracticeTab: React.FC<PracticeTabProps> = ({
           </h2>
         </div>
         <span className="text-xs font-mono tabular-nums text-stone-500 dark:text-stone-400">
-          Showing {visiblePapers.length} of {totalMatched.toLocaleString()} matching papers
+          Showing {activeCount} of {totalMatched.toLocaleString()}{' '}
+          {viewMode === 'grouped' ? 'paper sets' : 'files'}
         </span>
       </div>
 
@@ -390,21 +448,40 @@ export const PracticeTab: React.FC<PracticeTabProps> = ({
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex bg-white dark:bg-[#14171D] p-1 rounded-lg border border-stone-200 dark:border-stone-800 gap-1">
-          {(['all', 'unattempted', 'completed'] as const).map((filter) => (
-            <button
-              key={filter}
-              type="button"
-              onClick={() => setCompletionFilter(filter)}
-              className={`px-3 py-1 text-xs font-semibold rounded-md capitalize transition-colors cursor-pointer ${
-                completionFilter === filter
-                  ? 'bg-[var(--accent-solid)] text-[var(--accent-fg)]'
-                  : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-white'
-              }`}
-            >
-              {filter}
-            </button>
-          ))}
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex bg-white dark:bg-[#14171D] p-1 rounded-lg border border-stone-200 dark:border-stone-800 gap-1">
+            {(['grouped', 'files'] as const).map((m) => (
+              <button
+                key={m}
+                type="button"
+                onClick={() => setViewMode(m)}
+                className={`px-3 py-1 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
+                  viewMode === m
+                    ? 'bg-[var(--accent-solid)] text-[var(--accent-fg)]'
+                    : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-white'
+                }`}
+              >
+                {m === 'grouped' ? 'Grouped (QP + MS)' : 'All PDFs'}
+              </button>
+            ))}
+          </div>
+
+          <div className="inline-flex bg-white dark:bg-[#14171D] p-1 rounded-lg border border-stone-200 dark:border-stone-800 gap-1">
+            {(['all', 'unattempted', 'completed'] as const).map((filter) => (
+              <button
+                key={filter}
+                type="button"
+                onClick={() => setCompletionFilter(filter)}
+                className={`px-3 py-1 text-xs font-semibold rounded-md capitalize transition-colors cursor-pointer ${
+                  completionFilter === filter
+                    ? 'bg-[var(--accent-solid)] text-[var(--accent-fg)]'
+                    : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-white'
+                }`}
+              >
+                {filter}
+              </button>
+            ))}
+          </div>
         </div>
 
         <div className="flex items-center gap-2">
@@ -457,7 +534,7 @@ export const PracticeTab: React.FC<PracticeTabProps> = ({
           <div className="p-8 text-center text-xs text-stone-500 dark:text-stone-400">
             Scanning past papers from resources folder...
           </div>
-        ) : visiblePapers.length === 0 ? (
+        ) : activeCount === 0 ? (
           <div className="p-8 text-center text-xs text-stone-500 dark:text-stone-400 space-y-2">
             <p>No past papers match the current filter.</p>
             {totalIndexed > 0 && (
@@ -466,21 +543,189 @@ export const PracticeTab: React.FC<PracticeTabProps> = ({
                 onClick={resetFilters}
                 className="px-3 py-1.5 bg-[#FAF8F4] dark:bg-[#1B1F27] border border-stone-300 dark:border-stone-700 rounded-lg text-xs font-semibold text-stone-800 dark:text-stone-200 cursor-pointer"
               >
-                Show All {totalIndexed.toLocaleString()} Papers
+                Show All {totalIndexed.toLocaleString()} Files
               </button>
             )}
           </div>
+        ) : viewMode === 'grouped' ? (
+          visibleGroups.map((g) => {
+            const isFlagged = flagged.some((f) => f.code === g.code);
+            const hasMcqSolver = g.isChemOrPhys && g.isP1;
+            const paperLogs = logs.filter(
+              (l) =>
+                l.name === g.name ||
+                l.name.startsWith(g.name) ||
+                l.name.includes(g.code) ||
+                (g.qp?.code && l.name.includes(g.qp.code))
+            );
+            let bestLog: PaperLog | null = null;
+            let bestPct = -1;
+            paperLogs.forEach((l) => {
+              const pct = Math.round((l.marks / l.total) * 100);
+              if (pct > bestPct) {
+                bestPct = pct;
+                bestLog = l;
+              }
+            });
+            const pbEval = bestLog
+              ? evaluateCambridgeGrade({
+                  marks: (bestLog as PaperLog).marks,
+                  total: (bestLog as PaperLog).total,
+                  subject: g.subject,
+                  paper: g.paper,
+                  paperName: (bestLog as PaperLog).name,
+                  customCutoffA: (bestLog as PaperLog).cutoffA,
+                })
+              : null;
+
+            const hasSplitPair = Boolean(g.qp && (g.ms || g.er || g.gt));
+            const logTargetName =
+              g.subject && g.subject !== 'other' ? `${g.name} · ${g.subject}` : g.name;
+
+            return (
+              <div
+                key={g.groupKey}
+                className={`${
+                  compact ? 'px-4 py-2.5' : 'px-4 py-3.5'
+                } flex flex-col lg:flex-row lg:items-center justify-between gap-3 hover:bg-[#FAF8F4] dark:hover:bg-[#181C24] transition-colors`}
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => onToggleFlag(g.code, logTargetName)}
+                    aria-label={isFlagged ? 'Unflag paper' : 'Flag paper for review'}
+                    className={`p-1 cursor-pointer transition-colors ${
+                      isFlagged
+                        ? 'text-amber-500'
+                        : 'text-stone-300 dark:text-stone-600 hover:text-amber-500'
+                    }`}
+                  >
+                    <Star className={`w-4 h-4 ${isFlagged ? 'fill-amber-500' : ''}`} />
+                  </button>
+                  <FileText className="w-4 h-4 text-[var(--accent-ink)] shrink-0" />
+                  <div className="min-w-0">
+                    <h4 className="text-sm font-semibold text-stone-900 dark:text-stone-100 truncate">
+                      {g.name}
+                    </h4>
+                    <p className="text-xs text-stone-500 dark:text-stone-400 font-mono tabular-nums flex flex-wrap items-center gap-2">
+                      <span>{SUBJECT_LABELS[g.subject] || g.subject || 'General'}</span>
+                      <span aria-hidden="true">·</span>
+                      <span>{g.code}</span>
+                      {pbEval && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className={`font-semibold ${pbEval.colorClass}`}>
+                            PB: {bestPct}% ({pbEval.grade})
+                          </span>
+                        </>
+                      )}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                  {hasSplitPair && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenSplit(g)}
+                      className="px-3 py-1.5 bg-[var(--accent-solid)] text-[var(--accent-fg)] hover:opacity-90 text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Columns2 className="w-3.5 h-3.5" />
+                      <span>Split Solve</span>
+                    </button>
+                  )}
+
+                  {g.qp && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenPdf(g.qp!.fullPath, g.qp!.name, g.qp!.code)}
+                      className={`px-2.5 py-1.5 text-xs font-mono font-semibold rounded-lg cursor-pointer ${
+                        hasSplitPair
+                          ? 'bg-[#FAF8F4] dark:bg-[#1B1F27] border border-stone-300 dark:border-stone-700 text-stone-800 dark:text-stone-200 hover:border-[var(--accent-solid)]'
+                          : 'bg-[var(--accent-solid)] text-[var(--accent-fg)] hover:opacity-90'
+                      }`}
+                    >
+                      QP
+                    </button>
+                  )}
+
+                  {g.ms && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenPdf(g.ms!.fullPath, g.ms!.name, g.ms!.code)}
+                      className="px-2.5 py-1.5 bg-[#FAF8F4] dark:bg-[#1B1F27] border border-stone-300 dark:border-stone-700 hover:border-[var(--accent-solid)] text-stone-800 dark:text-stone-200 text-xs font-mono font-semibold rounded-lg cursor-pointer"
+                    >
+                      MS
+                    </button>
+                  )}
+
+                  {g.er && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenPdf(g.er!.fullPath, g.er!.name, g.er!.code)}
+                      className="px-2.5 py-1.5 bg-[#FAF8F4] dark:bg-[#1B1F27] border border-stone-300 dark:border-stone-700 hover:border-[var(--accent-solid)] text-stone-700 dark:text-stone-300 text-xs font-mono font-semibold rounded-lg cursor-pointer"
+                    >
+                      ER
+                    </button>
+                  )}
+
+                  {g.gt && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenPdf(g.gt!.fullPath, g.gt!.name, g.gt!.code)}
+                      className="px-2.5 py-1.5 bg-[#FAF8F4] dark:bg-[#1B1F27] border border-stone-300 dark:border-stone-700 hover:border-[var(--accent-solid)] text-stone-700 dark:text-stone-300 text-xs font-mono font-semibold rounded-lg cursor-pointer"
+                    >
+                      GT
+                    </button>
+                  )}
+
+                  {hasMcqSolver && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenMcq(g.vCode, logTargetName)}
+                      className="px-2.5 py-1.5 bg-[#FAF8F4] dark:bg-[#1B1F27] border border-stone-300 dark:border-stone-700 hover:border-[var(--accent-solid)] text-stone-800 dark:text-stone-200 text-xs font-semibold rounded-lg inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Zap className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
+                      <span>MCQ</span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => onOpenLog(logTargetName)}
+                    className="px-2.5 py-1.5 bg-[#FAF8F4] dark:bg-[#1B1F27] border border-stone-300 dark:border-stone-700 hover:border-stone-500 text-stone-800 dark:text-stone-200 text-xs font-semibold rounded-lg inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <Check className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
+                    <span>Log</span>
+                  </button>
+                </div>
+              </div>
+            );
+          })
         ) : (
           visiblePapers.map((p) => {
             const isFlagged = flagged.some((f) => f.code === p.code);
             const hasMcqSolver = p.isChemOrPhys && p.isP1;
             const paperLogs = logs.filter((l) => l.name === p.name || l.name.includes(p.code));
+            let bestLog: PaperLog | null = null;
             let maxPct = -1;
             paperLogs.forEach((l) => {
               const pct = Math.round((l.marks / l.total) * 100);
-              if (pct > maxPct) maxPct = pct;
+              if (pct > maxPct) {
+                maxPct = pct;
+                bestLog = l;
+              }
             });
-            const pbInfo = maxPct >= 0 ? getLetterGrade(maxPct) : null;
+            const pbInfo = bestLog
+              ? evaluateCambridgeGrade({
+                  marks: (bestLog as PaperLog).marks,
+                  total: (bestLog as PaperLog).total,
+                  subject: p.subject,
+                  paper: p.paper,
+                  paperName: (bestLog as PaperLog).name,
+                  customCutoffA: (bestLog as PaperLog).cutoffA,
+                })
+              : null;
 
             return (
               <div
@@ -563,17 +808,17 @@ export const PracticeTab: React.FC<PracticeTabProps> = ({
         )}
       </div>
 
-      {papers.length < totalMatched && (
+      {loadedCount < totalMatched && (
         <div className="flex justify-center">
           <button
             type="button"
             disabled={loadingMore}
-            onClick={() => void fetchPapers({ appendOffset: papers.length })}
+            onClick={() => void fetchPapers({ appendOffset: loadedCount })}
             className="px-5 py-2.5 bg-white dark:bg-[#14171D] border border-stone-300 dark:border-stone-700 hover:border-[var(--accent-solid)] text-stone-800 dark:text-stone-200 text-xs font-semibold rounded-lg cursor-pointer disabled:opacity-60"
           >
             {loadingMore
               ? 'Loading more...'
-              : `Load More Papers (${(totalMatched - papers.length).toLocaleString()} remaining)`}
+              : `Load More (${(totalMatched - loadedCount).toLocaleString()} remaining)`}
           </button>
         </div>
       )}

@@ -1,5 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { CheckCircle2, Download, FileText, TriangleAlert, X } from 'lucide-react';
+import {
+  COMPONENT_THRESHOLDS,
+  evaluateCambridgeGrade,
+  parsePaperIdentity,
+  SUBJECT_NAMES,
+} from '../data/gradeThresholds';
 import { MCQ_DATABASE } from '../data/mcqDatabase';
 import type { RichNote } from '../types/portal';
 import { apiFetch } from '../utils/api';
@@ -452,10 +458,17 @@ export const McqSolverModal: React.FC<McqSolverModalProps> = ({
 };
 
 /* ==================== QUICK SCORE LOG MODAL ==================== */
+export interface LogScoreMetadata {
+  subject?: string;
+  paper?: string;
+  grade?: string;
+  cutoffA?: number;
+}
+
 interface LogScoreModalProps {
   paperName: string | null;
   onClose: () => void;
-  onSubmit: (marks: number, total: number, notes: string) => void;
+  onSubmit: (marks: number, total: number, notes: string, meta?: LogScoreMetadata) => void;
 }
 
 export const LogScoreModal: React.FC<LogScoreModalProps> = ({
@@ -463,19 +476,78 @@ export const LogScoreModal: React.FC<LogScoreModalProps> = ({
   onClose,
   onSubmit,
 }) => {
+  const [subject, setSubject] = useState('');
+  const [paper, setPaper] = useState('');
   const [marks, setMarks] = useState('');
   const [total, setTotal] = useState('');
+  const [customCutoffA, setCustomCutoffA] = useState('');
   const [notes, setNotes] = useState('');
   const [error, setError] = useState('');
 
   useEffect(() => {
+    if (!paperName) return;
+    const detected = parsePaperIdentity(paperName);
+    const nextSubject = detected.subject || '';
+    const nextPaper = detected.paper || '';
+    const spec =
+      nextSubject && nextPaper ? COMPONENT_THRESHOLDS[nextSubject]?.[nextPaper] : undefined;
+
+    setSubject(nextSubject);
+    setPaper(nextPaper);
     setMarks('');
-    setTotal('');
+    setTotal(spec ? String(spec.maxMarks) : '');
+    setCustomCutoffA('');
     setNotes('');
     setError('');
   }, [paperName]);
 
   if (!paperName) return null;
+
+  const availablePapers = subject ? COMPONENT_THRESHOLDS[subject] || {} : {};
+  const parsedMarks = parseFloat(marks);
+  const parsedTotal = parseFloat(total);
+  const parsedCutoffA = parseFloat(customCutoffA);
+
+  const previewGrade =
+    !Number.isNaN(parsedMarks) && !Number.isNaN(parsedTotal) && parsedTotal > 0 && parsedMarks >= 0
+      ? evaluateCambridgeGrade({
+          marks: parsedMarks,
+          total: parsedTotal,
+          subject: subject || undefined,
+          paper: paper || undefined,
+          paperName,
+          customCutoffA: !Number.isNaN(parsedCutoffA) && parsedCutoffA > 0 ? parsedCutoffA : undefined,
+        })
+      : evaluateCambridgeGrade({
+          marks: 0,
+          total: !Number.isNaN(parsedTotal) && parsedTotal > 0 ? parsedTotal : 100,
+          subject: subject || undefined,
+          paper: paper || undefined,
+          paperName,
+          customCutoffA: !Number.isNaN(parsedCutoffA) && parsedCutoffA > 0 ? parsedCutoffA : undefined,
+        });
+
+  const handleSubjectChange = (newSub: string) => {
+    setSubject(newSub);
+    const specs = newSub ? COMPONENT_THRESHOLDS[newSub] || {} : {};
+    if (paper && specs[paper]) {
+      setTotal(String(specs[paper].maxMarks));
+    } else {
+      const firstKey = Object.keys(specs)[0] || '';
+      setPaper(firstKey);
+      if (firstKey && specs[firstKey]) {
+        setTotal(String(specs[firstKey].maxMarks));
+      }
+    }
+  };
+
+  const handlePaperChange = (newPaper: string) => {
+    setPaper(newPaper);
+    const spec = subject && newPaper ? COMPONENT_THRESHOLDS[subject]?.[newPaper] : undefined;
+    if (spec) {
+      setTotal(String(spec.maxMarks));
+    }
+  };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -485,59 +557,152 @@ export const LogScoreModal: React.FC<LogScoreModalProps> = ({
       setError('Enter valid marks and total marks greater than 0.');
       return;
     }
-    onSubmit(m, t, notes.trim());
+    const cutoffVal =
+      !Number.isNaN(parsedCutoffA) && parsedCutoffA > 0 ? parsedCutoffA : undefined;
+    const evaluated = evaluateCambridgeGrade({
+      marks: m,
+      total: t,
+      subject: subject || undefined,
+      paper: paper || undefined,
+      paperName,
+      customCutoffA: cutoffVal,
+    });
+    onSubmit(m, t, notes.trim(), {
+      subject: subject || undefined,
+      paper: paper || undefined,
+      grade: evaluated.grade,
+      cutoffA: cutoffVal ?? evaluated.cutoffA,
+    });
   };
 
   return (
     <div className="fixed inset-0 bg-stone-950/70 backdrop-blur-sm z-50 flex items-center justify-center p-4">
       <form
         onSubmit={handleSubmit}
-        className="bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 p-6 rounded-xl max-w-sm w-full space-y-4 shadow-2xl"
+        className="bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 p-6 rounded-xl max-w-md w-full space-y-4 shadow-2xl"
       >
-        <h3 className="font-display text-base font-semibold text-stone-900 dark:text-stone-100">
-          Log: {paperName}
-        </h3>
-        <div className="space-y-3">
+        <div>
+          <p className="text-[11px] font-mono uppercase tracking-wider text-stone-500 dark:text-stone-400">
+            Cambridge Threshold Logger
+          </p>
+          <h3 className="font-display text-base font-semibold text-stone-900 dark:text-stone-100 mt-0.5 truncate">
+            {paperName}
+          </h3>
+        </div>
+
+        <div className="grid grid-cols-2 gap-3">
           <div>
             <label className="block text-xs text-stone-600 dark:text-stone-400 mb-1">
-              Marks Obtained
+              Subject
+            </label>
+            <select
+              value={subject}
+              onChange={(e) => handleSubjectChange(e.target.value)}
+              className="w-full bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-300 dark:border-stone-700 text-xs rounded-lg px-2.5 py-2 text-stone-900 dark:text-stone-100 focus:outline-none focus:border-[var(--accent-solid)]"
+            >
+              <option value="">General / Auto</option>
+              {Object.entries(SUBJECT_NAMES).map(([code, label]) => (
+                <option key={code} value={code}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-xs text-stone-600 dark:text-stone-400 mb-1">
+              Component
+            </label>
+            <select
+              value={paper}
+              onChange={(e) => handlePaperChange(e.target.value)}
+              disabled={!subject}
+              className="w-full bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-300 dark:border-stone-700 text-xs rounded-lg px-2.5 py-2 text-stone-900 dark:text-stone-100 focus:outline-none focus:border-[var(--accent-solid)] disabled:opacity-50"
+            >
+              <option value="">Select Paper</option>
+              {Object.entries(availablePapers).map(([pNum, spec]) => (
+                <option key={pNum} value={pNum}>
+                  {spec.label}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-3 gap-3">
+          <div>
+            <label className="block text-xs text-stone-600 dark:text-stone-400 mb-1">
+              Marks
             </label>
             <input
               type="number"
               step="any"
-              placeholder="e.g. 35"
+              placeholder="e.g. 42"
               value={marks}
               onChange={(e) => setMarks(e.target.value)}
-              className="w-full bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-300 dark:border-stone-700 text-sm rounded-lg px-3 py-2 text-stone-900 dark:text-stone-100 focus:outline-none focus:border-[var(--accent-solid)]"
+              className="w-full bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-300 dark:border-stone-700 text-sm font-mono rounded-lg px-3 py-2 text-stone-900 dark:text-stone-100 focus:outline-none focus:border-[var(--accent-solid)]"
             />
           </div>
           <div>
             <label className="block text-xs text-stone-600 dark:text-stone-400 mb-1">
-              Total Marks
+              Total
             </label>
             <input
               type="number"
               step="any"
-              placeholder="e.g. 40"
+              placeholder="e.g. 60"
               value={total}
               onChange={(e) => setTotal(e.target.value)}
-              className="w-full bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-300 dark:border-stone-700 text-sm rounded-lg px-3 py-2 text-stone-900 dark:text-stone-100 focus:outline-none focus:border-[var(--accent-solid)]"
+              className="w-full bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-300 dark:border-stone-700 text-sm font-mono rounded-lg px-3 py-2 text-stone-900 dark:text-stone-100 focus:outline-none focus:border-[var(--accent-solid)]"
             />
           </div>
           <div>
             <label className="block text-xs text-stone-600 dark:text-stone-400 mb-1">
-              Mistakes &amp; Revision Notes (Optional)
+              Grade A Cutoff
             </label>
-            <textarea
-              rows={2}
-              placeholder="e.g. Lost 5 marks on organic synthesis mechanism..."
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              className="w-full bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-300 dark:border-stone-700 text-sm rounded-lg px-3 py-2 text-stone-900 dark:text-stone-100 focus:outline-none focus:border-[var(--accent-solid)]"
+            <input
+              type="number"
+              step="any"
+              placeholder={previewGrade.cutoffA ? String(previewGrade.cutoffA) : 'Opt.'}
+              value={customCutoffA}
+              onChange={(e) => setCustomCutoffA(e.target.value)}
+              className="w-full bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-300 dark:border-stone-700 text-sm font-mono rounded-lg px-3 py-2 text-stone-900 dark:text-stone-100 focus:outline-none focus:border-[var(--accent-solid)]"
             />
           </div>
-          {error && <p className="text-xs text-rose-600 dark:text-rose-400">{error}</p>}
         </div>
+
+        {(previewGrade.cutoffA !== undefined || (!Number.isNaN(parsedMarks) && !Number.isNaN(parsedTotal) && parsedTotal > 0)) && (
+          <div className="bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-200 dark:border-stone-800 rounded-lg px-3.5 py-2.5 text-xs space-y-1">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-stone-500 dark:text-stone-400">{previewGrade.detailLabel}</span>
+              {!Number.isNaN(parsedMarks) && !Number.isNaN(parsedTotal) && parsedTotal > 0 && (
+                <span className={`font-mono font-bold ${previewGrade.colorClass}`}>
+                  Grade {previewGrade.grade} ({Math.round((parsedMarks / parsedTotal) * 100)}%)
+                </span>
+              )}
+            </div>
+            {previewGrade.cutoffA !== undefined && (
+              <p className="font-mono text-[11px] text-stone-500 dark:text-stone-400">
+                A* pace {previewGrade.aStarPace} · A {previewGrade.cutoffA} · B {previewGrade.cutoffB} · C {previewGrade.cutoffC} · D {previewGrade.cutoffD} · E {previewGrade.cutoffE}
+              </p>
+            )}
+          </div>
+        )}
+
+        <div>
+          <label className="block text-xs text-stone-600 dark:text-stone-400 mb-1">
+            Mistakes &amp; Revision Notes (Optional)
+          </label>
+          <textarea
+            rows={2}
+            placeholder="e.g. Lost 5 marks on organic synthesis mechanism..."
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
+            className="w-full bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-300 dark:border-stone-700 text-sm rounded-lg px-3 py-2 text-stone-900 dark:text-stone-100 focus:outline-none focus:border-[var(--accent-solid)]"
+          />
+        </div>
+        {error && <p className="text-xs text-rose-600 dark:text-rose-400">{error}</p>}
+
         <div className="flex gap-2 pt-1">
           <button
             type="button"

@@ -9,17 +9,44 @@ export interface PortalUserData {
     total: number;
     notes?: string;
     date: string;
+    subject?: string;
+    paper?: string;
+    grade?: string;
+    cutoffA?: number;
   }>;
   flagged?: Array<{ code: string; name: string }>;
   topics?: Record<string, Record<string, 'weak' | 'mid' | 'strong'>>;
   recent_papers?: Array<{ name: string; path: string; code: string }>;
+  completed_questions?: string[];
+  review_questions?: Array<{
+    id: string;
+    subject_code: string;
+    paper?: string;
+    paper_code?: string;
+    topic?: string;
+    q_image_path?: string;
+    ms_image_path?: string;
+    answer?: string;
+    addedAt?: string;
+  }>;
   goal?: string;
   streak?: number;
   last_active?: string;
   study_minutes?: Record<string, number>;
   peer_data?: Record<
     string,
-    Array<{ id: number; name: string; marks: number; total: number; notes?: string; date: string }>
+    Array<{
+      id: number;
+      name: string;
+      marks: number;
+      total: number;
+      notes?: string;
+      date: string;
+      subject?: string;
+      paper?: string;
+      grade?: string;
+      cutoffA?: number;
+    }>
   >;
 }
 

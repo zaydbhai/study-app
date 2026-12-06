@@ -24,6 +24,18 @@ function sanitizePortalData(raw: Record<string, unknown>): PortalUserData {
             : 1,
         notes: typeof item.notes === 'string' ? item.notes.slice(0, 1000) : '',
         date: typeof item.date === 'string' ? item.date.slice(0, 40) : '',
+        ...(typeof item.subject === 'string' && item.subject.trim()
+          ? { subject: item.subject.trim().slice(0, 20) }
+          : {}),
+        ...(typeof item.paper === 'string' && item.paper.trim()
+          ? { paper: item.paper.trim().slice(0, 12) }
+          : {}),
+        ...(typeof item.grade === 'string' && item.grade.trim()
+          ? { grade: item.grade.trim().slice(0, 6) }
+          : {}),
+        ...(typeof item.cutoffA === 'number' && Number.isFinite(item.cutoffA) && item.cutoffA >= 0
+          ? { cutoffA: item.cutoffA }
+          : {}),
       }));
   }
 
@@ -66,6 +78,43 @@ function sanitizePortalData(raw: Record<string, unknown>): PortalUserData {
         code: typeof item.code === 'string' ? item.code.slice(0, 120) : '',
       }))
       .filter((item) => item.code && item.path);
+  }
+
+  if (Array.isArray(raw.completed_questions)) {
+    clean.completed_questions = Array.from(
+      new Set(
+        raw.completed_questions
+          .filter((id): id is string => typeof id === 'string' && id.trim().length > 0)
+          .map((id) => id.trim().slice(0, 120))
+      )
+    ).slice(0, 6000);
+  }
+
+  if (Array.isArray(raw.review_questions)) {
+    clean.review_questions = raw.review_questions
+      .filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === 'object')
+      .slice(0, 1000)
+      .map((item) => ({
+        id: typeof item.id === 'string' ? item.id.slice(0, 120) : '',
+        subject_code:
+          typeof item.subject_code === 'string' || typeof item.subject_code === 'number'
+            ? String(item.subject_code).slice(0, 20)
+            : '',
+        ...(typeof item.paper === 'string' || typeof item.paper === 'number'
+          ? { paper: String(item.paper).slice(0, 12) }
+          : {}),
+        ...(typeof item.paper_code === 'string' ? { paper_code: item.paper_code.slice(0, 80) } : {}),
+        ...(typeof item.topic === 'string' ? { topic: item.topic.slice(0, 140) } : {}),
+        ...(typeof item.q_image_path === 'string'
+          ? { q_image_path: item.q_image_path.slice(0, 400) }
+          : {}),
+        ...(typeof item.ms_image_path === 'string'
+          ? { ms_image_path: item.ms_image_path.slice(0, 400) }
+          : {}),
+        ...(typeof item.answer === 'string' ? { answer: item.answer.slice(0, 40) } : {}),
+        ...(typeof item.addedAt === 'string' ? { addedAt: item.addedAt.slice(0, 40) } : {}),
+      }))
+      .filter((item) => item.id && item.subject_code);
   }
 
   if (typeof raw.goal === 'string') {

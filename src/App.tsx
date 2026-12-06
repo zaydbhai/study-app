@@ -8,8 +8,10 @@ import {
   McqSolverModal,
   NoteReaderModal,
   PdfViewerModal,
+  type LogScoreMetadata,
 } from './components/Modals';
 import { PortalHeader } from './components/PortalHeader';
+import { SplitSolverModal } from './components/SplitSolverModal';
 import { AccountTab } from './components/tabs/AccountTab';
 import { GeneratorTab } from './components/tabs/GeneratorTab';
 import { NotesTab } from './components/tabs/NotesTab';
@@ -21,8 +23,10 @@ import type {
   AccentId,
   AccountProfile,
   ColorMode,
+  GroupedPaperItem,
   PaperLog,
   PortalTab,
+  QuestionItem,
   RichNote,
   TopicConfidence,
   UserPortalCache,
@@ -95,6 +99,7 @@ export default function App() {
 
   // Active modals
   const [pdfModal, setPdfModal] = useState<{ path: string; title: string } | null>(null);
+  const [splitGroup, setSplitGroup] = useState<GroupedPaperItem | null>(null);
   const [noteModal, setNoteModal] = useState<RichNote | null>(null);
   const [mcqModal, setMcqModal] = useState<{ key: string; name: string } | null>(null);
   const [logModalPaper, setLogModalPaper] = useState<string | null>(null);
@@ -420,8 +425,14 @@ export default function App() {
     setPdfModal({ path, title });
   };
 
-  const handleAddScoreLog = (marks: number, total: number, notes: string, name: string) => {
-    const currentLogs = cache.logs || [];
+  const handleAddScoreLog = (
+    marks: number,
+    total: number,
+    notes: string,
+    name: string,
+    meta?: LogScoreMetadata
+  ) => {
+    const currentLogs = cacheRef.current.logs || [];
     const newEntry: PaperLog = {
       id: Date.now(),
       name,
@@ -429,9 +440,53 @@ export default function App() {
       total,
       notes,
       date: new Date().toLocaleDateString(),
+      ...(meta?.subject ? { subject: meta.subject } : {}),
+      ...(meta?.paper ? { paper: meta.paper } : {}),
+      ...(meta?.grade ? { grade: meta.grade } : {}),
+      ...(typeof meta?.cutoffA === 'number' ? { cutoffA: meta.cutoffA } : {}),
     };
-    persistCache({ ...cache, logs: [newEntry, ...currentLogs] });
+    persistCache({ ...cacheRef.current, logs: [newEntry, ...currentLogs] });
   };
+
+  const handleToggleQuestionCompleted = useCallback(
+    (questionId: string) => {
+      const current = cacheRef.current;
+      const existing = current.completed_questions || [];
+      const exists = existing.includes(questionId);
+      const next = exists
+        ? existing.filter((id) => id !== questionId)
+        : [questionId, ...existing];
+      persistCache({ ...current, completed_questions: next });
+    },
+    [persistCache]
+  );
+
+  const handleToggleQuestionReview = useCallback(
+    (q: QuestionItem) => {
+      const current = cacheRef.current;
+      const existing = current.review_questions || [];
+      const qId = String(q.id);
+      const exists = existing.some((item) => item.id === qId);
+      const next = exists
+        ? existing.filter((item) => item.id !== qId)
+        : [
+            {
+              id: qId,
+              subject_code: String(q.subject_code),
+              ...(q.paper !== undefined ? { paper: String(q.paper) } : {}),
+              ...(q.paper_code ? { paper_code: q.paper_code } : {}),
+              ...(q.topic ? { topic: q.topic } : {}),
+              ...(q.q_image_path ? { q_image_path: q.q_image_path } : {}),
+              ...(q.ms_image_path ? { ms_image_path: q.ms_image_path } : {}),
+              ...(q.answer ? { answer: q.answer } : {}),
+              addedAt: new Date().toISOString().slice(0, 10),
+            },
+            ...existing,
+          ];
+      persistCache({ ...current, review_questions: next });
+    },
+    [persistCache]
+  );
 
   const handleSetTopicConfidence = (
     subject: string,
@@ -551,6 +606,7 @@ export default function App() {
             recentPapers={cache.recent_papers || []}
             onToggleFlag={handleToggleFlag}
             onOpenPdf={handleOpenPdf}
+            onOpenSplit={(g) => setSplitGroup(g)}
             onOpenMcq={(vCode, name) => setMcqModal({ key: vCode, name })}
             onOpenLog={(name) => setLogModalPaper(name)}
             onNotify={notify}
@@ -602,6 +658,8 @@ export default function App() {
                 flagged: restored.flagged || cache.flagged || [],
                 topics: restored.topics || cache.topics || {},
                 study_minutes: restored.study_minutes || cache.study_minutes || {},
+                completed_questions: restored.completed_questions || cache.completed_questions || [],
+                review_questions: restored.review_questions || cache.review_questions || [],
                 goal: restored.goal || cache.goal || '5',
               })
             }
@@ -614,6 +672,24 @@ export default function App() {
         {activeTab === 'generator' && (
           <GeneratorTab
             defaultSubjectCode={defaultSubject}
+            completedQuestionIds={cache.completed_questions || []}
+            reviewQuestions={cache.review_questions || []}
+            onToggleCompleted={handleToggleQuestionCompleted}
+            onToggleReview={handleToggleQuestionReview}
+            onMergeLocalCompleted={(localIds) => {
+              const merged = Array.from(
+                new Set([...(cacheRef.current.completed_questions || []), ...localIds])
+              );
+              if (merged.length > (cacheRef.current.completed_questions || []).length) {
+                persistCache({ ...cacheRef.current, completed_questions: merged });
+              }
+            }}
+            onLogWorksheet={(marks, total, paperName, subjectCode) => {
+              handleAddScoreLog(marks, total, 'Topical worksheet self-check', paperName, {
+                subject: subjectCode,
+              });
+              notify(`Logged worksheet score: ${marks}/${total}`, 'success');
+            }}
             onNotify={notify}
           />
         )}
@@ -662,6 +738,12 @@ export default function App() {
         onClose={() => setPdfModal(null)}
       />
 
+      <SplitSolverModal
+        group={splitGroup}
+        onClose={() => setSplitGroup(null)}
+        onOpenLog={(name) => setLogModalPaper(name)}
+      />
+
       <NoteReaderModal
         note={noteModal}
         onClose={() => setNoteModal(null)}
@@ -686,9 +768,9 @@ export default function App() {
       <LogScoreModal
         paperName={logModalPaper}
         onClose={() => setLogModalPaper(null)}
-        onSubmit={(marks, total, notes) => {
+        onSubmit={(marks, total, notes, meta) => {
           if (logModalPaper) {
-            handleAddScoreLog(marks, total, notes, logModalPaper);
+            handleAddScoreLog(marks, total, notes, logModalPaper, meta);
             notify(`Logged score for ${logModalPaper}`, 'success');
           }
           setLogModalPaper(null);

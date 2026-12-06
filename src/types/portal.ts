@@ -45,6 +45,10 @@ export interface PaperLog {
   total: number;
   notes?: string;
   date: string;
+  subject?: string;
+  paper?: string;
+  grade?: string;
+  cutoffA?: number;
 }
 
 export interface FlaggedPaper {
@@ -58,11 +62,25 @@ export interface RecentPaper {
   code: string;
 }
 
+export interface ReviewQuestionItem {
+  id: string;
+  subject_code: string;
+  paper?: string;
+  paper_code?: string;
+  topic?: string;
+  q_image_path?: string;
+  ms_image_path?: string;
+  answer?: string;
+  addedAt?: string;
+}
+
 export interface UserPortalCache {
   logs?: PaperLog[];
   flagged?: FlaggedPaper[];
   topics?: Record<string, Record<string, Exclude<TopicConfidence, 'none'>>>;
   recent_papers?: RecentPaper[];
+  completed_questions?: string[];
+  review_questions?: ReviewQuestionItem[];
   goal?: string;
   streak?: number;
   last_active?: string;
@@ -91,4 +109,29 @@ export interface RichNote {
   path: string;
   summary: string;
   keyPoints: string[];
+}
+
+export interface PaperDocRef {
+  code: string;
+  name: string;
+  fullPath: string;
+}
+
+export interface GroupedPaperItem {
+  groupKey: string;
+  code: string;
+  name: string;
+  subject: string;
+  year: string;
+  session: string;
+  paper: string;
+  variant: string;
+  vCode: string;
+  isP1: boolean;
+  isChemOrPhys: boolean;
+  qp?: PaperDocRef | null;
+  ms?: PaperDocRef | null;
+  er?: PaperDocRef | null;
+  gt?: PaperDocRef | null;
+  other?: PaperDocRef[];
 }

@@ -20,6 +20,7 @@ interface CliOptions {
   msDir?: string;
   outPath: string;
   subject?: string;
+  model: string;
   limit?: number;
   concurrency: number;
   saveEvery: number;
@@ -63,6 +64,7 @@ Options:
   --ms-dir <path>         Path to mark_schemes PNG folder (auto-detects sibling mark_schemes)
   --out <path>            Output JSON path (default: data/questions.json)
   --subject <code>        Filter to one subject code: 9701 | 9702 | 9709 | 9608 | 9618
+  --model <name>          Gemini model ID (default: gemini-4-hydrogen; e.g. gemini-3.1-flash-lite)
   --limit <n>             Classify at most <n> pending questions in this run
   --concurrency <n>       Parallel Gemini requests, 1-8 (default: 3)
   --save-every <n>        Save checkpoint every <n> classified items (default: 25)
@@ -84,6 +86,7 @@ Examples:
 function parseArgs(argv: string[]): CliOptions {
   const opts: CliOptions = {
     outPath: 'data/questions.json',
+    model: 'gemini-4-hydrogen',
     concurrency: 3,
     saveEvery: 25,
     withMs: false,
@@ -138,6 +141,11 @@ function parseArgs(argv: string[]): CliOptions {
       case '--subject':
         opts.subject = nextVal();
         break;
+      case '--model': {
+        const val = nextVal();
+        if (val) opts.model = val.trim();
+        break;
+      }
       case '--limit': {
         const raw = Number(nextVal());
         if (Number.isFinite(raw) && raw > 0) opts.limit = Math.floor(raw);
@@ -376,12 +384,14 @@ function writeDatasetAtomic(
   fs.renameSync(tmpPath, outAbsPath);
 }
 
-function isFatalAuthError(err: unknown): boolean {
+function isFatalConfigOrAuthError(err: unknown): boolean {
   const msg = err instanceof Error ? err.message : String(err);
   return (
     msg.includes('API_KEY_INVALID') ||
     msg.includes('PERMISSION_DENIED') ||
-    msg.includes('API key not valid')
+    msg.includes('API key not valid') ||
+    msg.includes('NOT_FOUND') ||
+    msg.includes('is not found for API version')
   );
 }
 
@@ -407,6 +417,7 @@ function sleep(ms: number): Promise<void> {
 async function classifyQuestionImage(
   ai: GoogleGenAI,
   task: ScannedQuestionTask,
+  model: string,
   withMs: boolean
 ): Promise<{ topic: string; confidence: number }> {
   const subjectCode = String(task.record.subject_code);
@@ -442,16 +453,20 @@ async function classifyQuestionImage(
       `\nOnly return "Unclassified" if the image is unreadable or completely off-syllabus.`,
   });
 
+  const supportsThinkingLevel = model.startsWith('gemini-3') || model.startsWith('gemini-4');
+
   const maxAttempts = 4;
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     try {
       const response: GenerateContentResponse = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
+        model,
         contents: { parts },
         config: {
           systemInstruction:
             'You are a Cambridge AS & A-Level examiner. Classify exam question screenshots strictly into the provided official syllabus topic list and return compact JSON.',
-          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          ...(supportsThinkingLevel
+            ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } }
+            : {}),
           responseMimeType: 'application/json',
           responseSchema: {
             type: Type.OBJECT,
@@ -481,7 +496,7 @@ async function classifyQuestionImage(
         confidence: conf,
       };
     } catch (err) {
-      if (isFatalAuthError(err)) {
+      if (isFatalConfigOrAuthError(err)) {
         throw err;
       }
       if (attempt < maxAttempts && isRetryableError(err)) {
@@ -614,25 +629,81 @@ async function main(): Promise<void> {
     },
   });
 
+  const startedAtMs = Date.now();
+  const isTTY = Boolean(process.stdout.isTTY);
   let stopRequested = false;
   let fatalError: unknown = null;
   let processed = 0;
   let classifiedOk = 0;
   let failedCount = 0;
   let cursor = 0;
+  let lastLabel = 'starting...';
+
+  const formatDuration = (totalSec: number): string => {
+    if (!Number.isFinite(totalSec) || totalSec < 0) return '--';
+    const secs = Math.round(totalSec);
+    if (secs < 60) return `${secs}s`;
+    const mins = Math.floor(secs / 60);
+    const remSec = secs % 60;
+    if (mins < 60) return `${mins}m ${String(remSec).padStart(2, '0')}s`;
+    const hrs = Math.floor(mins / 60);
+    const remMin = mins % 60;
+    return `${hrs}h ${String(remMin).padStart(2, '0')}m`;
+  };
+
+  const buildProgressLine = (): string => {
+    const total = toProcess.length;
+    const remaining = Math.max(0, total - processed);
+    const ratio = total > 0 ? Math.min(1, processed / total) : 1;
+    const barWidth = 24;
+    const filled = Math.round(ratio * barWidth);
+    const bar = `${'#'.repeat(filled)}${'-'.repeat(barWidth - filled)}`;
+    const pct = String(Math.round(ratio * 100)).padStart(3, ' ');
+    const elapsedSec = Math.max(0.1, (Date.now() - startedAtMs) / 1000);
+    const rate = processed > 0 ? processed / elapsedSec : 0;
+    const etaText = rate > 0 && remaining > 0 ? formatDuration(remaining / rate) : remaining === 0 ? '0s' : '--';
+    const failPart = failedCount > 0 ? `, ${failedCount} err` : '';
+    const line = `[${bar}] ${pct}% | ${processed}/${total} done, ${remaining} left${failPart} | ${rate.toFixed(1)}/s | ETA ${etaText} | ${lastLabel}`;
+    const maxCols = process.stdout.columns ? Math.max(60, process.stdout.columns - 1) : 140;
+    return line.length > maxCols ? `${line.slice(0, maxCols - 3)}...` : line;
+  };
+
+  const drawProgressBar = (forcePrintNonTty = false): void => {
+    const line = buildProgressLine();
+    if (isTTY) {
+      process.stdout.write(`\r\x1b[K${line}`);
+    } else if (forcePrintNonTty || processed === toProcess.length || toProcess.length <= 25 || processed % 5 === 0) {
+      console.log(line);
+    }
+  };
+
+  const logAboveBar = (message: string, warn = false): void => {
+    if (isTTY) {
+      process.stdout.write('\r\x1b[K');
+    }
+    if (warn) {
+      console.warn(message);
+    } else {
+      console.log(message);
+    }
+    if (isTTY && processed < toProcess.length && !stopRequested) {
+      drawProgressBar();
+    }
+  };
 
   const handleSignal = () => {
     if (!stopRequested) {
       stopRequested = true;
-      console.log('\nStopping gracefully and saving checkpoint...');
+      logAboveBar('\nStopping gracefully and saving checkpoint...');
     }
   };
   process.on('SIGINT', handleSignal);
   process.on('SIGTERM', handleSignal);
 
   console.log(
-    `\nClassifying ${toProcess.length} question(s) with gemini-4-hydrogen (concurrency=${opts.concurrency}, saveEvery=${opts.saveEvery})...`
+    `\nClassifying ${toProcess.length} question(s) with ${opts.model} (concurrency=${opts.concurrency}, saveEvery=${opts.saveEvery})...`
   );
+  drawProgressBar(true);
 
   const worker = async () => {
     while (!stopRequested && !fatalError) {
@@ -642,32 +713,35 @@ async function main(): Promise<void> {
 
       const task = toProcess[idx];
       try {
-        const result = await classifyQuestionImage(ai, task, opts.withMs);
+        const result = await classifyQuestionImage(ai, task, opts.model, opts.withMs);
         workingById.set(task.record.id, {
           ...task.record,
           topic: result.topic,
         });
         classifiedOk += 1;
+        lastLabel = `${task.record.id} -> ${result.topic}`;
       } catch (err) {
-        if (isFatalAuthError(err)) {
+        if (isFatalConfigOrAuthError(err)) {
           fatalError = err;
           stopRequested = true;
           return;
         }
         failedCount += 1;
-        console.warn(
-          `[WARN] ${task.record.id}: ${err instanceof Error ? err.message : String(err)}`
+        lastLabel = `${task.record.id} -> error`;
+        logAboveBar(
+          `[WARN] ${task.record.id}: ${err instanceof Error ? err.message : String(err)}`,
+          true
         );
       }
 
       processed += 1;
+      drawProgressBar();
+
       if (processed % opts.saveEvery === 0) {
         writeDatasetAtomic(outAbsPath, workingById);
-        console.log(
-          `  Checkpoint saved: ${processed}/${toProcess.length} (${classifiedOk} ok, ${failedCount} failed)`
+        logAboveBar(
+          `  Checkpoint saved (${processed}/${toProcess.length} done, ${Math.max(0, toProcess.length - processed)} left)`
         );
-      } else if (processed % 10 === 0 || processed === toProcess.length) {
-        console.log(`  Progress: ${processed}/${toProcess.length}`);
       }
     }
   };
@@ -677,20 +751,27 @@ async function main(): Promise<void> {
   process.off('SIGINT', handleSignal);
   process.off('SIGTERM', handleSignal);
 
+  if (isTTY) {
+    process.stdout.write('\n');
+  }
+
   writeDatasetAtomic(outAbsPath, workingById);
 
   if (fatalError) {
     console.error(
-      `\nStopped due to Gemini API key/permission error: ${
+      `\nStopped due to Gemini API key/model error: ${
         fatalError instanceof Error ? fatalError.message : String(fatalError)
       }`
     );
-    console.error('Check your GEMINI_API_KEY value and rerun to resume.');
+    console.error(
+      `Check your GEMINI_API_KEY or try a different model (e.g. --model gemini-3.1-flash-lite) and rerun to resume.`
+    );
     process.exit(1);
   }
 
+  const remainingOverall = Math.max(0, pendingTasks.length - classifiedOk);
   console.log(
-    `\nDone! Classified ${classifiedOk}/${toProcess.length} question(s) (${failedCount} failed). Saved ${workingById.size} total entries to ${opts.outPath}.`
+    `\nDone! Classified ${classifiedOk}/${toProcess.length} question(s) in this run (${failedCount} failed). Remaining unclassified: ${remainingOverall}. Saved ${workingById.size} total entries to ${opts.outPath}.`
   );
 }
 

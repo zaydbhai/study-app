@@ -1,10 +1,12 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import {
   authenticateWithEmail,
+  authenticateWithGoogle,
   clearSessionCookie,
   confirmEmailByToken,
   extractAuthenticatedUser,
   getClientIp,
+  getGoogleClientId,
   getPublicOrigin,
   getSessionCookieToken,
   issueSessionToken,
@@ -48,16 +50,27 @@ export default async function handler(
       return;
     }
 
+    const googleClientId = getGoogleClientId();
     const session = await extractAuthenticatedUser(req);
     if (!session) {
-      sendJson(res, 200, { authenticated: false }, req);
+      sendJson(
+        res,
+        200,
+        { authenticated: false, ...(googleClientId ? { googleClientId } : {}) },
+        req
+      );
       return;
     }
     const store = await readStore();
     const account = store.accountsById[session.userId];
     if (!account || account.emailVerified !== true) {
       clearSessionCookie(req, res);
-      sendJson(res, 200, { authenticated: false }, req);
+      sendJson(
+        res,
+        200,
+        { authenticated: false, ...(googleClientId ? { googleClientId } : {}) },
+        req
+      );
       return;
     }
     sendJson(
@@ -67,6 +80,7 @@ export default async function handler(
         authenticated: true,
         csrfToken: session.csrfSecret,
         account: sanitizeAccountPublic(account),
+        ...(googleClientId ? { googleClientId } : {}),
       },
       req
     );
@@ -104,6 +118,33 @@ export default async function handler(
     const csrfPublicCheck = verifyCsrfAndOrigin(req);
     if (!csrfPublicCheck.ok) {
       sendJson(res, csrfPublicCheck.status, { error: csrfPublicCheck.error }, req);
+      return;
+    }
+
+    if (action === 'google') {
+      const credential = typeof body.credential === 'string' ? body.credential : '';
+      const colorMode = body.colorMode === 'light' ? 'light' : 'dark';
+      const result = await authenticateWithGoogle({ credential, colorMode, ip });
+      if (!result.ok) {
+        if (result.retryAfterSec) {
+          res.setHeader('Retry-After', String(result.retryAfterSec));
+        }
+        sendJson(res, result.status, { error: result.error }, req);
+        return;
+      }
+      const prevCookieToken = getSessionCookieToken(req);
+      const { rawToken, csrfToken } = await issueSessionToken(result.account.id, prevCookieToken);
+      setSessionCookie(req, res, rawToken);
+      sendJson(
+        res,
+        200,
+        {
+          authenticated: true,
+          csrfToken,
+          account: sanitizeAccountPublic(result.account),
+        },
+        req
+      );
       return;
     }
 

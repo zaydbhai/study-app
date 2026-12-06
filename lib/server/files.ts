@@ -14,28 +14,60 @@ export interface RawQuestionRecord {
   answer_status?: string;
 }
 
-const IMAGE_MIME_TYPES: Record<string, string> = {
-  '.png': 'image/png',
-  '.jpg': 'image/jpeg',
-  '.jpeg': 'image/jpeg',
-  '.webp': 'image/webp',
-  '.gif': 'image/gif',
-  '.pdf': 'application/pdf',
-};
+const QUESTION_IMAGE_EXTS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif']);
+const QUESTIONS_SCAN_CACHE_TTL_MS = 5 * 60 * 1000;
 
-export function findQuestionsFile(): string | null {
+export function isSampleOnlyQuestionsDataset(records: unknown[]): boolean {
+  if (records.length === 0 || records.length > 20) return false;
+  return records.every((item) => {
+    if (!item || typeof item !== 'object') return false;
+    const id = String((item as { id?: unknown }).id ?? '');
+    return id.startsWith('sample_');
+  });
+}
+
+function listCandidateQuestionJsonFiles(): string[] {
   const cwd = process.cwd();
+  const configured = process.env.QUESTIONS_JSON_PATH?.trim();
   const candidates = [
+    configured ? path.resolve(cwd, configured) : '',
+    path.resolve(cwd, '../questions.json'),
+    path.resolve(cwd, '../data/questions.json'),
+    path.resolve(cwd, 'resources/questions.json'),
+    path.resolve(cwd, 'resources/Alevel/questions.json'),
     path.resolve(cwd, 'data/questions.json'),
     path.resolve(cwd, 'public/questions.json'),
     path.resolve(cwd, 'questions.json'),
-  ];
-  for (const candidate of candidates) {
-    if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
-      return candidate;
+  ].filter(Boolean);
+
+  for (const alevelRoot of getResourceAlevelRoots()) {
+    candidates.push(path.join(alevelRoot, 'questions.json'));
+    candidates.push(path.join(path.dirname(alevelRoot), 'questions.json'));
+    candidates.push(path.join(path.dirname(path.dirname(alevelRoot)), 'questions.json'));
+    candidates.push(path.join(path.dirname(path.dirname(alevelRoot)), 'data/questions.json'));
+  }
+
+  return Array.from(new Set(candidates));
+}
+
+export function findQuestionsFile(): string | null {
+  let sampleFallback: string | null = null;
+  for (const candidate of listCandidateQuestionJsonFiles()) {
+    try {
+      if (!fs.existsSync(candidate) || !fs.statSync(candidate).isFile()) continue;
+      const parsed = JSON.parse(fs.readFileSync(candidate, 'utf8'));
+      if (!Array.isArray(parsed)) continue;
+      if (!isSampleOnlyQuestionsDataset(parsed)) {
+        return candidate;
+      }
+      if (!sampleFallback) {
+        sampleFallback = candidate;
+      }
+    } catch {
+      // Ignore unreadable/invalid candidate
     }
   }
-  return null;
+  return sampleFallback;
 }
 
 export function filterQuestions(
@@ -75,6 +107,369 @@ export function filterQuestions(
   });
 }
 
+interface ParsedAssetMeta {
+  subject: string;
+  sessChar: string;
+  yrShort: string;
+  paper: string;
+  variant: string;
+  qnum: string;
+  paperCode: string;
+  canonicalKey: string;
+  normalizedStem: string;
+  baseQuestionKey: string;
+}
+
+function parseQuestionAssetMeta(fileName: string, relPath: string): ParsedAssetMeta {
+  const stem = fileName.replace(/\.[a-z0-9]+$/i, '');
+  const subMatch = /(9701|9702|9709|9608|9618)/.exec(`${stem} ${relPath}`);
+  const subject = subMatch ? subMatch[1] : '';
+
+  const sessMatch = /(?:^|[_-])([smw])(\d{2})(?:[_-]|$)/i.exec(stem);
+  const sessChar = sessMatch ? sessMatch[1].toLowerCase() : '';
+  const yrShort = sessMatch ? sessMatch[2] : '';
+
+  const normalizedStem = stem
+    .toLowerCase()
+    .replace(/^(?:q|ms|m|a)[_-]/, '')
+    .replace(/[_-](?:qp|ms)[_-]/g, '_')
+    .replace(/[_-](?:qp|ms)$/g, '')
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '');
+
+  const tokens = normalizedStem.split('_').filter(Boolean);
+  let paper = '';
+  let variant = '';
+  let qnum = '';
+
+  const syy = sessChar && yrShort ? `${sessChar}${yrShort}` : '';
+  const syyIdx = syy ? tokens.indexOf(syy) : -1;
+  if (syyIdx >= 0) {
+    const after = tokens.slice(syyIdx + 1).filter((t) => t !== 'qp' && t !== 'ms');
+    if (after.length >= 1) {
+      if (/^\d{2}$/.test(after[0])) {
+        paper = after[0][0];
+        variant = after[0][1];
+        if (after.length >= 2) {
+          qnum = after.slice(1).join('_').replace(/^q(?=\d)/i, '');
+        }
+      } else if (/^\d$/.test(after[0])) {
+        paper = after[0];
+        if (after.length >= 2) {
+          qnum = after.slice(1).join('_').replace(/^q(?=\d)/i, '');
+        }
+      }
+    }
+  }
+
+  if (!paper && tokens.length >= 2) {
+    const pvIdx = tokens.findIndex((t, i) => i > 0 && /^[1-6][1-9]$/.test(t));
+    if (pvIdx >= 0) {
+      paper = tokens[pvIdx][0];
+      variant = tokens[pvIdx][1];
+      if (!qnum && tokens[pvIdx + 1]) {
+        qnum = tokens
+          .slice(pvIdx + 1)
+          .join('_')
+          .replace(/^q(?=\d)/i, '');
+      }
+    }
+  }
+
+  const pv = `${paper}${variant}`;
+  const paperCode = subject && syy && pv ? `${subject}_${syy}_${pv}` : subject && syy ? `${subject}_${syy}` : stem;
+  const canonicalKey = subject && syy && pv && qnum ? `${subject}_${syy}_${pv}_${qnum}` : '';
+  const qnumBase = qnum.replace(/[a-z]+$/i, '');
+  const baseQuestionKey =
+    subject && syy && pv && qnumBase && qnumBase !== qnum
+      ? `${subject}_${syy}_${pv}_${qnumBase}`
+      : '';
+
+  return {
+    subject,
+    sessChar,
+    yrShort,
+    paper,
+    variant,
+    qnum,
+    paperCode,
+    canonicalKey,
+    normalizedStem,
+    baseQuestionKey,
+  };
+}
+
+function inferTopicFromSubfolder(relPath: string): string {
+  const parts = relPath.split('/').filter(Boolean);
+  if (parts.length <= 1) return 'Unclassified';
+  for (let i = parts.length - 2; i >= 0; i--) {
+    const folder = parts[i].trim();
+    if (!folder) continue;
+    if (/^(questions|mark_schemes|mark schemes|alevel|resources|9701|9702|9709|9608|9618)$/i.test(folder)) {
+      continue;
+    }
+    if (/^(20\d{2}|paper\s*\d+|p\d+)$/i.test(folder)) {
+      continue;
+    }
+    return folder.replace(/[_-]+/g, ' ');
+  }
+  return 'Unclassified';
+}
+
+function walkImageFiles(dirPath: string, maxDepth = 5, maxFiles = 30000): Array<{ abs: string; rel: string; name: string }> {
+  const results: Array<{ abs: string; rel: string; name: string }> = [];
+  const walk = (curr: string, depth: number) => {
+    if (depth > maxDepth || results.length >= maxFiles) return;
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(curr, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      if (results.length >= maxFiles) break;
+      if (entry.name.startsWith('.') || entry.isSymbolicLink()) continue;
+      const abs = path.join(curr, entry.name);
+      if (entry.isDirectory()) {
+        walk(abs, depth + 1);
+      } else if (entry.isFile()) {
+        const ext = path.extname(entry.name).toLowerCase();
+        if (QUESTION_IMAGE_EXTS.has(ext)) {
+          const rel = path.relative(dirPath, abs).replace(/\\/g, '/');
+          results.push({ abs, rel, name: entry.name });
+        }
+      }
+    }
+  };
+  walk(dirPath, 0);
+  return results;
+}
+
+export function scanQuestionsFromResources(forceRefresh = false): {
+  questions: RawQuestionRecord[];
+  scanned: boolean;
+} {
+  const roots = getResourceAlevelRoots();
+  if (roots.length === 0) {
+    return { questions: [], scanned: false };
+  }
+
+  const cacheDir = path.resolve(process.cwd(), '.data');
+  const cacheFile = path.join(cacheDir, 'questions-scan-index.json');
+  const rootSig = roots.join('|');
+
+  if (!forceRefresh && fs.existsSync(cacheFile)) {
+    try {
+      const cached = JSON.parse(fs.readFileSync(cacheFile, 'utf8')) as {
+        generatedAt?: number;
+        rootSig?: string;
+        questions?: RawQuestionRecord[];
+      };
+      if (
+        cached.rootSig === rootSig &&
+        typeof cached.generatedAt === 'number' &&
+        Date.now() - cached.generatedAt < QUESTIONS_SCAN_CACHE_TTL_MS &&
+        Array.isArray(cached.questions)
+      ) {
+        return { questions: cached.questions, scanned: cached.questions.length > 0 };
+      }
+    } catch {
+      // Ignore corrupt cache and rescan
+    }
+  }
+
+  const msByKey = new Map<string, string>();
+  const msByBaseName = new Map<string, string>();
+
+  const questionDirs: Array<{ dir: string; subdirName: string }> = [];
+  const msDirs: Array<{ dir: string; subdirName: string }> = [];
+
+  for (const alevelRoot of roots) {
+    try {
+      const topEntries = fs.readdirSync(alevelRoot, { withFileTypes: true });
+      for (const entry of topEntries) {
+        if (!entry.isDirectory() || entry.name.startsWith('.')) continue;
+        const lower = entry.name.toLowerCase();
+        const absSub = path.join(alevelRoot, entry.name);
+        if (lower === 'questions') {
+          questionDirs.push({ dir: absSub, subdirName: entry.name });
+        } else if (lower === 'mark_schemes' || lower === 'mark schemes') {
+          msDirs.push({ dir: absSub, subdirName: entry.name });
+        }
+      }
+    } catch {
+      // Ignore unreadable root
+    }
+  }
+
+  for (const { dir, subdirName } of msDirs) {
+    for (const file of walkImageFiles(dir)) {
+      const resourcePath = `resources/Alevel/${subdirName}/${file.rel}`;
+      const meta = parseQuestionAssetMeta(file.name, file.rel);
+      if (meta.canonicalKey && !msByKey.has(meta.canonicalKey)) {
+        msByKey.set(meta.canonicalKey, resourcePath);
+      }
+      if (meta.normalizedStem && !msByKey.has(meta.normalizedStem)) {
+        msByKey.set(meta.normalizedStem, resourcePath);
+      }
+      msByBaseName.set(file.name.toLowerCase(), resourcePath);
+    }
+  }
+
+  const seenIds = new Set<string>();
+  const collected: Array<RawQuestionRecord & { _sortYear: number; _sortQ: number }> = [];
+
+  for (const { dir, subdirName } of questionDirs) {
+    for (const file of walkImageFiles(dir)) {
+      const meta = parseQuestionAssetMeta(file.name, file.rel);
+      if (!meta.subject) continue;
+
+      const resourcePath = `resources/Alevel/${subdirName}/${file.rel}`;
+      const lowerName = file.name.toLowerCase();
+      const swappedMsName = lowerName.replace(/^q_/, 'ms_');
+      const swappedMName = lowerName.replace(/^q_/, 'm_');
+
+      const msPath =
+        (meta.canonicalKey && msByKey.get(meta.canonicalKey)) ||
+        (meta.normalizedStem && msByKey.get(meta.normalizedStem)) ||
+        (meta.baseQuestionKey && msByKey.get(meta.baseQuestionKey)) ||
+        msByBaseName.get(swappedMsName) ||
+        msByBaseName.get(swappedMName) ||
+        msByBaseName.get(lowerName) ||
+        '';
+
+      const id = meta.canonicalKey || meta.normalizedStem || file.name;
+      if (seenIds.has(id)) continue;
+      seenIds.add(id);
+
+      const qNumericMatch = /^\d+/.exec(meta.qnum);
+      collected.push({
+        id,
+        subject_code: meta.subject,
+        ...(meta.paper ? { paper: meta.paper, paper_no: meta.paper } : {}),
+        paper_code: meta.paperCode,
+        topic: inferTopicFromSubfolder(file.rel),
+        q_image_path: resourcePath,
+        ...(msPath ? { ms_image_path: msPath } : {}),
+        _sortYear: meta.yrShort ? Number(`20${meta.yrShort}`) : 0,
+        _sortQ: qNumericMatch ? Number(qNumericMatch[0]) : 999,
+      });
+    }
+  }
+
+  collected.sort((a, b) => {
+    if (b._sortYear !== a._sortYear) return b._sortYear - a._sortYear;
+    const pDiff = String(a.paper_code || '').localeCompare(String(b.paper_code || ''));
+    if (pDiff !== 0) return pDiff;
+    return a._sortQ - b._sortQ;
+  });
+
+  const cleanQuestions: RawQuestionRecord[] = collected.map(({ _sortYear: _y, _sortQ: _q, ...rest }) => rest);
+
+  if (cleanQuestions.length > 0) {
+    try {
+      if (!fs.existsSync(cacheDir)) {
+        fs.mkdirSync(cacheDir, { recursive: true });
+      }
+      fs.writeFileSync(
+        cacheFile,
+        JSON.stringify({ generatedAt: Date.now(), rootSig, questions: cleanQuestions }),
+        'utf8'
+      );
+    } catch {
+      // Ignore cache write errors on read-only paths
+    }
+  }
+
+  return { questions: cleanQuestions, scanned: cleanQuestions.length > 0 };
+}
+
+export function queryQuestionsDataset(params: {
+  subjectCode: string;
+  component: string;
+  topic: string;
+  refresh?: boolean;
+  summaryOnly?: boolean;
+}) {
+  let allQuestions: RawQuestionRecord[] = [];
+  let sourceMode: 'dataset' | 'directory_scan' | 'sample' | 'none' = 'none';
+  let sampleFallback: RawQuestionRecord[] | null = null;
+
+  for (const candidate of listCandidateQuestionJsonFiles()) {
+    try {
+      if (!fs.existsSync(candidate) || !fs.statSync(candidate).isFile()) continue;
+      const parsed = JSON.parse(fs.readFileSync(candidate, 'utf8'));
+      if (!Array.isArray(parsed)) continue;
+      if (isSampleOnlyQuestionsDataset(parsed)) {
+        if (!sampleFallback) sampleFallback = parsed as RawQuestionRecord[];
+        continue;
+      }
+      allQuestions = parsed as RawQuestionRecord[];
+      sourceMode = 'dataset';
+      break;
+    } catch {
+      // Ignore unreadable candidate
+    }
+  }
+
+  if (sourceMode === 'none') {
+    const scanRes = scanQuestionsFromResources(Boolean(params.refresh));
+    if (scanRes.scanned) {
+      allQuestions = scanRes.questions;
+      sourceMode = 'directory_scan';
+    } else if (sampleFallback) {
+      allQuestions = sampleFallback;
+      sourceMode = 'sample';
+    }
+  }
+
+  if (sourceMode === 'none') {
+    return {
+      questions: [] as RawQuestionRecord[],
+      datasetAvailable: false,
+      sourceMode,
+      availableSubjects: [] as string[],
+      availableTopics: [] as string[],
+      totalForSubject: 0,
+      totalMatched: 0,
+      withMarkSchemeCount: 0,
+      message: 'No questions.json or question PNGs found in resources/Alevel/questions.',
+    };
+  }
+
+  const availableSubjects = Array.from(
+    new Set(allQuestions.map((q) => String(q.subject_code ?? '')).filter(Boolean))
+  ).sort();
+
+  const subjectQuestions = filterQuestions(allQuestions, params.subjectCode, 'all', 'all');
+  const componentQuestions = filterQuestions(allQuestions, params.subjectCode, params.component, 'all');
+  const availableTopics = Array.from(
+    new Set(
+      componentQuestions
+        .map((q) => String(q.topic ?? '').trim())
+        .filter(Boolean)
+    )
+  ).sort((a, b) => {
+    if (a.toLowerCase() === 'unclassified') return 1;
+    if (b.toLowerCase() === 'unclassified') return -1;
+    return a.localeCompare(b);
+  });
+
+  const filtered = filterQuestions(allQuestions, params.subjectCode, params.component, params.topic);
+  const withMarkSchemeCount = filtered.filter((q) => Boolean(q.ms_image_path)).length;
+
+  return {
+    questions: params.summaryOnly ? [] : filtered,
+    datasetAvailable: true,
+    sourceMode,
+    availableSubjects,
+    availableTopics,
+    totalForSubject: subjectQuestions.length,
+    totalMatched: filtered.length,
+    withMarkSchemeCount,
+  };
+}
+
 export function getResourceAlevelRoots(): string[] {
   const cwd = fs.realpathSync(process.cwd());
   const candidates = [
@@ -103,11 +498,24 @@ export function getResourceAlevelRoots(): string[] {
   return unique;
 }
 
+const IMAGE_MIME_TYPES: Record<string, string> = {
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.gif': 'image/gif',
+  '.pdf': 'application/pdf',
+};
+
 export function resolveSafeResourceFile(
   requestedPath: string,
   allowedExtensions: readonly string[]
 ): { filepath: string; mimeType: string } | { error: string; status: number } {
-  const sanitized = requestedPath.replace(/\0/g, '').replace(/^[/\\]+/, '');
+  const sanitized = requestedPath
+    .replace(/\0/g, '')
+    .replace(/\\/g, '/')
+    .replace(/^(\.\/)+/, '')
+    .replace(/^\/+/, '');
   if (!sanitized || sanitized.includes('..')) {
     return { error: 'Invalid file path.', status: 400 };
   }
@@ -139,6 +547,12 @@ export function resolveSafeResourceFile(
     ...alevelRoots.flatMap((root) => [
       path.resolve(root, strippedAlevel),
       path.resolve(root, sanitized),
+      ...(!sanitized.includes('/')
+        ? [
+            path.resolve(root, 'questions', sanitized),
+            path.resolve(root, 'mark_schemes', sanitized),
+          ]
+        : []),
     ]),
   ];
 

@@ -34,6 +34,8 @@ export interface AccountProfile {
   examTargetDate: string;
   targetSubjects: string[];
   preferences: AccountPreferences;
+  hasPassword?: boolean;
+  googleConnected?: boolean;
 }
 
 export interface PaperLog {

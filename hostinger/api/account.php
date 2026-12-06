@@ -120,11 +120,21 @@ if ($method === 'PATCH') {
 
         $passwordChanged = false;
         if (isset($body['newPassword']) && is_string($body['newPassword']) && $body['newPassword'] !== '') {
-            $currentPassword = isset($body['currentPassword']) && is_string($body['currentPassword']) ? $body['currentPassword'] : '';
-            if (!verify_password_value($currentPassword, (string) ($account['passwordHash'] ?? ''))) {
-                return ['error' => 'Current password is incorrect.', 'status' => 403];
+            if (!empty($account['passwordHash'])) {
+                $currentPassword = isset($body['currentPassword']) && is_string($body['currentPassword']) ? $body['currentPassword'] : '';
+                if (!verify_password_value($currentPassword, (string) $account['passwordHash'])) {
+                    return ['error' => 'Current password is incorrect.', 'status' => 403];
+                }
             }
             $account['passwordHash'] = hash_password_value($body['newPassword']);
+            $providers = isset($account['authProviders']) && is_array($account['authProviders']) ? $account['authProviders'] : [];
+            if (!in_array('password', $providers, true)) {
+                $providers[] = 'password';
+            }
+            if (!empty($account['googleSub']) && !in_array('google', $providers, true)) {
+                $providers[] = 'google';
+            }
+            $account['authProviders'] = $providers;
             $passwordChanged = true;
         }
 
@@ -208,14 +218,22 @@ if ($method === 'POST') {
 if ($method === 'DELETE') {
     $body = read_json_body();
     $password = isset($body['password']) && is_string($body['password']) ? $body['password'] : '';
+    $confirmEmail = isset($body['confirmEmail']) && is_string($body['confirmEmail']) ? $body['confirmEmail'] : '';
 
-    $outcome = with_store_lock(static function (array $store, callable $writeStore) use ($session, $password): ?array {
+    $outcome = with_store_lock(static function (array $store, callable $writeStore) use ($session, $password, $confirmEmail): ?array {
         $account = $store['accountsById'][$session['userId']] ?? null;
         if (!is_array($account)) {
             return ['error' => 'Account not found.', 'status' => 401];
         }
-        if (!verify_password_value($password, (string) ($account['passwordHash'] ?? ''))) {
-            return ['error' => 'Password confirmation failed. Account was not deleted.', 'status' => 403];
+        if (!empty($account['passwordHash'])) {
+            if (!verify_password_value($password, (string) $account['passwordHash'])) {
+                return ['error' => 'Password confirmation failed. Account was not deleted.', 'status' => 403];
+            }
+        } else {
+            $normalizedConfirm = normalize_email($confirmEmail);
+            if ($normalizedConfirm === null || $normalizedConfirm !== ($account['email'] ?? '')) {
+                return ['error' => 'Type your exact account email to confirm permanent deletion.', 'status' => 403];
+            }
         }
         $emailKey = (string) ($account['email'] ?? '');
         if ($emailKey !== '') {

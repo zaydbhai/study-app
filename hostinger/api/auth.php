@@ -20,21 +20,34 @@ if ($method === 'GET') {
         exit;
     }
 
+    $googleClientId = get_google_client_id_php();
     $session = extract_authenticated_user();
     if ($session === null) {
-        send_json(200, ['authenticated' => false]);
+        $resp = ['authenticated' => false];
+        if ($googleClientId !== '') {
+            $resp['googleClientId'] = $googleClientId;
+        }
+        send_json(200, $resp);
     }
     $store = read_store_readonly();
     $account = $store['accountsById'][$session['userId']] ?? null;
     if (!is_array($account) || ($account['emailVerified'] ?? false) !== true) {
         clear_session_cookie();
-        send_json(200, ['authenticated' => false]);
+        $resp = ['authenticated' => false];
+        if ($googleClientId !== '') {
+            $resp['googleClientId'] = $googleClientId;
+        }
+        send_json(200, $resp);
     }
-    send_json(200, [
+    $resp = [
         'authenticated' => true,
         'csrfToken' => $session['csrfSecret'],
         'account' => sanitize_account_public($account),
-    ]);
+    ];
+    if ($googleClientId !== '') {
+        $resp['googleClientId'] = $googleClientId;
+    }
+    send_json(200, $resp);
 }
 
 if ($method === 'POST') {
@@ -65,6 +78,124 @@ if ($method === 'POST') {
     $csrfPublic = verify_csrf_and_origin(null);
     if (empty($csrfPublic['ok'])) {
         send_json((int) $csrfPublic['status'], ['error' => $csrfPublic['error']]);
+    }
+
+    if ($action === 'google') {
+        $clientId = get_google_client_id_php();
+        if ($clientId === '') {
+            send_json(503, ['error' => 'Google Sign-In is not configured on this server yet (missing GOOGLE_CLIENT_ID in api/config.php).']);
+        }
+
+        $rate = check_google_ip_rate_limit_php($ip);
+        if (empty($rate['ok'])) {
+            header('Retry-After: ' . (int) $rate['retryAfterSec']);
+            send_json(429, ['error' => 'Too many sign-in attempts. Please wait ' . (int) $rate['retryAfterSec'] . 's before trying again.']);
+        }
+
+        $credential = isset($body['credential']) && is_string($body['credential']) ? $body['credential'] : '';
+        $verified = verify_google_id_token_php($credential, $clientId);
+        if (empty($verified['ok'])) {
+            log_security_event('google_login_failed', (string) ($verified['error'] ?? 'invalid_token'));
+            send_json((int) ($verified['status'] ?? 401), ['error' => $verified['error'] ?? 'Google sign-in failed.']);
+        }
+
+        $colorMode = ($body['colorMode'] ?? '') === 'light' ? 'light' : 'dark';
+        $outcome = with_store_lock(static function (array $store, callable $writeStore) use ($verified, $colorMode): array {
+            $account = null;
+            foreach ($store['accountsById'] as $acc) {
+                if (is_array($acc) && ($acc['googleSub'] ?? '') === $verified['sub']) {
+                    $account = $acc;
+                    break;
+                }
+            }
+
+            if ($account === null) {
+                $existingId = $store['emailToId'][$verified['email']] ?? null;
+                if ($existingId !== null && isset($store['accountsById'][$existingId]) && is_array($store['accountsById'][$existingId])) {
+                    $account = $store['accountsById'][$existingId];
+                }
+            }
+
+            if (is_array($account)) {
+                if (!empty($account['googleSub']) && $account['googleSub'] !== $verified['sub']) {
+                    return ['ok' => false, 'status' => 403, 'error' => 'This email address is already linked to a different Google account.'];
+                }
+
+                $wasVerified = ($account['emailVerified'] ?? false) === true;
+                if (!$wasVerified) {
+                    $account['passwordHash'] = '';
+                    $account['authProviders'] = ['google'];
+                    $account['name'] = $verified['name'];
+                    if (!empty($store['sessionsByHash']) && is_array($store['sessionsByHash'])) {
+                        foreach ($store['sessionsByHash'] as $hash => $sess) {
+                            if (is_array($sess) && ($sess['userId'] ?? '') === $account['id']) {
+                                unset($store['sessionsByHash'][$hash]);
+                            }
+                        }
+                    }
+                    unset($account['pendingEmail'], $account['resetTokenHash'], $account['resetExpiresAt'], $account['resetSentAt']);
+                } else {
+                    $providers = isset($account['authProviders']) && is_array($account['authProviders']) ? $account['authProviders'] : [];
+                    if (!empty($account['passwordHash']) && !in_array('password', $providers, true)) {
+                        $providers[] = 'password';
+                    }
+                    if (!in_array('google', $providers, true)) {
+                        $providers[] = 'google';
+                    }
+                    $account['authProviders'] = $providers;
+                }
+
+                $account['emailVerified'] = true;
+                $account['googleSub'] = $verified['sub'];
+                unset($account['verificationNonce'], $account['verificationTokenHash'], $account['verificationExpiresAt'], $account['verificationSentAt']);
+
+                $store['accountsById'][$account['id']] = $account;
+                $store['emailToId'][$account['email']] = $account['id'];
+                $writeStore($store);
+                return ['ok' => true, 'account' => $account, 'isNew' => false];
+            }
+
+            $newId = generate_uuid_v4();
+            $prefs = DEFAULT_PREFERENCES;
+            $prefs['colorMode'] = $colorMode;
+            $newAccount = [
+                'id' => $newId,
+                'email' => $verified['email'],
+                'emailVerified' => true,
+                'googleSub' => $verified['sub'],
+                'authProviders' => ['google'],
+                'name' => $verified['name'],
+                'passwordHash' => '',
+                'createdAt' => gmdate('c'),
+                'bio' => '',
+                'examSessionLabel' => 'May/June 2027',
+                'examTargetDate' => '2027-05-01',
+                'targetSubjects' => ['9701', '9702', '9709', '9608'],
+                'preferences' => $prefs,
+            ];
+
+            $store['accountsById'][$newId] = $newAccount;
+            $store['emailToId'][$verified['email']] = $newId;
+            $store['userData'][$newId] = new stdClass();
+            $writeStore($store);
+            return ['ok' => true, 'account' => $newAccount, 'isNew' => true];
+        });
+
+        if (empty($outcome['ok'])) {
+            log_security_event('google_login_rejected', (string) ($outcome['error'] ?? 'rejected'), $verified['email']);
+            send_json((int) ($outcome['status'] ?? 403), ['error' => $outcome['error'] ?? 'Google sign-in rejected.']);
+        }
+
+        $prevCookie = get_session_cookie_token();
+        $sessionData = issue_session_token((string) $outcome['account']['id'], $prevCookie);
+        set_session_cookie($sessionData['rawToken']);
+        log_security_event(!empty($outcome['isNew']) ? 'google_register_created' : 'google_login_success', 'ok', (string) $outcome['account']['email'], (string) $outcome['account']['id']);
+
+        send_json(200, [
+            'authenticated' => true,
+            'csrfToken' => $sessionData['csrfToken'],
+            'account' => sanitize_account_public($outcome['account']),
+        ]);
     }
 
     if ($action === 'verify_email') {
@@ -389,6 +520,7 @@ if ($method === 'POST') {
             'verificationSentAt' => gmdate('c'),
             'name' => $name,
             'passwordHash' => hash_password_value($password),
+            'authProviders' => ['password'],
             'createdAt' => gmdate('c'),
             'bio' => '',
             'examSessionLabel' => 'May/June 2027',
@@ -542,8 +674,8 @@ if ($method === 'POST') {
     $userId = $storeSnapshot['emailToId'][$email] ?? null;
     $account = ($userId !== null && isset($storeSnapshot['accountsById'][$userId])) ? $storeSnapshot['accountsById'][$userId] : null;
 
-    if (is_array($account)) {
-        $validPassword = verify_password_value($password, (string) ($account['passwordHash'] ?? ''));
+    if (is_array($account) && !empty($account['passwordHash'])) {
+        $validPassword = verify_password_value($password, (string) $account['passwordHash']);
     } else {
         verify_dummy_password($password);
         $validPassword = false;

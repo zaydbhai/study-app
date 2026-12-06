@@ -165,6 +165,21 @@ export const GENERATOR_TOPICS: Record<string, string[]> = {
     'System software',
     'Unclassified',
   ],
+  '9618': [
+    'Information representation',
+    'Communication',
+    'Hardware',
+    'Processor fundamentals',
+    'System software',
+    'Security, privacy and data integrity',
+    'Ethics and ownership',
+    'Databases',
+    'Algorithm design and problem-solving',
+    'Data types and structures',
+    'Programming',
+    'Software development',
+    'Unclassified',
+  ],
 };
 
 export const PAPER_COMPONENTS: Record<string, Array<{ val: string; label: string }>> = {
@@ -195,6 +210,12 @@ export const PAPER_COMPONENTS: Record<string, Array<{ val: string; label: string
     { val: '2', label: 'Paper 2 (Problem-Solving & Programming)' },
     { val: '3', label: 'Paper 3 (Advanced Theory)' },
     { val: '4', label: 'Paper 4 (Processor Fundamentals & OOP)' },
+  ],
+  '9618': [
+    { val: '1', label: 'Paper 1 (Theory Fundamentals)' },
+    { val: '2', label: 'Paper 2 (Fundamental Problem-solving & Programming)' },
+    { val: '3', label: 'Paper 3 (Advanced Theory)' },
+    { val: '4', label: 'Paper 4 (Practical)' },
   ],
 };
 

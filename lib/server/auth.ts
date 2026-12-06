@@ -207,7 +207,17 @@ export function sanitizeAccountPublic(account: UserAccountRecord) {
     examTargetDate: account.examTargetDate,
     targetSubjects: account.targetSubjects,
     preferences: account.preferences,
+    hasPassword: Boolean(account.passwordHash),
+    googleConnected: Boolean(account.googleSub),
   };
+}
+
+export function getGoogleClientId(): string {
+  return (
+    process.env.GOOGLE_CLIENT_ID?.trim() ||
+    process.env.VITE_GOOGLE_CLIENT_ID?.trim() ||
+    ''
+  );
 }
 
 export function isHttpsRequest(req: IncomingMessage): boolean {
@@ -559,6 +569,7 @@ export async function registerAccount(params: {
     verificationSentAt: new Date().toISOString(),
     name: cleanName,
     passwordHash,
+    authProviders: ['password'],
     createdAt: new Date().toISOString(),
     bio: '',
     examSessionLabel: 'May/June 2027',
@@ -1092,10 +1103,11 @@ export async function authenticateWithEmail(params: {
   const userId = storeSnapshot.emailToId[normalizedEmail];
   const account = userId ? storeSnapshot.accountsById[userId] : undefined;
 
-  // Constant-time mitigation: always execute scrypt even when user does not exist
-  const validPassword = account
-    ? verifyPasswordHash(params.password, account.passwordHash)
-    : verifyPasswordHash(params.password, DUMMY_PASSWORD_HASH) && false;
+  // Constant-time mitigation: always execute scrypt even when user does not exist or has no password
+  const validPassword =
+    account && account.passwordHash
+      ? verifyPasswordHash(params.password, account.passwordHash)
+      : verifyPasswordHash(params.password, DUMMY_PASSWORD_HASH) && false;
 
   const isVerified = Boolean(account && account.emailVerified === true);
 
@@ -1168,6 +1180,340 @@ export async function authenticateWithEmail(params: {
   });
 
   return { ok: true, account };
+}
+
+interface CachedGoogleCerts {
+  certs: Record<string, string>;
+  expiresAt: number;
+}
+
+let googleCertsCache: CachedGoogleCerts | null = null;
+
+async function fetchGoogleCertificates(forceRefresh = false): Promise<Record<string, string>> {
+  const now = Date.now();
+  if (!forceRefresh && googleCertsCache && googleCertsCache.expiresAt > now) {
+    return googleCertsCache.certs;
+  }
+
+  const res = await fetch('https://www.googleapis.com/oauth2/v1/certs', {
+    signal: AbortSignal.timeout(5000),
+  });
+  if (!res.ok) {
+    throw new Error(`Could not fetch Google signing certificates (HTTP ${res.status}).`);
+  }
+
+  const json = (await res.json()) as Record<string, unknown>;
+  const certs: Record<string, string> = {};
+  for (const [kid, pem] of Object.entries(json || {})) {
+    if (typeof pem === 'string' && pem.includes('BEGIN CERTIFICATE')) {
+      certs[kid] = pem;
+    }
+  }
+
+  const cacheControl = res.headers.get('cache-control') || '';
+  const maxAgeMatch = /max-age=(\d+)/i.exec(cacheControl);
+  const maxAgeSec = maxAgeMatch ? Math.min(21600, Math.max(60, Number(maxAgeMatch[1]))) : 3600;
+  googleCertsCache = { certs, expiresAt: now + maxAgeSec * 1000 };
+  return certs;
+}
+
+function decodeBase64UrlJson<T>(segment: string): T | null {
+  try {
+    const raw = Buffer.from(segment, 'base64url').toString('utf8');
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as T) : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function verifyGoogleIdToken(
+  credential: string,
+  expectedClientId: string
+): Promise<
+  | { ok: true; sub: string; email: string; name: string }
+  | { ok: false; error: string; status: number }
+> {
+  const trimmed = credential.trim();
+  if (!trimmed || trimmed.length > 8192) {
+    return { ok: false, error: 'Invalid Google sign-in token.', status: 400 };
+  }
+
+  const parts = trimmed.split('.');
+  if (parts.length !== 3 || !parts[0] || !parts[1] || !parts[2]) {
+    return { ok: false, error: 'Malformed Google sign-in token.', status: 400 };
+  }
+
+  const [headerB64, payloadB64, sigB64] = parts;
+  const header = decodeBase64UrlJson<{ alg?: unknown; kid?: unknown }>(headerB64);
+  const payload = decodeBase64UrlJson<{
+    iss?: unknown;
+    aud?: unknown;
+    sub?: unknown;
+    email?: unknown;
+    email_verified?: unknown;
+    name?: unknown;
+    exp?: unknown;
+    iat?: unknown;
+  }>(payloadB64);
+
+  if (!header || !payload) {
+    return { ok: false, error: 'Could not read Google sign-in token.', status: 400 };
+  }
+
+  if (header.alg !== 'RS256' || typeof header.kid !== 'string' || !header.kid) {
+    return { ok: false, error: 'Unsupported Google token signature algorithm.', status: 400 };
+  }
+
+  if (payload.iss !== 'https://accounts.google.com' && payload.iss !== 'accounts.google.com') {
+    return { ok: false, error: 'Invalid Google token issuer.', status: 401 };
+  }
+
+  if (payload.aud !== expectedClientId) {
+    return { ok: false, error: 'Google token audience mismatch.', status: 401 };
+  }
+
+  const nowSec = Math.floor(Date.now() / 1000);
+  if (typeof payload.exp !== 'number' || !Number.isFinite(payload.exp) || payload.exp <= nowSec - 30) {
+    return { ok: false, error: 'Google sign-in session expired. Please try again.', status: 401 };
+  }
+  if (typeof payload.iat !== 'number' || !Number.isFinite(payload.iat) || payload.iat > nowSec + 300) {
+    return { ok: false, error: 'Invalid Google token timestamp.', status: 401 };
+  }
+
+  if (payload.email_verified !== true) {
+    return {
+      ok: false,
+      error: 'Your Google account email must be verified to sign in.',
+      status: 403,
+    };
+  }
+
+  if (typeof payload.sub !== 'string' || !payload.sub.trim() || payload.sub.length > 255) {
+    return { ok: false, error: 'Invalid Google user identifier.', status: 400 };
+  }
+
+  const normalizedEmail = normalizeEmail(payload.email);
+  if (!normalizedEmail) {
+    return { ok: false, error: 'Google account did not provide a valid email.', status: 400 };
+  }
+
+  let certPem: string | undefined;
+  try {
+    let certs = await fetchGoogleCertificates(false);
+    certPem = certs[header.kid];
+    if (!certPem) {
+      certs = await fetchGoogleCertificates(true);
+      certPem = certs[header.kid];
+    }
+  } catch {
+    return {
+      ok: false,
+      error: 'Could not reach Google to verify sign-in. Please try again.',
+      status: 502,
+    };
+  }
+
+  if (!certPem) {
+    return { ok: false, error: 'Google signing certificate not found.', status: 401 };
+  }
+
+  try {
+    const signatureBuf = Buffer.from(sigB64, 'base64url');
+    const verifier = crypto.createVerify('RSA-SHA256');
+    verifier.update(`${headerB64}.${payloadB64}`);
+    verifier.end();
+    if (!verifier.verify(certPem, signatureBuf)) {
+      return { ok: false, error: 'Google token signature verification failed.', status: 401 };
+    }
+  } catch {
+    return { ok: false, error: 'Google token signature verification failed.', status: 401 };
+  }
+
+  const rawName = typeof payload.name === 'string' ? payload.name.trim() : '';
+  const fallbackName = normalizedEmail.split('@')[0] || 'Student';
+  const cleanName = (rawName.length >= 2 ? rawName : fallbackName).slice(0, 80);
+
+  return {
+    ok: true,
+    sub: payload.sub.trim(),
+    email: normalizedEmail,
+    name: cleanName.length >= 2 ? cleanName : 'Student',
+  };
+}
+
+export async function authenticateWithGoogle(params: {
+  credential: string;
+  colorMode?: 'light' | 'dark';
+  ip: string;
+}): Promise<
+  | { ok: true; account: UserAccountRecord }
+  | { ok: false; error: string; status: number; retryAfterSec?: number }
+> {
+  const clientId = getGoogleClientId();
+  if (!clientId) {
+    return {
+      ok: false,
+      error: 'Google Sign-In is not configured on this server yet (missing GOOGLE_CLIENT_ID).',
+      status: 503,
+    };
+  }
+
+  // IP rate limit on Google auth attempts
+  const now = Date.now();
+  const ipKey = `google_ip:${sha256Hex(params.ip)}`;
+  const rateBlocked = await withStoreLock(async () => {
+    const store = await readStore();
+    const rateLimits = pruneBuckets(store.rateLimits, now);
+    const bucket = rateLimits[ipKey] || {
+      count: 0,
+      windowStart: now,
+      failures: 0,
+      lockedUntil: 0,
+    };
+    if (now - bucket.windowStart > RATE_WINDOW_MS) {
+      bucket.count = 0;
+      bucket.windowStart = now;
+    }
+    if (bucket.count >= MAX_IP_AUTH_REQUESTS) {
+      return Math.max(1, Math.ceil((RATE_WINDOW_MS - (now - bucket.windowStart)) / 1000));
+    }
+    bucket.count += 1;
+    rateLimits[ipKey] = bucket;
+    store.rateLimits = rateLimits;
+    await writeStore(store);
+    return 0;
+  });
+
+  if (rateBlocked > 0) {
+    return {
+      ok: false,
+      error: `Too many sign-in attempts. Please wait ${rateBlocked}s before trying again.`,
+      status: 429,
+      retryAfterSec: rateBlocked,
+    };
+  }
+
+  const verified = await verifyGoogleIdToken(params.credential, clientId);
+  if (!verified.ok) {
+    logSecurityEvent({
+      event: 'google_login_failed',
+      ip: params.ip,
+      outcome: verified.error,
+    });
+    return verified;
+  }
+
+  const colorMode = params.colorMode === 'light' ? 'light' : 'dark';
+  const outcome = await withStoreLock(async () => {
+    const store = await readStore();
+
+    // 1. Lookup by Google subject ID first
+    let account = Object.values(store.accountsById).find(
+      (acc) => acc.googleSub && acc.googleSub === verified.sub
+    );
+
+    // 2. Fallback lookup by verified email
+    if (!account) {
+      const existingId = store.emailToId[verified.email];
+      if (existingId && store.accountsById[existingId]) {
+        account = store.accountsById[existingId];
+      }
+    }
+
+    if (account) {
+      if (account.googleSub && account.googleSub !== verified.sub) {
+        return {
+          ok: false as const,
+          status: 403,
+          error: 'This email address is already linked to a different Google account.',
+        };
+      }
+
+      const wasVerified = account.emailVerified === true;
+      // Pre-hijack protection: if an unverified password account existed for this email,
+      // wipe its unverified password and stray verification/reset tokens before binding Google.
+      if (!wasVerified) {
+        account.passwordHash = '';
+        account.authProviders = ['google'];
+        account.name = verified.name;
+        if (store.sessionsByHash) {
+          for (const [hash, sess] of Object.entries(store.sessionsByHash)) {
+            if (sess.userId === account.id) {
+              delete store.sessionsByHash[hash];
+            }
+          }
+        }
+      } else {
+        const providers = new Set<'password' | 'google'>(account.authProviders || []);
+        if (account.passwordHash) providers.add('password');
+        providers.add('google');
+        account.authProviders = Array.from(providers);
+      }
+
+      account.emailVerified = true;
+      account.googleSub = verified.sub;
+      delete account.verificationNonce;
+      delete account.verificationTokenHash;
+      delete account.verificationExpiresAt;
+      delete account.verificationSentAt;
+      if (!wasVerified) {
+        delete account.pendingEmail;
+        delete account.resetTokenHash;
+        delete account.resetExpiresAt;
+        delete account.resetSentAt;
+      }
+
+      store.accountsById[account.id] = account;
+      store.emailToId[account.email] = account.id;
+      await writeStore(store);
+      return { ok: true as const, account, isNew: false };
+    }
+
+    // 3. Create new verified account from Google profile
+    const newId = crypto.randomUUID();
+    const newAccount: UserAccountRecord = {
+      id: newId,
+      email: verified.email,
+      emailVerified: true,
+      googleSub: verified.sub,
+      authProviders: ['google'],
+      name: verified.name,
+      passwordHash: '',
+      createdAt: new Date().toISOString(),
+      bio: '',
+      examSessionLabel: 'May/June 2027',
+      examTargetDate: '2027-05-01',
+      targetSubjects: ['9701', '9702', '9709', '9608'],
+      preferences: { ...DEFAULT_PREFERENCES, colorMode },
+    };
+
+    store.accountsById[newId] = newAccount;
+    store.emailToId[verified.email] = newId;
+    store.userData[newId] = {};
+    await writeStore(store);
+    return { ok: true as const, account: newAccount, isNew: true };
+  });
+
+  if (!outcome.ok) {
+    logSecurityEvent({
+      event: 'google_login_rejected',
+      ip: params.ip,
+      email: verified.email,
+      outcome: outcome.error,
+    });
+    return outcome;
+  }
+
+  logSecurityEvent({
+    event: outcome.isNew ? 'google_register_created' : 'google_login_success',
+    ip: params.ip,
+    email: outcome.account.email,
+    userId: outcome.account.id,
+    outcome: 'ok',
+  });
+
+  return { ok: true, account: outcome.account };
 }
 
 export async function issueSessionToken(

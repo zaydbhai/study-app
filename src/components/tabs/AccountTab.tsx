@@ -92,7 +92,9 @@ export const AccountTab: React.FC<AccountTabProps> = ({
   const [clearingData, setClearingData] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deletePassword, setDeletePassword] = useState('');
+  const [deleteConfirmEmail, setDeleteConfirmEmail] = useState('');
   const [deleting, setDeleting] = useState(false);
+  const hasPassword = account.hasPassword !== false;
 
   useEffect(() => {
     setName(account.name);
@@ -329,8 +331,12 @@ export const AccountTab: React.FC<AccountTabProps> = ({
 
   const handleDeleteAccount = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!deletePassword) {
+    if (hasPassword && !deletePassword) {
       onNotify('Enter your current password to confirm account deletion.');
+      return;
+    }
+    if (!hasPassword && deleteConfirmEmail.trim().toLowerCase() !== account.email.toLowerCase()) {
+      onNotify('Type your exact email address to confirm account deletion.');
       return;
     }
     setDeleting(true);
@@ -340,7 +346,11 @@ export const AccountTab: React.FC<AccountTabProps> = ({
         headers: {
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ password: deletePassword }),
+        body: JSON.stringify(
+          hasPassword
+            ? { password: deletePassword }
+            : { confirmEmail: deleteConfirmEmail.trim() }
+        ),
       });
       const data =
         (await safeReadJson<{ deleted?: boolean; error?: string }>(res)) || {};
@@ -365,7 +375,8 @@ export const AccountTab: React.FC<AccountTabProps> = ({
             {account.name}
           </h2>
           <p className="text-xs text-stone-500 dark:text-stone-400 font-mono mt-1">
-            {account.email} · {account.emailVerified !== false ? 'Verified' : 'Unverified'} · Joined{' '}
+            {account.email} · {account.emailVerified !== false ? 'Verified' : 'Unverified'}
+            {account.googleConnected ? ' · Google connected' : ''} · Joined{' '}
             {new Date(account.createdAt).toLocaleDateString()}
           </p>
           {account.pendingEmail && (
@@ -717,27 +728,42 @@ export const AccountTab: React.FC<AccountTabProps> = ({
             onSubmit={handleChangePassword}
             className="bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 rounded-xl p-6 space-y-4"
           >
-            <div className="flex items-center gap-2 border-b border-stone-200 dark:border-stone-800 pb-3">
-              <KeyRound className="w-4 h-4 text-[var(--accent-ink)]" />
-              <h3 className="text-sm font-semibold text-stone-900 dark:text-stone-100">
-                Change Password
-              </h3>
+            <div className="flex items-center justify-between gap-2 border-b border-stone-200 dark:border-stone-800 pb-3">
+              <div className="flex items-center gap-2">
+                <KeyRound className="w-4 h-4 text-[var(--accent-ink)]" />
+                <h3 className="text-sm font-semibold text-stone-900 dark:text-stone-100">
+                  {hasPassword ? 'Change Password' : 'Set a Portal Password (Optional)'}
+                </h3>
+              </div>
+              {!hasPassword && (
+                <span className="text-[11px] font-mono text-stone-500 dark:text-stone-400">
+                  Signed in via Google
+                </span>
+              )}
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div>
-                <label className="block text-xs text-stone-600 dark:text-stone-400 mb-1">
-                  Current Password
-                </label>
-                <input
-                  type="password"
-                  name="current-password"
-                  autoComplete="current-password"
-                  value={currentPassword}
-                  onChange={(e) => setCurrentPassword(e.target.value)}
-                  className="w-full bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-300 dark:border-stone-700 text-sm rounded-lg px-3 py-2 text-stone-900 dark:text-stone-100 focus:outline-none focus:border-[var(--accent-solid)]"
-                />
-              </div>
+            {!hasPassword && (
+              <p className="text-xs text-stone-600 dark:text-stone-400">
+                You currently sign in with Google. Add a password below only if you also want to log in with your email and password.
+              </p>
+            )}
+
+            <div className={`grid grid-cols-1 ${hasPassword ? 'sm:grid-cols-3' : 'sm:grid-cols-2'} gap-3`}>
+              {hasPassword && (
+                <div>
+                  <label className="block text-xs text-stone-600 dark:text-stone-400 mb-1">
+                    Current Password
+                  </label>
+                  <input
+                    type="password"
+                    name="current-password"
+                    autoComplete="current-password"
+                    value={currentPassword}
+                    onChange={(e) => setCurrentPassword(e.target.value)}
+                    className="w-full bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-300 dark:border-stone-700 text-sm rounded-lg px-3 py-2 text-stone-900 dark:text-stone-100 focus:outline-none focus:border-[var(--accent-solid)]"
+                  />
+                </div>
+              )}
               <div>
                 <label className="block text-xs text-stone-600 dark:text-stone-400 mb-1">
                   New Password
@@ -773,7 +799,11 @@ export const AccountTab: React.FC<AccountTabProps> = ({
                 disabled={savingPassword}
                 className="px-4 py-2 bg-[#FAF8F4] dark:bg-[#1B1F27] border border-stone-300 dark:border-stone-700 hover:border-stone-500 text-stone-900 dark:text-stone-100 text-xs font-semibold rounded-lg cursor-pointer"
               >
-                {savingPassword ? 'Updating...' : 'Update Password'}
+                {savingPassword
+                  ? 'Updating...'
+                  : hasPassword
+                  ? 'Update Password'
+                  : 'Set Password'}
               </button>
             </div>
           </form>
@@ -851,15 +881,26 @@ export const AccountTab: React.FC<AccountTabProps> = ({
                   Confirm permanent deletion: all scores, topic ratings, and account settings will be erased.
                 </p>
                 <div className="flex flex-col sm:flex-row gap-2.5">
-                  <input
-                    type="password"
-                    name="current-password"
-                    autoComplete="current-password"
-                    placeholder="Enter your current password to confirm"
-                    value={deletePassword}
-                    onChange={(e) => setDeletePassword(e.target.value)}
-                    className="flex-1 bg-white dark:bg-[#0D1015] border border-rose-300 dark:border-rose-800 text-sm rounded-lg px-3 py-2 text-stone-900 dark:text-stone-100 focus:outline-none"
-                  />
+                  {hasPassword ? (
+                    <input
+                      type="password"
+                      name="current-password"
+                      autoComplete="current-password"
+                      placeholder="Enter your current password to confirm"
+                      value={deletePassword}
+                      onChange={(e) => setDeletePassword(e.target.value)}
+                      className="flex-1 bg-white dark:bg-[#0D1015] border border-rose-300 dark:border-rose-800 text-sm rounded-lg px-3 py-2 text-stone-900 dark:text-stone-100 focus:outline-none"
+                    />
+                  ) : (
+                    <input
+                      type="email"
+                      autoComplete="off"
+                      placeholder={`Type ${account.email} to confirm`}
+                      value={deleteConfirmEmail}
+                      onChange={(e) => setDeleteConfirmEmail(e.target.value)}
+                      className="flex-1 bg-white dark:bg-[#0D1015] border border-rose-300 dark:border-rose-800 text-sm rounded-lg px-3 py-2 text-stone-900 dark:text-stone-100 focus:outline-none"
+                    />
+                  )}
                   <div className="flex gap-2">
                     <button
                       type="submit"
@@ -873,6 +914,7 @@ export const AccountTab: React.FC<AccountTabProps> = ({
                       onClick={() => {
                         setDeleteOpen(false);
                         setDeletePassword('');
+                        setDeleteConfirmEmail('');
                       }}
                       className="px-3 py-2 bg-white dark:bg-[#1B1F27] border border-stone-300 dark:border-stone-700 text-xs font-medium rounded-lg text-stone-700 dark:text-stone-300 cursor-pointer"
                     >

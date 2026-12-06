@@ -361,7 +361,14 @@ function sanitize_account_public(array $account): array
         'examTargetDate' => $account['examTargetDate'] ?? '2027-05-01',
         'targetSubjects' => $account['targetSubjects'] ?? ['9701', '9702', '9709', '9608'],
         'preferences' => $account['preferences'] ?? DEFAULT_PREFERENCES,
+        'hasPassword' => !empty($account['passwordHash']),
+        'googleConnected' => !empty($account['googleSub']),
     ];
+}
+
+function get_google_client_id_php(): string
+{
+    return trim((string) get_config_value('GOOGLE_CLIENT_ID', ''));
 }
 
 function sanitize_preferences($input, array $current): array
@@ -650,6 +657,233 @@ function check_action_rate_limit(string $action, string $ip, string $email): arr
         $writeStore($store);
         return ['ok' => true];
     });
+}
+
+function check_google_ip_rate_limit_php(string $ip): array
+{
+    $now = time();
+    $ipKey = 'google_ip:' . hash('sha256', $ip);
+
+    return with_store_lock(static function (array $store, callable $writeStore) use ($now, $ipKey): array {
+        $rateLimits = prune_rate_buckets($store['rateLimits'] ?? [], $now);
+        $ipB = $rateLimits[$ipKey] ?? ['count' => 0, 'windowStart' => $now, 'failures' => 0, 'lockedUntil' => 0];
+        if (($now - (int) $ipB['windowStart']) > RATE_WINDOW_SEC) {
+            $ipB['count'] = 0;
+            $ipB['windowStart'] = $now;
+        }
+        if ((int) $ipB['count'] >= MAX_IP_AUTH_REQUESTS) {
+            $waitSec = max(1, RATE_WINDOW_SEC - ($now - (int) $ipB['windowStart']));
+            return ['ok' => false, 'retryAfterSec' => $waitSec];
+        }
+        $ipB['count'] = (int) $ipB['count'] + 1;
+        $rateLimits[$ipKey] = $ipB;
+        $store['rateLimits'] = $rateLimits;
+        $writeStore($store);
+        return ['ok' => true];
+    });
+}
+
+function base64url_decode_bin(string $input): ?string
+{
+    if ($input === '') {
+        return null;
+    }
+    $b64 = strtr($input, '-_', '+/');
+    $pad = strlen($b64) % 4;
+    if ($pad > 0) {
+        $b64 .= str_repeat('=', 4 - $pad);
+    }
+    $decoded = base64_decode($b64, true);
+    return $decoded === false ? null : $decoded;
+}
+
+function fetch_google_certs_php(bool $forceRefresh = false): ?array
+{
+    $cachePath = get_store_dir() . '/google-certs-cache.json';
+    $now = time();
+
+    if (!$forceRefresh && is_file($cachePath)) {
+        $rawCache = @file_get_contents($cachePath);
+        $decoded = is_string($rawCache) ? json_decode($rawCache, true) : null;
+        if (is_array($decoded) && !empty($decoded['certs']) && is_array($decoded['certs']) && (int) ($decoded['expiresAt'] ?? 0) > $now) {
+            return $decoded['certs'];
+        }
+    }
+
+    $body = null;
+    $maxAgeSec = 3600;
+    $certsUrl = 'https://www.googleapis.com/oauth2/v1/certs';
+
+    if (function_exists('curl_init')) {
+        $ch = curl_init($certsUrl);
+        if ($ch !== false) {
+            $respHeaders = '';
+            curl_setopt_array($ch, [
+                CURLOPT_RETURNTRANSFER => true,
+                CURLOPT_TIMEOUT => 6,
+                CURLOPT_CONNECTTIMEOUT => 4,
+                CURLOPT_HEADERFUNCTION => static function ($curl, string $headerLine) use (&$respHeaders): int {
+                    $respHeaders .= $headerLine;
+                    return strlen($headerLine);
+                },
+            ]);
+            $res = curl_exec($ch);
+            $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+            curl_close($ch);
+            if (is_string($res) && $code >= 200 && $code < 300) {
+                $body = $res;
+                if (preg_match('/cache-control:[^\r\n]*max-age=(\d+)/i', $respHeaders, $m) === 1) {
+                    $maxAgeSec = min(21600, max(60, (int) $m[1]));
+                }
+            }
+        }
+    }
+
+    if ($body === null && ini_get('allow_url_fopen')) {
+        $ctx = stream_context_create([
+            'http' => ['timeout' => 6, 'ignore_errors' => true],
+            'ssl' => ['verify_peer' => true, 'verify_peer_name' => true],
+        ]);
+        $res = @file_get_contents($certsUrl, false, $ctx);
+        if (is_string($res) && $res !== '') {
+            $body = $res;
+        }
+    }
+
+    if (!is_string($body) || $body === '') {
+        return null;
+    }
+
+    $parsed = json_decode($body, true);
+    if (!is_array($parsed)) {
+        return null;
+    }
+
+    $certs = [];
+    foreach ($parsed as $kid => $pem) {
+        if (is_string($kid) && is_string($pem) && strpos($pem, 'BEGIN CERTIFICATE') !== false) {
+            $certs[$kid] = $pem;
+        }
+    }
+    if (count($certs) === 0) {
+        return null;
+    }
+
+    @file_put_contents(
+        $cachePath,
+        json_encode(['expiresAt' => $now + $maxAgeSec, 'certs' => $certs], JSON_UNESCAPED_SLASHES),
+        LOCK_EX
+    );
+    return $certs;
+}
+
+function verify_google_id_token_php(string $credential, string $expectedClientId): array
+{
+    $trimmed = trim($credential);
+    if ($trimmed === '' || strlen($trimmed) > 8192) {
+        return ['ok' => false, 'status' => 400, 'error' => 'Invalid Google sign-in token.'];
+    }
+
+    $parts = explode('.', $trimmed);
+    if (count($parts) !== 3 || $parts[0] === '' || $parts[1] === '' || $parts[2] === '') {
+        return ['ok' => false, 'status' => 400, 'error' => 'Malformed Google sign-in token.'];
+    }
+
+    [$headerB64, $payloadB64, $sigB64] = $parts;
+    $headerJson = base64url_decode_bin($headerB64);
+    $payloadJson = base64url_decode_bin($payloadB64);
+    $sigBin = base64url_decode_bin($sigB64);
+
+    if ($headerJson === null || $payloadJson === null || $sigBin === null) {
+        return ['ok' => false, 'status' => 400, 'error' => 'Could not decode Google sign-in token.'];
+    }
+
+    $header = json_decode($headerJson, true);
+    $payload = json_decode($payloadJson, true);
+    if (!is_array($header) || !is_array($payload)) {
+        return ['ok' => false, 'status' => 400, 'error' => 'Could not read Google sign-in token.'];
+    }
+
+    $alg = $header['alg'] ?? '';
+    $kid = $header['kid'] ?? '';
+    if ($alg !== 'RS256' || !is_string($kid) || $kid === '') {
+        return ['ok' => false, 'status' => 400, 'error' => 'Unsupported Google token signature algorithm.'];
+    }
+
+    $iss = $payload['iss'] ?? '';
+    if ($iss !== 'https://accounts.google.com' && $iss !== 'accounts.google.com') {
+        return ['ok' => false, 'status' => 401, 'error' => 'Invalid Google token issuer.'];
+    }
+
+    if (($payload['aud'] ?? '') !== $expectedClientId) {
+        return ['ok' => false, 'status' => 401, 'error' => 'Google token audience mismatch.'];
+    }
+
+    $now = time();
+    $exp = $payload['exp'] ?? null;
+    $iat = $payload['iat'] ?? null;
+    if ((!is_int($exp) && !is_float($exp)) || $exp <= ($now - 30)) {
+        return ['ok' => false, 'status' => 401, 'error' => 'Google sign-in session expired. Please try again.'];
+    }
+    if ((!is_int($iat) && !is_float($iat)) || $iat > ($now + 300)) {
+        return ['ok' => false, 'status' => 401, 'error' => 'Invalid Google token timestamp.'];
+    }
+
+    if (($payload['email_verified'] ?? false) !== true) {
+        return ['ok' => false, 'status' => 403, 'error' => 'Your Google account email must be verified to sign in.'];
+    }
+
+    $sub = isset($payload['sub']) && is_string($payload['sub']) ? trim($payload['sub']) : '';
+    if ($sub === '' || strlen($sub) > 255) {
+        return ['ok' => false, 'status' => 400, 'error' => 'Invalid Google user identifier.'];
+    }
+
+    $normalizedEmail = normalize_email($payload['email'] ?? '');
+    if ($normalizedEmail === null) {
+        return ['ok' => false, 'status' => 400, 'error' => 'Google account did not provide a valid email.'];
+    }
+
+    if (!function_exists('openssl_verify')) {
+        return ['ok' => false, 'status' => 500, 'error' => 'OpenSSL is required on the server to verify Google sign-in.'];
+    }
+
+    $certs = fetch_google_certs_php(false);
+    $certPem = is_array($certs) ? ($certs[$kid] ?? null) : null;
+    if ($certPem === null) {
+        $certs = fetch_google_certs_php(true);
+        $certPem = is_array($certs) ? ($certs[$kid] ?? null) : null;
+    }
+
+    if ($certs === null) {
+        return ['ok' => false, 'status' => 502, 'error' => 'Could not reach Google to verify sign-in. Please try again.'];
+    }
+    if (!is_string($certPem) || $certPem === '') {
+        return ['ok' => false, 'status' => 401, 'error' => 'Google signing certificate not found.'];
+    }
+
+    $pubKey = openssl_pkey_get_public($certPem);
+    if ($pubKey === false) {
+        return ['ok' => false, 'status' => 401, 'error' => 'Invalid Google signing certificate.'];
+    }
+
+    $sigOk = openssl_verify($headerB64 . '.' . $payloadB64, $sigBin, $pubKey, OPENSSL_ALGO_SHA256);
+    if ($sigOk !== 1) {
+        return ['ok' => false, 'status' => 401, 'error' => 'Google token signature verification failed.'];
+    }
+
+    $rawName = isset($payload['name']) && is_string($payload['name']) ? trim($payload['name']) : '';
+    $fallbackName = explode('@', $normalizedEmail)[0] ?: 'Student';
+    $cleanName = substr(strlen($rawName) >= 2 ? $rawName : $fallbackName, 0, 80);
+    if (strlen($cleanName) < 2) {
+        $cleanName = 'Student';
+    }
+
+    return [
+        'ok' => true,
+        'sub' => $sub,
+        'email' => $normalizedEmail,
+        'name' => $cleanName,
+    ];
 }
 
 function has_configured_email_provider_php(): bool
@@ -1003,6 +1237,7 @@ function get_alevel_resource_dirs_php(): array
                 continue;
             }
             $hasAlevelStructure = is_dir($real . '/Alevel Past Papers')
+                || is_dir($real . '/questions')
                 || is_dir($real . '/mark_schemes')
                 || is_dir($real . '/Alevel notes')
                 || is_dir($real . '/samples');
@@ -1018,7 +1253,8 @@ function get_alevel_resource_dirs_php(): array
 
 function resolve_safe_resource_file(string $requestedPath, array $allowedExtensions): array
 {
-    $clean = str_replace("\0", '', ltrim($requestedPath, '/\\'));
+    $clean = str_replace(["\0", '\\'], ['', '/'], $requestedPath);
+    $clean = preg_replace('#^(\./)+#', '', ltrim($clean, '/')) ?? '';
     if ($clean === '' || strpos($clean, '..') !== false) {
         return ['error' => 'Invalid file path.', 'status' => 400];
     }
@@ -1030,6 +1266,7 @@ function resolve_safe_resource_file(string $requestedPath, array $allowedExtensi
 
     $strippedResources = preg_replace('#^resources/#', '', $clean) ?: $clean;
     $strippedPrefix = preg_replace('#^(?:resources/)?Alevel/#', '', $clean) ?: $clean;
+    $isBareFilename = (strpos($clean, '/') === false);
 
     $allowedRoots = [];
     $candidates = [];
@@ -1047,6 +1284,24 @@ function resolve_safe_resource_file(string $requestedPath, array $allowedExtensi
         $candidates[] = $base . '/resources/Alevel/' . $clean;
         $candidates[] = $base . '/resources/Alevel/' . $strippedPrefix;
         $candidates[] = $base . '/' . $strippedPrefix;
+        if ($isBareFilename) {
+            $candidates[] = $base . '/Alevel/questions/' . $clean;
+            $candidates[] = $base . '/Alevel/mark_schemes/' . $clean;
+            $candidates[] = $base . '/questions/' . $clean;
+            $candidates[] = $base . '/mark_schemes/' . $clean;
+        }
+    }
+
+    foreach (get_alevel_resource_dirs_php() as $alevelDir) {
+        if (!in_array($alevelDir, $allowedRoots, true)) {
+            $allowedRoots[] = $alevelDir;
+        }
+        $candidates[] = $alevelDir . '/' . $strippedPrefix;
+        $candidates[] = $alevelDir . '/' . $clean;
+        if ($isBareFilename) {
+            $candidates[] = $alevelDir . '/questions/' . $clean;
+            $candidates[] = $alevelDir . '/mark_schemes/' . $clean;
+        }
     }
 
     $resolvedFile = null;

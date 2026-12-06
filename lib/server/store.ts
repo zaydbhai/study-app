@@ -46,6 +46,8 @@ export interface UserAccountRecord {
   resetSentAt?: string;
   name: string;
   passwordHash: string;
+  googleSub?: string;
+  authProviders?: Array<'password' | 'google'>;
   createdAt: string;
   bio: string;
   examSessionLabel: string;

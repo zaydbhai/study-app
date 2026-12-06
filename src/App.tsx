@@ -77,6 +77,9 @@ export default function App() {
   const [verifyingToken, setVerifyingToken] = useState(false);
   const [verifyError, setVerifyError] = useState('');
   const [resetToken, setResetToken] = useState<string | null>(null);
+  const [googleClientId, setGoogleClientId] = useState<string>(
+    () => (import.meta.env.VITE_GOOGLE_CLIENT_ID || '').trim()
+  );
   const [activeTab, setActiveTab] = useState<PortalTab>('practice');
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -267,7 +270,11 @@ export default function App() {
             authenticated?: boolean;
             csrfToken?: string;
             account?: AccountProfile;
+            googleClientId?: string;
           };
+          if (typeof data.googleClientId === 'string' && data.googleClientId.trim()) {
+            setGoogleClientId(data.googleClientId.trim());
+          }
           if (data.authenticated && data.account) {
             if (data.csrfToken) setCsrfToken(data.csrfToken);
             await handleLoginSuccess(data.account);
@@ -461,6 +468,7 @@ export default function App() {
         onVerifyToken={handleVerifyEmailToken}
         resetToken={resetToken}
         onClearResetToken={() => setResetToken(null)}
+        googleClientId={googleClientId}
       />
     );
   }

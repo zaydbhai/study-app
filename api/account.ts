@@ -138,12 +138,18 @@ export default async function handler(
 
       let passwordUpdated = false;
       if (typeof body.newPassword === 'string' && body.newPassword.length > 0) {
-        const currentPassword =
-          typeof body.currentPassword === 'string' ? body.currentPassword : '';
-        if (!verifyPasswordHash(currentPassword, account.passwordHash)) {
-          return { ok: false, error: 'Current password is incorrect.', status: 403 };
+        if (account.passwordHash) {
+          const currentPassword =
+            typeof body.currentPassword === 'string' ? body.currentPassword : '';
+          if (!verifyPasswordHash(currentPassword, account.passwordHash)) {
+            return { ok: false, error: 'Current password is incorrect.', status: 403 };
+          }
         }
         account.passwordHash = hashPassword(body.newPassword);
+        const providers = new Set<'password' | 'google'>(account.authProviders || []);
+        providers.add('password');
+        if (account.googleSub) providers.add('google');
+        account.authProviders = Array.from(providers);
         passwordUpdated = true;
       }
 
@@ -251,6 +257,7 @@ export default async function handler(
   if (req.method === 'DELETE') {
     const body = await readJsonBody(req);
     const password = typeof body.password === 'string' ? body.password : '';
+    const confirmEmail = typeof body.confirmEmail === 'string' ? body.confirmEmail : '';
 
     const deleteOutcome = await withStoreLock(async () => {
       const store = await readStore();
@@ -258,11 +265,21 @@ export default async function handler(
       if (!account) {
         return { error: 'Account not found.', status: 401 };
       }
-      if (!verifyPasswordHash(password, account.passwordHash)) {
-        return {
-          error: 'Password confirmation failed. Account was not deleted.',
-          status: 403,
-        };
+      if (account.passwordHash) {
+        if (!verifyPasswordHash(password, account.passwordHash)) {
+          return {
+            error: 'Password confirmation failed. Account was not deleted.',
+            status: 403,
+          };
+        }
+      } else {
+        const normalizedConfirm = normalizeEmail(confirmEmail);
+        if (!normalizedConfirm || normalizedConfirm !== account.email) {
+          return {
+            error: 'Type your exact account email to confirm permanent deletion.',
+            status: 403,
+          };
+        }
       }
       delete store.emailToId[account.email];
       delete store.accountsById[account.id];

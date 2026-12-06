@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
@@ -6,7 +6,9 @@ import {
   CheckCircle2,
   Eye,
   Printer,
+  RefreshCw,
   Upload,
+  X,
   Zap,
 } from 'lucide-react';
 import { GENERATOR_TOPICS, PAPER_COMPONENTS } from '../../data/studyData';
@@ -17,6 +19,18 @@ import { AuthenticatedImage } from '../Modals';
 interface GeneratorTabProps {
   defaultSubjectCode?: string;
   onNotify: (msg: string) => void;
+}
+
+interface QuestionsResponsePayload {
+  questions?: QuestionItem[];
+  datasetAvailable?: boolean;
+  sourceMode?: 'dataset' | 'directory_scan' | 'sample' | 'none';
+  availableSubjects?: string[];
+  availableTopics?: string[];
+  totalForSubject?: number;
+  totalMatched?: number;
+  withMarkSchemeCount?: number;
+  message?: string;
 }
 
 const COMPLETED_IDS_STORAGE_KEY = 'portal_completed_ids';
@@ -47,6 +61,27 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
   const [localDataset, setLocalDataset] = useState<QuestionItem[] | null>(null);
   const [missingServerDataset, setMissingServerDataset] = useState(false);
   const [generating, setGenerating] = useState(false);
+  const [rescanning, setRescanning] = useState(false);
+
+  const [serverMeta, setServerMeta] = useState<{
+    loaded: boolean;
+    datasetAvailable: boolean;
+    sourceMode: 'dataset' | 'directory_scan' | 'sample' | 'none';
+    availableSubjects: string[];
+    availableTopics: string[];
+    totalForSubject: number;
+    totalMatched: number;
+    withMarkSchemeCount: number;
+  }>({
+    loaded: false,
+    datasetAvailable: false,
+    sourceMode: 'none',
+    availableSubjects: [],
+    availableTopics: [],
+    totalForSubject: 0,
+    totalMatched: 0,
+    withMarkSchemeCount: 0,
+  });
 
   const [generatedQuestions, setGeneratedQuestions] = useState<QuestionItem[]>([]);
   const [currentQ, setCurrentQ] = useState(1);
@@ -54,7 +89,121 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
   const [completedIds, setCompletedIds] = useState<string[]>(() => loadCompletedIds());
 
   const componentOptions = useMemo(() => PAPER_COMPONENTS[subject] || [], [subject]);
-  const topicOptions = useMemo(() => GENERATOR_TOPICS[subject] || [], [subject]);
+
+  const filterMatchesComponent = useCallback((q: QuestionItem, comp: string) => {
+    if (comp === 'all') return true;
+    if (q.paper !== undefined && String(q.paper) === String(comp)) return true;
+    if (q.paper_no !== undefined && String(q.paper_no) === String(comp)) return true;
+    const match = /_(\d)\d$/.exec(String(q.paper_code ?? ''));
+    return match ? match[1] === String(comp) : false;
+  }, []);
+
+  const localStats = useMemo(() => {
+    if (!localDataset) return null;
+    const forSubject = localDataset.filter((q) => String(q.subject_code) === String(subject));
+    const forComponent = forSubject.filter((q) => filterMatchesComponent(q, component));
+    const topicSet = new Set(
+      forComponent.map((q) => String(q.topic ?? '').trim()).filter(Boolean)
+    );
+    const availableTopics = Array.from(topicSet).sort((a, b) => {
+      if (a.toLowerCase() === 'unclassified') return 1;
+      if (b.toLowerCase() === 'unclassified') return -1;
+      return a.localeCompare(b);
+    });
+    const matched = forComponent.filter((q) => {
+      if (topic === 'all') return true;
+      return String(q.topic ?? '').trim().toLowerCase() === topic.trim().toLowerCase();
+    });
+    return {
+      totalForSubject: forSubject.length,
+      totalMatched: matched.length,
+      withMarkSchemeCount: matched.filter((q) => Boolean(q.ms_image_path)).length,
+      availableTopics,
+    };
+  }, [component, filterMatchesComponent, localDataset, subject, topic]);
+
+  const fetchServerSummary = useCallback(
+    async (forceRefresh = false) => {
+      if (localDataset) return;
+      if (forceRefresh) {
+        setRescanning(true);
+      }
+      try {
+        const params = new URLSearchParams({
+          subject_code: subject,
+          component,
+          topic,
+          summary: '1',
+        });
+        if (forceRefresh) {
+          params.set('refresh', '1');
+        }
+        const response = await apiFetch(`/api/questions?${params.toString()}`);
+        if (!response.ok) return;
+        const payload = (await response.json()) as QuestionsResponsePayload;
+        const nextAvailable = payload.datasetAvailable !== false;
+        setMissingServerDataset(!nextAvailable);
+        setServerMeta({
+          loaded: true,
+          datasetAvailable: nextAvailable,
+          sourceMode: payload.sourceMode ?? (nextAvailable ? 'dataset' : 'none'),
+          availableSubjects: payload.availableSubjects ?? [],
+          availableTopics: payload.availableTopics ?? [],
+          totalForSubject: payload.totalForSubject ?? 0,
+          totalMatched: payload.totalMatched ?? 0,
+          withMarkSchemeCount: payload.withMarkSchemeCount ?? 0,
+        });
+        if (forceRefresh) {
+          if (nextAvailable) {
+            onNotify(
+              `Indexed ${payload.totalMatched ?? 0} question(s) for ${subject} (${payload.withMarkSchemeCount ?? 0} paired with mark schemes).`
+            );
+          } else {
+            onNotify('No PNG question bank found in resources/Alevel/questions yet.');
+          }
+        }
+      } catch {
+        if (forceRefresh) {
+          onNotify('Could not rescan question resources.');
+        }
+      } finally {
+        if (forceRefresh) {
+          setRescanning(false);
+        }
+      }
+    },
+    [component, localDataset, onNotify, subject, topic]
+  );
+
+  useEffect(() => {
+    void fetchServerSummary(false);
+  }, [fetchServerSummary]);
+
+  const activeTopics = useMemo(() => {
+    if (localStats) {
+      return localStats.availableTopics.length > 0
+        ? localStats.availableTopics
+        : GENERATOR_TOPICS[subject] || [];
+    }
+    if (serverMeta.loaded && serverMeta.datasetAvailable) {
+      return serverMeta.availableTopics;
+    }
+    return GENERATOR_TOPICS[subject] || [];
+  }, [localStats, serverMeta, subject]);
+
+  const isFlatUnclassified =
+    activeTopics.length === 1 && activeTopics[0].toLowerCase() === 'unclassified';
+
+  const selectableTopics = useMemo(() => {
+    if (isFlatUnclassified) return [];
+    return activeTopics;
+  }, [activeTopics, isFlatUnclassified]);
+
+  useEffect(() => {
+    if (topic !== 'all' && !selectableTopics.some((t) => t.toLowerCase() === topic.toLowerCase())) {
+      setTopic('all');
+    }
+  }, [selectableTopics, topic]);
 
   const handleSubjectChange = (newSub: string) => {
     setSubject(newSub);
@@ -93,13 +242,7 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
           return false;
         }
       }
-      if (component !== 'all') {
-        if (q.paper !== undefined && String(q.paper) === String(component)) return true;
-        if (q.paper_no !== undefined && String(q.paper_no) === String(component)) return true;
-        const match = /_(\d)\d$/.exec(String(q.paper_code ?? ''));
-        return match ? match[1] === String(component) : false;
-      }
-      return true;
+      return filterMatchesComponent(q, component);
     });
   };
 
@@ -129,16 +272,24 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
         return;
       }
 
-      const payload = (await response.json()) as {
-        questions?: QuestionItem[];
-        datasetAvailable?: boolean;
-      };
+      const payload = (await response.json()) as QuestionsResponsePayload;
 
       if (payload.datasetAvailable === false) {
         setMissingServerDataset(true);
-        onNotify('Add data/questions.json to your GitHub repo or load a local JSON file below.');
+        onNotify('No PNG questions found in resources/Alevel/questions or questions.json.');
         return;
       }
+
+      setServerMeta({
+        loaded: true,
+        datasetAvailable: true,
+        sourceMode: payload.sourceMode ?? 'dataset',
+        availableSubjects: payload.availableSubjects ?? [],
+        availableTopics: payload.availableTopics ?? [],
+        totalForSubject: payload.totalForSubject ?? (payload.questions?.length ?? 0),
+        totalMatched: payload.totalMatched ?? (payload.questions?.length ?? 0),
+        withMarkSchemeCount: payload.withMarkSchemeCount ?? 0,
+      });
 
       const questions = payload.questions || [];
       if (questions.length === 0) {
@@ -195,6 +346,18 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
   const selectClass =
     'w-full bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-300 dark:border-stone-700 text-xs rounded-lg px-2.5 py-2 text-stone-900 dark:text-stone-100 focus:outline-none focus:border-[var(--accent-solid)]';
 
+  const activeMatchedCount = localStats ? localStats.totalMatched : serverMeta.totalMatched;
+  const activeMsCount = localStats ? localStats.withMarkSchemeCount : serverMeta.withMarkSchemeCount;
+  const sourceLabel = localDataset
+    ? 'Local questions.json override'
+    : serverMeta.sourceMode === 'directory_scan'
+      ? 'resources/Alevel/questions & mark_schemes'
+      : serverMeta.sourceMode === 'dataset'
+        ? 'questions.json'
+        : serverMeta.sourceMode === 'sample'
+          ? 'Sample preview'
+          : 'Not loaded';
+
   return (
     <section className="space-y-6">
       <div className="border-b border-stone-200 dark:border-stone-800 pb-4 flex flex-col sm:flex-row sm:items-end justify-between gap-4 no-print">
@@ -206,20 +369,45 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
             Topical Past Paper Generator
           </h2>
           <p className="text-xs text-stone-600 dark:text-stone-400 mt-1">
-            Builds printable drills from <code className="font-mono text-[var(--accent-ink)]">data/questions.json</code> with mark schemes appended at the end.
+            Builds printable drills directly from <code className="font-mono text-[var(--accent-ink)]">resources/Alevel/questions</code> &amp; <code className="font-mono text-[var(--accent-ink)]">mark_schemes</code> (or <code className="font-mono text-[var(--accent-ink)]">questions.json</code>).
           </p>
         </div>
 
-        <label className="px-3.5 py-2 bg-white dark:bg-[#14171D] hover:border-[var(--accent-solid)] text-stone-800 dark:text-stone-200 text-xs font-semibold rounded-lg border border-stone-300 dark:border-stone-700 inline-flex items-center gap-2 cursor-pointer shrink-0">
-          <Upload className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
-          <span>{localDataset ? `Loaded (${localDataset.length} Qs)` : 'Load questions.json'}</span>
-          <input type="file" accept=".json" onChange={handleUploadLocalQuestions} className="hidden" />
-        </label>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {!localDataset && (
+            <button
+              type="button"
+              disabled={rescanning}
+              onClick={() => void fetchServerSummary(true)}
+              className="px-3.5 py-2 bg-white dark:bg-[#14171D] hover:border-[var(--accent-solid)] text-stone-800 dark:text-stone-200 text-xs font-semibold rounded-lg border border-stone-300 dark:border-stone-700 inline-flex items-center gap-2 cursor-pointer disabled:opacity-60"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 text-[var(--accent-ink)] ${rescanning ? 'animate-spin' : ''}`} />
+              <span>{rescanning ? 'Rescanning...' : 'Rescan Resources'}</span>
+            </button>
+          )}
+
+          {localDataset && (
+            <button
+              type="button"
+              onClick={() => setLocalDataset(null)}
+              className="px-3 py-2 bg-white dark:bg-[#14171D] hover:border-rose-400 text-stone-700 dark:text-stone-300 text-xs font-semibold rounded-lg border border-stone-300 dark:border-stone-700 inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+              <span>Use Server PNGs</span>
+            </button>
+          )}
+
+          <label className="px-3.5 py-2 bg-white dark:bg-[#14171D] hover:border-[var(--accent-solid)] text-stone-800 dark:text-stone-200 text-xs font-semibold rounded-lg border border-stone-300 dark:border-stone-700 inline-flex items-center gap-2 cursor-pointer">
+            <Upload className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
+            <span>{localDataset ? `Loaded (${localDataset.length} Qs)` : 'Load questions.json'}</span>
+            <input type="file" accept=".json" onChange={handleUploadLocalQuestions} className="hidden" />
+          </label>
+        </div>
       </div>
 
       {missingServerDataset && (
         <div className="bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-700/40 p-4 rounded-xl text-xs text-amber-900 dark:text-amber-200 no-print">
-          No <code className="font-mono">data/questions.json</code> was found in this deployment yet. Place your <code className="font-mono">questions.json</code> file in <code className="font-mono">data/questions.json</code> (and question images in <code className="font-mono">resources/Alevel/</code>) before pushing to GitHub, or use <strong>Load questions.json</strong> above to test immediately.
+          No question bank was found on the server yet. Place your exam PNGs in <code className="font-mono">resources/Alevel/questions/</code> and mark schemes in <code className="font-mono">resources/Alevel/mark_schemes/</code> (or upload <code className="font-mono">questions.json</code> using <strong>Load questions.json</strong> above).
         </div>
       )}
 
@@ -237,6 +425,7 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
             <option value="9702">Physics (9702)</option>
             <option value="9709">Mathematics (9709)</option>
             <option value="9608">Computer Science (9608)</option>
+            <option value="9618">Computer Science (9618)</option>
           </select>
         </div>
 
@@ -267,8 +456,10 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
             onChange={(e) => setTopic(e.target.value)}
             className={selectClass}
           >
-            <option value="all">All Topics</option>
-            {topicOptions.map((t) => (
+            <option value="all">
+              {isFlatUnclassified ? 'All Topics (All Scanned PNGs)' : 'All Topics'}
+            </option>
+            {selectableTopics.map((t) => (
               <option key={t} value={t}>
                 {t}
               </option>
@@ -306,7 +497,31 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
           </select>
         </div>
 
-        <div className="sm:col-span-2 lg:col-span-5 flex justify-end pt-3 border-t border-stone-200 dark:border-stone-800">
+        <div className="sm:col-span-2 lg:col-span-5 flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-stone-200 dark:border-stone-800">
+          <div className="text-xs text-stone-500 dark:text-stone-400 flex flex-wrap items-center gap-x-3 gap-y-1">
+            {localDataset || serverMeta.loaded ? (
+              <>
+                <span>
+                  <strong className="font-mono tabular-nums text-stone-800 dark:text-stone-200">
+                    {activeMatchedCount}
+                  </strong>{' '}
+                  matching question{activeMatchedCount === 1 ? '' : 's'}
+                </span>
+                <span aria-hidden="true">·</span>
+                <span>
+                  <strong className="font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
+                    {activeMsCount}
+                  </strong>{' '}
+                  paired mark scheme{activeMsCount === 1 ? '' : 's'}
+                </span>
+                <span aria-hidden="true">·</span>
+                <span className="font-mono text-[11px]">{sourceLabel}</span>
+              </>
+            ) : (
+              <span>Checking question bank...</span>
+            )}
+          </div>
+
           <button
             type="button"
             disabled={generating}
@@ -382,7 +597,7 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
                       </span>
                       <span aria-hidden="true">·</span>
                       <span className="font-mono">{q.paper_code || 'A-Level'}</span>
-                      {q.topic && (
+                      {q.topic && q.topic.toLowerCase() !== 'unclassified' && (
                         <>
                           <span aria-hidden="true">·</span>
                           <span className="text-stone-800 dark:text-stone-200">{q.topic}</span>

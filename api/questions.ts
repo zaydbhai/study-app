@@ -1,7 +1,6 @@
-import fs from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { extractAuthenticatedUser, sendJson } from '../lib/server/auth';
-import { filterQuestions, findQuestionsFile, type RawQuestionRecord } from '../lib/server/files';
+import { queryQuestionsDataset } from '../lib/server/files';
 
 export default async function handler(
   req: IncomingMessage,
@@ -22,33 +21,16 @@ export default async function handler(
   const subjectCode = url.searchParams.get('subject_code') || '9701';
   const component = url.searchParams.get('component') || 'all';
   const topic = url.searchParams.get('topic') || 'all';
+  const refresh = url.searchParams.get('refresh') === '1';
+  const summaryOnly = url.searchParams.get('summary') === '1';
 
-  const questionsFile = findQuestionsFile();
-  if (!questionsFile) {
-    sendJson(
-      res,
-      200,
-      {
-        questions: [],
-        datasetAvailable: false,
-        message: 'No questions.json found in data/questions.json or repository root.',
-      },
-      req
-    );
-    return;
-  }
+  const result = queryQuestionsDataset({
+    subjectCode,
+    component,
+    topic,
+    refresh,
+    summaryOnly,
+  });
 
-  try {
-    const raw = fs.readFileSync(questionsFile, 'utf8');
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) {
-      sendJson(res, 500, { error: 'Invalid JSON array in questions.json', questions: [] }, req);
-      return;
-    }
-
-    const filtered = filterQuestions(parsed as RawQuestionRecord[], subjectCode, component, topic);
-    sendJson(res, 200, { questions: filtered, datasetAvailable: true }, req);
-  } catch {
-    sendJson(res, 500, { error: 'Failed to parse questions.json', questions: [] }, req);
-  }
+  sendJson(res, 200, result, req);
 }

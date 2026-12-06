@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -16,6 +16,40 @@ import {
 import type { AccountProfile, ColorMode } from '../types/portal';
 import { apiFetch, setCsrfToken } from '../utils/api';
 
+interface GoogleCredentialResponse {
+  credential?: string;
+}
+
+interface GoogleIdApi {
+  initialize: (config: {
+    client_id: string;
+    callback: (response: GoogleCredentialResponse) => void;
+    ux_mode?: 'popup' | 'redirect';
+    auto_select?: boolean;
+  }) => void;
+  renderButton: (
+    parent: HTMLElement,
+    options: {
+      theme?: 'outline' | 'filled_blue' | 'filled_black';
+      size?: 'large' | 'medium' | 'small';
+      text?: 'signin_with' | 'signup_with' | 'continue_with' | 'signin';
+      shape?: 'rectangular' | 'pill' | 'circle' | 'square';
+      logo_alignment?: 'left' | 'center';
+      width?: number;
+    }
+  ) => void;
+}
+
+declare global {
+  interface Window {
+    google?: {
+      accounts?: {
+        id?: GoogleIdApi;
+      };
+    };
+  }
+}
+
 interface AuthScreenProps {
   onSuccess: (account: AccountProfile) => void;
   colorMode: ColorMode;
@@ -26,6 +60,7 @@ interface AuthScreenProps {
   onVerifyToken: (token: string) => Promise<void>;
   resetToken: string | null;
   onClearResetToken: () => void;
+  googleClientId: string;
 }
 
 interface PendingVerificationState {
@@ -70,6 +105,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   onVerifyToken,
   resetToken,
   onClearResetToken,
+  googleClientId,
 }) => {
   const [mode, setMode] = useState<AuthMode>('login');
   const [name, setName] = useState('');
@@ -79,11 +115,19 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   const [challenge, setChallenge] = useState<StepUpChallenge | null>(null);
   const [challengeAnswer, setChallengeAnswer] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [googleSubmitting, setGoogleSubmitting] = useState(false);
+  const [googleScriptReady, setGoogleScriptReady] = useState(
+    () => typeof window !== 'undefined' && Boolean(window.google?.accounts?.id)
+  );
+  const [googleScriptError, setGoogleScriptError] = useState(false);
+  const [showGoogleSetupGuide, setShowGoogleSetupGuide] = useState(false);
   const [resending, setResending] = useState(false);
   const [error, setError] = useState('');
   const [infoNotice, setInfoNotice] = useState('');
   const [pendingVerification, setPendingVerification] =
     useState<PendingVerificationState | null>(null);
+
+  const googleBtnHostRef = useRef<HTMLDivElement | null>(null);
 
   // Reset password state when ?reset_token=... is in URL
   const [newResetPassword, setNewResetPassword] = useState('');
@@ -97,10 +141,152 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     }
   }, [resetToken]);
 
+  const handleGoogleCredential = useCallback(
+    async (credential: string) => {
+      if (!credential) {
+        setError('Google did not return a sign-in credential.');
+        return;
+      }
+      setError('');
+      setInfoNotice('');
+      onClearVerifyError();
+      setGoogleSubmitting(true);
+      try {
+        const res = await apiFetch('/api/auth', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'google',
+            credential,
+            colorMode,
+          }),
+        });
+        const data =
+          (await safeParseJson<{
+            authenticated?: boolean;
+            csrfToken?: string;
+            account?: AccountProfile;
+            error?: string;
+          }>(res)) || {};
+
+        if (!res.ok || !data.authenticated || !data.account) {
+          setError(data.error || `Google sign-in failed (HTTP ${res.status}).`);
+          return;
+        }
+        if (data.csrfToken) {
+          setCsrfToken(data.csrfToken);
+        }
+        onSuccess(data.account);
+      } catch {
+        setError('Unable to reach authentication service for Google sign-in.');
+      } finally {
+        setGoogleSubmitting(false);
+      }
+    },
+    [colorMode, onClearVerifyError, onSuccess]
+  );
+
+  useEffect(() => {
+    if (!googleClientId) return;
+    if (window.google?.accounts?.id) {
+      setGoogleScriptReady(true);
+      return;
+    }
+
+    const existing = document.querySelector<HTMLScriptElement>(
+      'script[src="https://accounts.google.com/gsi/client"]'
+    );
+    const onLoad = () => {
+      if (window.google?.accounts?.id) {
+        setGoogleScriptReady(true);
+        setGoogleScriptError(false);
+      } else {
+        setGoogleScriptError(true);
+      }
+    };
+    const onErr = () => setGoogleScriptError(true);
+
+    if (existing) {
+      existing.addEventListener('load', onLoad);
+      existing.addEventListener('error', onErr);
+      return () => {
+        existing.removeEventListener('load', onLoad);
+        existing.removeEventListener('error', onErr);
+      };
+    }
+
+    const script = document.createElement('script');
+    script.src = 'https://accounts.google.com/gsi/client';
+    script.async = true;
+    script.defer = true;
+    script.addEventListener('load', onLoad);
+    script.addEventListener('error', onErr);
+    document.head.appendChild(script);
+
+    return () => {
+      script.removeEventListener('load', onLoad);
+      script.removeEventListener('error', onErr);
+    };
+  }, [googleClientId]);
+
+  useEffect(() => {
+    if (
+      !googleClientId ||
+      !googleScriptReady ||
+      verifyingToken ||
+      resetToken ||
+      pendingVerification ||
+      (mode !== 'login' && mode !== 'register')
+    ) {
+      return;
+    }
+
+    const host = googleBtnHostRef.current;
+    const gId = window.google?.accounts?.id;
+    if (!host || !gId) return;
+
+    const render = () => {
+      host.innerHTML = '';
+      const width = Math.min(400, Math.max(240, host.clientWidth || 340));
+      gId.initialize({
+        client_id: googleClientId,
+        callback: (resp) => {
+          if (resp?.credential) {
+            void handleGoogleCredential(resp.credential);
+          }
+        },
+        ux_mode: 'popup',
+        auto_select: false,
+      });
+      gId.renderButton(host, {
+        theme: colorMode === 'dark' ? 'filled_black' : 'outline',
+        size: 'large',
+        text: 'continue_with',
+        shape: 'rectangular',
+        logo_alignment: 'center',
+        width,
+      });
+    };
+
+    render();
+    window.addEventListener('resize', render);
+    return () => window.removeEventListener('resize', render);
+  }, [
+    googleClientId,
+    googleScriptReady,
+    colorMode,
+    mode,
+    verifyingToken,
+    resetToken,
+    pendingVerification,
+    handleGoogleCredential,
+  ]);
+
   const switchMode = (next: AuthMode) => {
     setMode(next);
     setError('');
     setInfoNotice('');
+    setShowGoogleSetupGuide(false);
     setChallenge(null);
     setChallengeAnswer('');
     onClearVerifyError();
@@ -407,7 +593,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             </h1>
 
             <p className="text-sm sm:text-base text-stone-600 dark:text-stone-400 max-w-xl leading-relaxed">
-              Register with your email and confirm via inbox link to log paper scores, run timed MCQ sessions, assemble printable topical worksheets, and customize your workspace.
+              Sign in instantly with Google or register with your email to log paper scores, run timed MCQ sessions, assemble printable topical worksheets, and customize your workspace.
             </p>
 
             <div className="pt-4 border-t border-stone-200 dark:border-stone-800 divide-y divide-stone-200 dark:divide-stone-800">
@@ -663,6 +849,87 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                         ? 'Enter your verified email to receive a single-use 30-minute reset link.'
                         : 'Enter your registered email to receive a fresh confirmation link.'}
                     </p>
+                  </div>
+                )}
+
+                {(mode === 'login' || mode === 'register') && (
+                  <div className="mb-5 space-y-3">
+                    {googleClientId ? (
+                      <div className="space-y-2">
+                        <div
+                          ref={googleBtnHostRef}
+                          className={`w-full min-h-[42px] flex items-center justify-center ${
+                            googleSubmitting ? 'opacity-60 pointer-events-none' : ''
+                          }`}
+                        />
+                        {googleSubmitting && (
+                          <p className="text-[11px] text-center text-stone-500 dark:text-stone-400">
+                            Signing in with Google...
+                          </p>
+                        )}
+                        {googleScriptError && (
+                          <p className="text-[11px] text-center text-amber-700 dark:text-amber-300">
+                            Google Sign-In could not load right now (check content blockers), or use email below.
+                          </p>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="space-y-2.5">
+                        <button
+                          type="button"
+                          onClick={() => setShowGoogleSetupGuide((v) => !v)}
+                          className="w-full py-2.5 px-4 bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-300 dark:border-stone-700 hover:border-[var(--accent-solid)] text-stone-900 dark:text-stone-100 text-sm font-semibold rounded-lg inline-flex items-center justify-center gap-2.5 cursor-pointer transition-colors"
+                        >
+                          <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                            <path
+                              fill="#4285F4"
+                              d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"
+                            />
+                            <path
+                              fill="#34A853"
+                              d="M12 24c3.3 0 6.08-1.09 8.11-2.96l-3.88-3.05c-1.08.72-2.45 1.16-4.23 1.16-3.25 0-6-2.19-6.98-5.14H1.01v3.14C3.05 21.2 7.21 24 12 24Z"
+                            />
+                            <path
+                              fill="#FBBC05"
+                              d="M5.02 14.01A7.18 7.18 0 0 1 4.64 12c0-.7.12-1.38.38-2.01V6.85H1.01A11.98 11.98 0 0 0 0 12c0 1.93.46 3.76 1.01 5.15l4.01-3.14Z"
+                            />
+                            <path
+                              fill="#EA4335"
+                              d="M12 4.85c1.8 0 3.41.62 4.68 1.83l3.51-3.51C18.07 1.19 15.3 0 12 0 7.21 0 3.05 2.8 1.01 6.85l4.01 3.14C6 7.04 8.75 4.85 12 4.85Z"
+                            />
+                          </svg>
+                          <span>Continue with Google</span>
+                        </button>
+                        {showGoogleSetupGuide && (
+                          <div className="p-3.5 rounded-lg bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-200 dark:border-stone-800 text-[11px] text-stone-600 dark:text-stone-300 space-y-1.5 leading-relaxed">
+                            <p className="font-semibold text-stone-900 dark:text-stone-100">
+                              One-time Google Client ID setup:
+                            </p>
+                            <p>
+                              1. In Google Cloud Console, create an <strong>OAuth 2.0 Client ID (Web application)</strong> and add{' '}
+                              <code className="font-mono text-[var(--accent-ink)] break-all">
+                                {typeof window !== 'undefined' ? window.location.origin : ''}
+                              </code>{' '}
+                              to <strong>Authorized JavaScript origins</strong>.
+                            </p>
+                            <p>
+                              2. Paste the Client ID into{' '}
+                              <code className="font-mono text-[var(--accent-ink)]">GOOGLE_CLIENT_ID</code> in{' '}
+                              <code className="font-mono text-[var(--accent-ink)]">api/config.php</code> (Hostinger) or{' '}
+                              <code className="font-mono text-[var(--accent-ink)]">.env</code>.
+                            </p>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    <div className="relative flex items-center py-1">
+                      <div className="flex-grow border-t border-stone-200 dark:border-stone-800" />
+                      <span className="shrink mx-3 text-[11px] font-mono uppercase tracking-wider text-stone-400">
+                        or continue with email
+                      </span>
+                      <div className="flex-grow border-t border-stone-200 dark:border-stone-800" />
+                    </div>
                   </div>
                 )}
 

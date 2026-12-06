@@ -23,6 +23,9 @@ return [
     // Option 3: Built-in PHP mail() (leave false when using SMTP above)
     'ENABLE_PHP_MAIL' => false,
 
+    // Optional: Google OAuth Web Client ID for one-click "Sign in with Google"
+    'GOOGLE_CLIENT_ID' => '',
+
     // Optional: Custom path to your resources/ folder if stored outside standard Hostinger paths
     'RESOURCES_DIR' => '',
 ];

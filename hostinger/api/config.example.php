@@ -1,17 +1,25 @@
 <?php
 /**
- * Optional Hostinger configuration file.
- * Copy this file to `api/config.php` inside `public_html/api/` and fill in
- * your email delivery settings (never commit real secrets to Git).
+ * Hostinger configuration file.
+ * Copy this file to `api/config.php` inside your subdomain's folder on Hostinger
+ * and fill in your email settings (never commit real secrets to Git).
  */
 return [
-    // Public base URL of your site (e.g. 'https://almeharconstruction.com')
+    // Public base URL of your study portal (e.g. 'https://study.almeharconstruction.com')
     'APP_URL' => '',
 
-    // Recommended for reliable inbox delivery (https://resend.com)
+    // Option 1 (Recommended): Resend REST API (https://resend.com)
     'RESEND_API_KEY' => '',
+
+    // Option 2: Hostinger Email or custom SMTP (e.g. 'smtp.hostinger.com', port 465)
+    'SMTP_HOST' => '',
+    'SMTP_PORT' => 465,
+    'SMTP_USER' => '',
+    'SMTP_PASS' => '',
+
+    // Must be a real mailbox on your verified domain (e.g. 'A-Level Study Hub <study@almeharconstruction.com>')
     'EMAIL_FROM' => '',
 
-    // Fallback: use Hostinger's built-in PHP mail() when RESEND_API_KEY is empty
-    'ENABLE_PHP_MAIL' => true,
+    // Option 3: Built-in PHP mail() (only attempted when EMAIL_FROM is set to a real domain mailbox)
+    'ENABLE_PHP_MAIL' => false,
 ];

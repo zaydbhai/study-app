@@ -1,39 +1,142 @@
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { sendVerificationEmail, type EmailDeliveryResult } from './email';
+import {
+  hasConfiguredEmailProvider,
+  sendPasswordResetEmail,
+  sendVerificationEmail,
+  type EmailDeliveryResult,
+} from './email';
 import {
   DEFAULT_PREFERENCES,
+  getStoreBaseDir,
   readStore,
   withStoreLock,
   writeStore,
+  type RateLimitBucket,
   type UserAccountRecord,
   type UserPreferences,
 } from './store';
 
-const EPHEMERAL_FALLBACK_SECRET = crypto.randomBytes(32).toString('hex');
-const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const SAFE_HOST_REGEX = /^[a-zA-Z0-9.-]+(:\d{1,5})?$/;
+export const SESSION_COOKIE_NAME = 'alevel_session';
+const SESSION_TTL_SEC = 7 * 24 * 60 * 60;
+const SESSION_TTL_MS = SESSION_TTL_SEC * 1000;
 const VERIFY_TOKEN_TTL_MS = 24 * 60 * 60 * 1000;
-const RESEND_COOLDOWN_MS = 20 * 1000;
+const RESET_TOKEN_TTL_MS = 30 * 60 * 1000;
+const RESEND_COOLDOWN_MS = 30 * 1000;
+const CHALLENGE_TTL_MS = 5 * 60 * 1000;
 
-function getSessionSecret(): string {
-  return process.env.SESSION_SECRET || EPHEMERAL_FALLBACK_SECRET;
-}
+const RATE_WINDOW_MS = 15 * 60 * 1000;
+const MAX_IP_AUTH_REQUESTS = 25;
+const MAX_EMAIL_ACTION_REQUESTS = 6;
+
+const SAFE_HOST_REGEX = /^[a-zA-Z0-9.-]+(:\d{1,5})?$/;
+const EMAIL_LOCAL_REGEX = /^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+$/;
+const EMAIL_DOMAIN_REGEX =
+  /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
+
+// Constant valid-format scrypt hash used for constant-time dummy checks on unknown emails
+const DUMMY_PASSWORD_HASH =
+  'a1b2c3d4e5f60718293a4b5c6d7e8f90:' + '0123456789abcdef'.repeat(8);
+
+const COMMON_BREACHED_PASSWORDS = new Set([
+  'password',
+  'password1',
+  'password123',
+  '12345678',
+  '123456789',
+  '1234567890',
+  'qwerty123',
+  'qwertyui',
+  'letmein1',
+  'welcome1',
+  'admin123',
+  'iloveyou',
+  'passw0rd',
+  '11111111',
+  '00000000',
+  'abc12345',
+  'zaq12wsx',
+  'dragon12',
+  'trustno1',
+  'football',
+]);
 
 export function sha256Hex(value: string): string {
   return crypto.createHash('sha256').update(value).digest('hex');
 }
 
+export function timingSafeEqualStr(a: string, b: string): boolean {
+  const bufA = Buffer.from(a, 'utf8');
+  const bufB = Buffer.from(b, 'utf8');
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
 export function normalizeEmail(input: unknown): string | null {
   if (typeof input !== 'string') return null;
-  const trimmed = input.trim().toLowerCase();
-  if (!trimmed || trimmed.length > 160 || !EMAIL_REGEX.test(trimmed)) return null;
-  return trimmed;
+  if (/[\r\n\0]/.test(input)) return null;
+  const trimmed = input.trim();
+  if (!trimmed || trimmed.length > 254) return null;
+  const atIndex = trimmed.indexOf('@');
+  if (atIndex <= 0 || atIndex !== trimmed.lastIndexOf('@')) return null;
+
+  const local = trimmed.slice(0, atIndex);
+  const domain = trimmed.slice(atIndex + 1).toLowerCase();
+
+  if (local.length > 64 || local.startsWith('.') || local.endsWith('.') || local.includes('..')) {
+    return null;
+  }
+  if (!EMAIL_LOCAL_REGEX.test(local) || !EMAIL_DOMAIN_REGEX.test(domain)) {
+    return null;
+  }
+
+  return `${local.toLowerCase()}@${domain}`;
+}
+
+function maskEmail(email: string): string {
+  const idx = email.indexOf('@');
+  if (idx <= 1) return '***';
+  return `${email.slice(0, 2)}***${email.slice(idx)}`;
+}
+
+export function getClientIp(req: IncomingMessage): string {
+  const xff = req.headers['x-forwarded-for'];
+  const raw = Array.isArray(xff) ? xff[0] : xff;
+  if (typeof raw === 'string' && raw.trim()) {
+    return raw.split(',')[0].trim().slice(0, 64);
+  }
+  return req.socket?.remoteAddress?.slice(0, 64) || 'unknown';
+}
+
+export function logSecurityEvent(params: {
+  event: string;
+  ip?: string;
+  email?: string;
+  userId?: string;
+  outcome?: string;
+}): void {
+  try {
+    const dir = getStoreBaseDir();
+    const logPath = path.join(dir, 'security-events.log');
+    const entry = {
+      ts: new Date().toISOString(),
+      event: params.event,
+      outcome: params.outcome || 'ok',
+      ip: params.ip ? sha256Hex(params.ip).slice(0, 12) : undefined,
+      email: params.email ? maskEmail(params.email) : undefined,
+      userId: params.userId || undefined,
+    };
+    fs.appendFileSync(logPath, JSON.stringify(entry) + '\n', 'utf8');
+  } catch {
+    // Ignore log write errors on read-only paths
+  }
 }
 
 export function hashPassword(password: string): string {
   const salt = crypto.randomBytes(16).toString('hex');
-  const derived = crypto.scryptSync(password, salt, 64).toString('hex');
+  const derived = crypto.scryptSync(password, salt, 64, { N: 16384, r: 8, p: 1 }).toString('hex');
   return `${salt}:${derived}`;
 }
 
@@ -41,7 +144,7 @@ export function verifyPasswordHash(password: string, stored: string): boolean {
   try {
     const [salt, expectedHex] = stored.split(':');
     if (!salt || !expectedHex) return false;
-    const derived = crypto.scryptSync(password, salt, 64);
+    const derived = crypto.scryptSync(password, salt, 64, { N: 16384, r: 8, p: 1 });
     const expected = Buffer.from(expectedHex, 'hex');
     if (derived.length !== expected.length) return false;
     return crypto.timingSafeEqual(derived, expected);
@@ -50,12 +153,53 @@ export function verifyPasswordHash(password: string, stored: string): boolean {
   }
 }
 
+export async function validateNewPassword(
+  password: string
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  if (password.length < 8 || password.length > 128) {
+    return { ok: false, error: 'Password must be between 8 and 128 characters.' };
+  }
+  if (COMMON_BREACHED_PASSWORDS.has(password.toLowerCase().trim())) {
+    return {
+      ok: false,
+      error: 'This password has appeared in known data breaches. Choose a different password.',
+    };
+  }
+
+  try {
+    const sha1Hex = crypto.createHash('sha1').update(password, 'utf8').digest('hex').toUpperCase();
+    const prefix = sha1Hex.slice(0, 5);
+    const suffix = sha1Hex.slice(5);
+    const res = await fetch(`https://api.pwnedpasswords.com/range/${prefix}`, {
+      headers: { 'Add-Padding': 'true' },
+      signal: AbortSignal.timeout(2000),
+    });
+    if (res.ok) {
+      const body = await res.text();
+      for (const line of body.split('\n')) {
+        const [hashSuffix, countStr] = line.trim().split(':');
+        if (hashSuffix === suffix && Number(countStr) > 0) {
+          return {
+            ok: false,
+            error:
+              'This password appeared in a known data breach. Please choose a different password.',
+          };
+        }
+      }
+    }
+  } catch {
+    // Fail open cleanly if external HIBP API is unreachable
+  }
+
+  return { ok: true };
+}
+
 export function sanitizeAccountPublic(account: UserAccountRecord) {
   return {
     id: account.id,
     email: account.email,
     pendingEmail: account.pendingEmail || null,
-    emailVerified: account.emailVerified !== false,
+    emailVerified: account.emailVerified === true,
     name: account.name,
     createdAt: account.createdAt,
     bio: account.bio,
@@ -64,6 +208,16 @@ export function sanitizeAccountPublic(account: UserAccountRecord) {
     targetSubjects: account.targetSubjects,
     preferences: account.preferences,
   };
+}
+
+export function isHttpsRequest(req: IncomingMessage): boolean {
+  const forwardedProto = req.headers['x-forwarded-proto'];
+  const protoRaw = Array.isArray(forwardedProto) ? forwardedProto[0] : forwardedProto;
+  if (protoRaw === 'https') return true;
+  if ((req.socket as { encrypted?: boolean } | undefined)?.encrypted === true) return true;
+  const envUrl = process.env.APP_URL?.trim();
+  if (envUrl && envUrl.startsWith('https://')) return true;
+  return false;
 }
 
 export function getPublicOrigin(req: IncomingMessage): string {
@@ -79,89 +233,241 @@ export function getPublicOrigin(req: IncomingMessage): string {
     }
   }
 
-  const forwardedProto = req.headers['x-forwarded-proto'];
-  const protoRaw = Array.isArray(forwardedProto) ? forwardedProto[0] : forwardedProto;
-  const proto = protoRaw === 'http' || protoRaw === 'https' ? protoRaw : 'https';
-
   const forwardedHost = req.headers['x-forwarded-host'] || req.headers['host'];
   const hostRaw = Array.isArray(forwardedHost) ? forwardedHost[0] : forwardedHost;
   const host = typeof hostRaw === 'string' ? hostRaw.split(',')[0].trim() : '';
 
   if (host && SAFE_HOST_REGEX.test(host)) {
-    const useProto =
-      host.startsWith('localhost') || host.startsWith('127.0.0.1') ? 'http' : proto;
+    const isLocal = host.startsWith('localhost') || host.startsWith('127.0.0.1');
+    const useProto = isLocal ? (isHttpsRequest(req) ? 'https' : 'http') : 'https';
     return `${useProto}://${host}`;
   }
 
   return 'http://localhost:3000';
 }
 
-export function issueEmailVerificationToken(
-  userId: string,
-  targetEmail: string,
-  nonce: string
-): string {
-  const payload = {
-    purpose: 'verify_email',
-    uid: userId,
-    email: targetEmail,
-    nonce,
-    exp: Date.now() + VERIFY_TOKEN_TTL_MS,
-  };
-  const payloadB64 = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
-  const sig = crypto
-    .createHmac('sha256', getSessionSecret())
-    .update(payloadB64)
-    .digest('base64url');
-  return `${payloadB64}.${sig}`;
+export function parseCookies(req: IncomingMessage): Record<string, string> {
+  const rawHeader = req.headers['cookie'];
+  const cookieStr = Array.isArray(rawHeader) ? rawHeader.join('; ') : rawHeader || '';
+  const out: Record<string, string> = {};
+  for (const part of cookieStr.split(';')) {
+    const eq = part.indexOf('=');
+    if (eq <= 0) continue;
+    const key = part.slice(0, eq).trim();
+    const val = part.slice(eq + 1).trim();
+    if (key) {
+      try {
+        out[key] = decodeURIComponent(val);
+      } catch {
+        out[key] = val;
+      }
+    }
+  }
+  return out;
 }
 
-export function verifyEmailVerificationToken(token: string | undefined): {
-  userId: string;
-  email: string;
-  nonce: string;
-} | null {
-  if (!token || !token.includes('.')) return null;
-  const [payloadB64, sig] = token.split('.');
-  if (!payloadB64 || !sig) return null;
+export function getSessionCookieToken(req: IncomingMessage): string | null {
+  const cookies = parseCookies(req);
+  const fromCookie = cookies[SESSION_COOKIE_NAME];
+  if (fromCookie && fromCookie.trim()) {
+    return fromCookie.trim();
+  }
+  return null;
+}
 
-  const expectedSig = crypto
-    .createHmac('sha256', getSessionSecret())
-    .update(payloadB64)
-    .digest('base64url');
+function buildCookieString(req: IncomingMessage, value: string, maxAgeSec: number): string {
+  const isHttps = isHttpsRequest(req);
+  const parts = [
+    `${SESSION_COOKIE_NAME}=${encodeURIComponent(value)}`,
+    'Path=/',
+    'HttpOnly',
+    `Max-Age=${maxAgeSec}`,
+  ];
+  if (isHttps) {
+    parts.push('Secure', 'SameSite=None', 'Partitioned');
+  } else {
+    parts.push('SameSite=Lax');
+  }
+  return parts.join('; ');
+}
 
-  const sigBuf = Buffer.from(sig);
-  const expBuf = Buffer.from(expectedSig);
-  if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
-    return null;
+export function setSessionCookie(
+  req: IncomingMessage,
+  res: ServerResponse,
+  rawToken: string
+): void {
+  const existing = res.getHeader('Set-Cookie');
+  const next = buildCookieString(req, rawToken, SESSION_TTL_SEC);
+  if (Array.isArray(existing)) {
+    res.setHeader('Set-Cookie', [...existing, next]);
+  } else if (typeof existing === 'string' && existing) {
+    res.setHeader('Set-Cookie', [existing, next]);
+  } else {
+    res.setHeader('Set-Cookie', next);
+  }
+}
+
+export function clearSessionCookie(req: IncomingMessage, res: ServerResponse): void {
+  const next = buildCookieString(req, '', 0);
+  res.setHeader('Set-Cookie', next);
+}
+
+export function verifyCsrfAndOrigin(
+  req: IncomingMessage,
+  session?: { csrfSecret?: string } | null
+): { ok: true } | { ok: false; status: number; error: string } {
+  const method = (req.method || 'GET').toUpperCase();
+  if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS') {
+    return { ok: true };
   }
 
-  try {
-    const decoded = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8')) as {
-      purpose?: string;
-      uid?: string;
-      email?: string;
-      nonce?: string;
-      exp?: number;
-    };
-    if (
-      decoded.purpose !== 'verify_email' ||
-      !decoded.uid ||
-      !decoded.email ||
-      !decoded.nonce ||
-      !decoded.exp ||
-      decoded.exp < Date.now()
-    ) {
-      return null;
+  const forwardedHost = req.headers['x-forwarded-host'] || req.headers['host'];
+  const expectedHostRaw = Array.isArray(forwardedHost) ? forwardedHost[0] : forwardedHost;
+  const expectedHost =
+    typeof expectedHostRaw === 'string' ? expectedHostRaw.split(',')[0].trim().toLowerCase() : '';
+
+  const originHeader = req.headers['origin'];
+  const refererHeader = req.headers['referer'];
+  const checkUrl =
+    (typeof originHeader === 'string' && originHeader) ||
+    (typeof refererHeader === 'string' && refererHeader) ||
+    '';
+
+  if (checkUrl && expectedHost) {
+    try {
+      const parsed = new URL(checkUrl);
+      if (parsed.host.toLowerCase() !== expectedHost) {
+        return { ok: false, status: 403, error: 'Cross-origin request rejected.' };
+      }
+    } catch {
+      return { ok: false, status: 403, error: 'Invalid request origin.' };
     }
-    return { userId: decoded.uid, email: decoded.email, nonce: decoded.nonce };
-  } catch {
-    return null;
   }
+
+  const xrw = req.headers['x-requested-with'];
+  if (xrw !== 'XMLHttpRequest') {
+    return { ok: false, status: 403, error: 'Missing required security header.' };
+  }
+
+  if (session?.csrfSecret) {
+    const provided = req.headers['x-csrf-token'];
+    const csrfVal = Array.isArray(provided) ? provided[0] : provided;
+    if (typeof csrfVal !== 'string' || !timingSafeEqualStr(csrfVal, session.csrfSecret)) {
+      return { ok: false, status: 403, error: 'Invalid or expired security token. Refresh and retry.' };
+    }
+  }
+
+  return { ok: true };
+}
+
+function pruneBuckets(
+  buckets: Record<string, RateLimitBucket> | undefined,
+  now: number
+): Record<string, RateLimitBucket> {
+  const out: Record<string, RateLimitBucket> = {};
+  if (!buckets) return out;
+  for (const [k, b] of Object.entries(buckets)) {
+    if (!b || (now - b.windowStart > 2 * 60 * 60 * 1000 && b.lockedUntil < now)) {
+      continue;
+    }
+    out[k] = b;
+  }
+  return out;
+}
+
+async function createStepUpChallengeLocked(
+  store: Awaited<ReturnType<typeof readStore>>,
+  now: number
+): Promise<{ id: string; prompt: string }> {
+  const a = crypto.randomInt(4, 18);
+  const b = crypto.randomInt(3, 15);
+  const id = crypto.randomBytes(16).toString('base64url');
+  const challenges = { ...(store.challenges || {}) };
+  for (const [k, rec] of Object.entries(challenges)) {
+    if (!rec || rec.exp < now) delete challenges[k];
+  }
+  challenges[id] = {
+    answerHash: sha256Hex(String(a + b)),
+    exp: now + CHALLENGE_TTL_MS,
+  };
+  store.challenges = challenges;
+  return { id, prompt: `Verify you are human: what is ${a} + ${b}?` };
+}
+
+export async function checkActionRateLimit(params: {
+  action: 'register' | 'resend_verification' | 'request_password_reset';
+  ip: string;
+  email: string;
+}): Promise<{ ok: true } | { ok: false; retryAfterSec: number }> {
+  const now = Date.now();
+  const ipKey = `act_ip:${sha256Hex(params.ip)}`;
+  const emailKey = `act_em:${params.action}:${sha256Hex(params.email)}`;
+
+  return withStoreLock(async () => {
+    const store = await readStore();
+    const rateLimits = pruneBuckets(store.rateLimits, now);
+
+    const ipBucket = rateLimits[ipKey] || {
+      count: 0,
+      windowStart: now,
+      failures: 0,
+      lockedUntil: 0,
+    };
+    if (now - ipBucket.windowStart > RATE_WINDOW_MS) {
+      ipBucket.count = 0;
+      ipBucket.windowStart = now;
+    }
+
+    const emailBucket = rateLimits[emailKey] || {
+      count: 0,
+      windowStart: now,
+      failures: 0,
+      lockedUntil: 0,
+      lastSentAt: 0,
+    };
+    if (now - emailBucket.windowStart > 60 * 60 * 1000) {
+      emailBucket.count = 0;
+      emailBucket.windowStart = now;
+    }
+
+    if (ipBucket.count >= MAX_IP_AUTH_REQUESTS) {
+      const waitSec = Math.max(
+        1,
+        Math.ceil((RATE_WINDOW_MS - (now - ipBucket.windowStart)) / 1000)
+      );
+      return { ok: false, retryAfterSec: waitSec };
+    }
+
+    if (emailBucket.lastSentAt && now - emailBucket.lastSentAt < RESEND_COOLDOWN_MS) {
+      const waitSec = Math.max(
+        1,
+        Math.ceil((RESEND_COOLDOWN_MS - (now - emailBucket.lastSentAt)) / 1000)
+      );
+      return { ok: false, retryAfterSec: waitSec };
+    }
+
+    if (emailBucket.count >= MAX_EMAIL_ACTION_REQUESTS) {
+      const waitSec = Math.max(
+        1,
+        Math.ceil((60 * 60 * 1000 - (now - emailBucket.windowStart)) / 1000)
+      );
+      return { ok: false, retryAfterSec: waitSec };
+    }
+
+    ipBucket.count += 1;
+    emailBucket.count += 1;
+    emailBucket.lastSentAt = now;
+    rateLimits[ipKey] = ipBucket;
+    rateLimits[emailKey] = emailBucket;
+    store.rateLimits = rateLimits;
+    await writeStore(store);
+    return { ok: true };
+  });
 }
 
 export async function dispatchVerificationEmailForAccount(params: {
-  account: UserAccountRecord;
+  accountId: string;
+  recipientName: string;
   targetEmail: string;
   origin: string;
   isEmailChange?: boolean;
@@ -172,18 +478,20 @@ export async function dispatchVerificationEmailForAccount(params: {
 
   await withStoreLock(async () => {
     const store = await readStore();
-    const rec = store.accountsById[params.account.id];
+    const rec = store.accountsById[params.accountId];
     if (!rec) return;
     rec.verificationTokenHash = tokenHash;
     rec.verificationExpiresAt = expiresAt;
-    store.accountsById[params.account.id] = rec;
+    rec.verificationSentAt = new Date().toISOString();
+    delete rec.verificationNonce;
+    store.accountsById[params.accountId] = rec;
     await writeStore(store);
   });
 
   const verifyUrl = `${params.origin}/?verify_token=${encodeURIComponent(rawToken)}`;
   return sendVerificationEmail({
     to: params.targetEmail,
-    recipientName: params.account.name,
+    recipientName: params.recipientName,
     verifyUrl,
     isEmailChange: params.isEmailChange,
   });
@@ -195,23 +503,19 @@ export async function registerAccount(params: {
   name: string;
   colorMode?: 'light' | 'dark';
   origin: string;
+  ip: string;
 }): Promise<
   | {
       ok: true;
-      account: UserAccountRecord;
       deliveryMode: 'email' | 'preview';
       previewVerifyUrl?: string;
+      message: string;
     }
-  | { ok: false; error: string; status: number }
+  | { ok: false; error: string; status: number; retryAfterSec?: number }
 > {
   const normalizedEmail = normalizeEmail(params.email);
   if (!normalizedEmail) {
     return { ok: false, error: 'Please enter a valid email address.', status: 400 };
-  }
-
-  const trimmedPassword = params.password;
-  if (trimmedPassword.length < 6 || trimmedPassword.length > 128) {
-    return { ok: false, error: 'Password must be between 6 and 128 characters.', status: 400 };
   }
 
   const cleanName = params.name.trim().slice(0, 80);
@@ -219,18 +523,42 @@ export async function registerAccount(params: {
     return { ok: false, error: 'Display name must be at least 2 characters.', status: 400 };
   }
 
+  const pwCheck = await validateNewPassword(params.password);
+  if (!pwCheck.ok) {
+    return { ok: false, error: pwCheck.error, status: 400 };
+  }
+
+  const rate = await checkActionRateLimit({
+    action: 'register',
+    ip: params.ip,
+    email: normalizedEmail,
+  });
+  if (!rate.ok) {
+    logSecurityEvent({
+      event: 'register_rate_limited',
+      ip: params.ip,
+      email: normalizedEmail,
+      outcome: 'blocked',
+    });
+    return {
+      ok: false,
+      error: `Too many requests. Please wait ${rate.retryAfterSec}s before trying again.`,
+      status: 429,
+      retryAfterSec: rate.retryAfterSec,
+    };
+  }
+
   const colorMode = params.colorMode === 'light' ? 'light' : 'dark';
   const id = crypto.randomUUID();
-  const nonce = crypto.randomBytes(16).toString('hex');
+  const passwordHash = hashPassword(params.password);
 
   const record: UserAccountRecord = {
     id,
     email: normalizedEmail,
     emailVerified: false,
-    verificationNonce: nonce,
     verificationSentAt: new Date().toISOString(),
     name: cleanName,
-    passwordHash: hashPassword(trimmedPassword),
+    passwordHash,
     createdAt: new Date().toISOString(),
     bio: '',
     examSessionLabel: 'May/June 2027',
@@ -239,24 +567,46 @@ export async function registerAccount(params: {
     preferences: { ...DEFAULT_PREFERENCES, colorMode },
   };
 
-  const created = await withStoreLock(async () => {
+  const existingOrCreated = await withStoreLock(async () => {
     const store = await readStore();
-    if (store.emailToId[normalizedEmail]) {
-      return false;
+    const existingId = store.emailToId[normalizedEmail];
+    if (existingId && store.accountsById[existingId]) {
+      return { created: false as const, existing: store.accountsById[existingId] };
     }
     store.accountsById[id] = record;
     store.emailToId[normalizedEmail] = id;
     store.userData[id] = {};
     await writeStore(store);
-    return true;
+    return { created: true as const };
   });
 
-  if (!created) {
-    return { ok: false, error: 'An account with this email already exists.', status: 409 };
+  // Generic non-enumerating response for already-registered addresses
+  if (!existingOrCreated.created) {
+    logSecurityEvent({
+      event: 'register_existing_email',
+      ip: params.ip,
+      email: normalizedEmail,
+      outcome: 'generic_response',
+    });
+    if (existingOrCreated.existing.emailVerified === false && hasConfiguredEmailProvider()) {
+      await dispatchVerificationEmailForAccount({
+        accountId: existingOrCreated.existing.id,
+        recipientName: existingOrCreated.existing.name,
+        targetEmail: existingOrCreated.existing.email,
+        origin: params.origin,
+      }).catch(() => undefined);
+    }
+    return {
+      ok: true,
+      deliveryMode: 'email',
+      message:
+        'Check your email — if this address is eligible, a confirmation link has been sent.',
+    };
   }
 
   const delivery = await dispatchVerificationEmailForAccount({
-    account: record,
+    accountId: id,
+    recipientName: cleanName,
     targetEmail: normalizedEmail,
     origin: params.origin,
   });
@@ -272,78 +622,80 @@ export async function registerAccount(params: {
     return { ok: false, error: delivery.error, status: 502 };
   }
 
+  logSecurityEvent({
+    event: 'register_created',
+    ip: params.ip,
+    email: normalizedEmail,
+    userId: id,
+    outcome: delivery.deliveryMode,
+  });
+
   return {
     ok: true,
-    account: record,
     deliveryMode: delivery.deliveryMode,
     previewVerifyUrl: delivery.deliveryMode === 'preview' ? delivery.previewVerifyUrl : undefined,
+    message:
+      delivery.deliveryMode === 'email'
+        ? 'Check your email — if this address is eligible, a confirmation link has been sent.'
+        : 'Account created. Configure your email provider to send inbox emails, or click Confirm Email Address below.',
   };
 }
 
 export async function confirmEmailByToken(
-  token: string
+  token: string,
+  ip: string
 ): Promise<{ ok: true; account: UserAccountRecord } | { ok: false; error: string; status: number }> {
   const trimmed = token.trim();
-  if (!trimmed) {
+  if (!trimmed || trimmed.length < 16) {
+    logSecurityEvent({ event: 'verify_email_failed', ip, outcome: 'malformed' });
     return { ok: false, error: 'This verification link is invalid or has expired.', status: 400 };
   }
 
-  const parsedLegacy = verifyEmailVerificationToken(trimmed);
   const candidateHash = sha256Hex(trimmed);
 
   return withStoreLock(async () => {
     const store = await readStore();
-    let account: UserAccountRecord | undefined;
-    let targetEmail: string | undefined;
+    const account = Object.values(store.accountsById).find(
+      (acc) => acc.verificationTokenHash && timingSafeEqualStr(acc.verificationTokenHash, candidateHash)
+    );
 
-    if (parsedLegacy) {
-      account = store.accountsById[parsedLegacy.userId];
-      targetEmail = parsedLegacy.email;
-      if (account && account.verificationNonce !== parsedLegacy.nonce) {
-        if (
-          account.emailVerified === true &&
-          account.email === parsedLegacy.email &&
-          !account.pendingEmail
-        ) {
-          return { ok: true, account };
-        }
-        return {
-          ok: false,
-          error: 'This verification link has already been used or superseded by a newer link.',
-          status: 400,
-        };
-      }
-    } else {
-      account = Object.values(store.accountsById).find((acc) => {
-        if (!acc.verificationTokenHash) return false;
-        const a = Buffer.from(acc.verificationTokenHash, 'utf8');
-        const b = Buffer.from(candidateHash, 'utf8');
-        return a.length === b.length && crypto.timingSafeEqual(a, b);
+    if (!account) {
+      logSecurityEvent({ event: 'verify_email_failed', ip, outcome: 'invalid_token' });
+      return { ok: false, error: 'This verification link is invalid or has expired.', status: 400 };
+    }
+
+    if (!account.verificationExpiresAt || account.verificationExpiresAt < Date.now()) {
+      delete account.verificationTokenHash;
+      delete account.verificationExpiresAt;
+      store.accountsById[account.id] = account;
+      await writeStore(store);
+      logSecurityEvent({
+        event: 'verify_email_failed',
+        ip,
+        userId: account.id,
+        outcome: 'expired',
       });
-      if (!account) {
-        return { ok: false, error: 'This verification link is invalid or has expired.', status: 400 };
-      }
-      if (!account.verificationExpiresAt || account.verificationExpiresAt < Date.now()) {
-        return { ok: false, error: 'This verification link has expired. Request a new one.', status: 400 };
-      }
-      targetEmail = account.pendingEmail || account.email;
+      return {
+        ok: false,
+        error: 'This verification link has expired. Request a new one.',
+        status: 400,
+      };
     }
 
-    if (!account || !targetEmail) {
-      return { ok: false, error: 'Account no longer exists.', status: 404 };
-    }
-
+    const targetEmail = account.pendingEmail || account.email;
     if (account.pendingEmail && account.pendingEmail === targetEmail) {
       const collisionId = store.emailToId[targetEmail];
       if (collisionId && collisionId !== account.id) {
-        return { ok: false, error: 'That email address was claimed by another account.', status: 409 };
+        return {
+          ok: false,
+          error: 'That email address was claimed by another account.',
+          status: 409,
+        };
       }
       delete store.emailToId[account.email];
       account.email = targetEmail;
       store.emailToId[targetEmail] = account.id;
       delete account.pendingEmail;
-    } else if (account.email !== targetEmail) {
-      return { ok: false, error: 'Verification link does not match this account email.', status: 400 };
     }
 
     account.emailVerified = true;
@@ -354,6 +706,14 @@ export async function confirmEmailByToken(
     store.accountsById[account.id] = account;
     await writeStore(store);
 
+    logSecurityEvent({
+      event: 'verify_email_success',
+      ip,
+      email: account.email,
+      userId: account.id,
+      outcome: 'verified',
+    });
+
     return { ok: true, account };
   });
 }
@@ -361,21 +721,36 @@ export async function confirmEmailByToken(
 export async function resendVerificationForEmail(params: {
   email: string;
   origin: string;
+  ip: string;
 }): Promise<
   | {
       ok: true;
-      email: string;
       deliveryMode: 'email' | 'preview';
       previewVerifyUrl?: string;
+      message: string;
     }
-  | { ok: false; error: string; status: number }
+  | { ok: false; error: string; status: number; retryAfterSec?: number }
 > {
   const normalizedEmail = normalizeEmail(params.email);
   if (!normalizedEmail) {
     return { ok: false, error: 'Enter a valid email address.', status: 400 };
   }
 
-  const prep = await withStoreLock(async () => {
+  const rate = await checkActionRateLimit({
+    action: 'resend_verification',
+    ip: params.ip,
+    email: normalizedEmail,
+  });
+  if (!rate.ok) {
+    return {
+      ok: false,
+      error: `Please wait ${rate.retryAfterSec}s before requesting another verification email.`,
+      status: 429,
+      retryAfterSec: rate.retryAfterSec,
+    };
+  }
+
+  const lookup = await withStoreLock(async () => {
     const store = await readStore();
     let userId = store.emailToId[normalizedEmail];
     let targetEmail = normalizedEmail;
@@ -392,12 +767,12 @@ export async function resendVerificationForEmail(params: {
     }
 
     if (!userId || !store.accountsById[userId]) {
-      return { ok: false as const, error: 'No account found with that email.', status: 404 };
+      return null;
     }
 
     const account = store.accountsById[userId];
-    if (account.emailVerified !== false && !account.pendingEmail) {
-      return { ok: false as const, error: 'This email address is already verified.', status: 400 };
+    if (account.emailVerified === true && !account.pendingEmail) {
+      return null;
     }
 
     if (account.pendingEmail) {
@@ -405,33 +780,30 @@ export async function resendVerificationForEmail(params: {
       isEmailChange = true;
     }
 
-    if (account.verificationSentAt) {
-      const elapsed = Date.now() - new Date(account.verificationSentAt).getTime();
-      if (Number.isFinite(elapsed) && elapsed < RESEND_COOLDOWN_MS) {
-        const waitSec = Math.ceil((RESEND_COOLDOWN_MS - elapsed) / 1000);
-        return {
-          ok: false as const,
-          error: `Please wait ${waitSec}s before requesting another verification email.`,
-          status: 429,
-        };
-      }
-    }
-
-    account.verificationNonce = crypto.randomBytes(16).toString('hex');
-    account.verificationSentAt = new Date().toISOString();
-    store.accountsById[account.id] = account;
-    await writeStore(store);
-
-    return { ok: true as const, account, targetEmail, isEmailChange };
+    return { account, targetEmail, isEmailChange };
   });
 
-  if (!prep.ok) return prep;
+  if (!lookup) {
+    logSecurityEvent({
+      event: 'resend_verification_noop',
+      ip: params.ip,
+      email: normalizedEmail,
+      outcome: 'generic_response',
+    });
+    return {
+      ok: true,
+      deliveryMode: 'email',
+      message:
+        'If an unverified account matches that email, a confirmation link has been sent.',
+    };
+  }
 
   const delivery = await dispatchVerificationEmailForAccount({
-    account: prep.account,
-    targetEmail: prep.targetEmail,
+    accountId: lookup.account.id,
+    recipientName: lookup.account.name,
+    targetEmail: lookup.targetEmail,
     origin: params.origin,
-    isEmailChange: prep.isEmailChange,
+    isEmailChange: lookup.isEmailChange,
   });
 
   if (!delivery.ok) {
@@ -440,53 +812,372 @@ export async function resendVerificationForEmail(params: {
 
   return {
     ok: true,
-    email: prep.targetEmail,
     deliveryMode: delivery.deliveryMode,
     previewVerifyUrl: delivery.deliveryMode === 'preview' ? delivery.previewVerifyUrl : undefined,
+    message:
+      delivery.deliveryMode === 'email'
+        ? 'If an unverified account matches that email, a confirmation link has been sent.'
+        : 'Verification link refreshed. Use the confirmation button below.',
   };
+}
+
+export async function requestPasswordReset(params: {
+  email: string;
+  origin: string;
+  ip: string;
+}): Promise<
+  | { ok: true; message: string }
+  | { ok: false; error: string; status: number; retryAfterSec?: number }
+> {
+  const normalizedEmail = normalizeEmail(params.email);
+  if (!normalizedEmail) {
+    return { ok: false, error: 'Enter a valid email address.', status: 400 };
+  }
+
+  const rate = await checkActionRateLimit({
+    action: 'request_password_reset',
+    ip: params.ip,
+    email: normalizedEmail,
+  });
+  if (!rate.ok) {
+    return {
+      ok: false,
+      error: `Please wait ${rate.retryAfterSec}s before requesting another reset link.`,
+      status: 429,
+      retryAfterSec: rate.retryAfterSec,
+    };
+  }
+
+  const rawToken = crypto.randomBytes(32).toString('base64url');
+  const tokenHash = sha256Hex(rawToken);
+  const expiresAt = Date.now() + RESET_TOKEN_TTL_MS;
+
+  const targetAccount = await withStoreLock(async () => {
+    const store = await readStore();
+    const uid = store.emailToId[normalizedEmail];
+    if (!uid || !store.accountsById[uid]) return null;
+    const acc = store.accountsById[uid];
+    if (acc.emailVerified !== true) return null;
+    acc.resetTokenHash = tokenHash;
+    acc.resetExpiresAt = expiresAt;
+    acc.resetSentAt = new Date().toISOString();
+    store.accountsById[uid] = acc;
+    await writeStore(store);
+    return acc;
+  });
+
+  if (targetAccount) {
+    const resetUrl = `${params.origin}/?reset_token=${encodeURIComponent(rawToken)}`;
+    const delivery = await sendPasswordResetEmail({
+      to: targetAccount.email,
+      recipientName: targetAccount.name,
+      resetUrl,
+    });
+    logSecurityEvent({
+      event: 'password_reset_requested',
+      ip: params.ip,
+      email: targetAccount.email,
+      userId: targetAccount.id,
+      outcome: delivery.ok ? delivery.deliveryMode : 'delivery_error',
+    });
+  } else {
+    logSecurityEvent({
+      event: 'password_reset_requested_unknown',
+      ip: params.ip,
+      email: normalizedEmail,
+      outcome: 'generic_response',
+    });
+  }
+
+  return {
+    ok: true,
+    message: 'If an account exists for that email, a password reset link has been sent.',
+  };
+}
+
+export async function resetPasswordWithToken(params: {
+  token: string;
+  newPassword: string;
+  ip: string;
+}): Promise<{ ok: true } | { ok: false; error: string; status: number }> {
+  const trimmed = params.token.trim();
+  if (!trimmed || trimmed.length < 16) {
+    return { ok: false, error: 'This password reset link is invalid or has expired.', status: 400 };
+  }
+
+  const pwCheck = await validateNewPassword(params.newPassword);
+  if (!pwCheck.ok) {
+    return { ok: false, error: pwCheck.error, status: 400 };
+  }
+
+  const candidateHash = sha256Hex(trimmed);
+  const nextPasswordHash = hashPassword(params.newPassword);
+
+  return withStoreLock(async () => {
+    const store = await readStore();
+    const account = Object.values(store.accountsById).find(
+      (acc) => acc.resetTokenHash && timingSafeEqualStr(acc.resetTokenHash, candidateHash)
+    );
+
+    if (!account) {
+      logSecurityEvent({ event: 'password_reset_failed', ip: params.ip, outcome: 'invalid_token' });
+      return {
+        ok: false,
+        error: 'This password reset link is invalid or has expired.',
+        status: 400,
+      };
+    }
+
+    if (!account.resetExpiresAt || account.resetExpiresAt < Date.now()) {
+      delete account.resetTokenHash;
+      delete account.resetExpiresAt;
+      delete account.resetSentAt;
+      store.accountsById[account.id] = account;
+      await writeStore(store);
+      logSecurityEvent({
+        event: 'password_reset_failed',
+        ip: params.ip,
+        userId: account.id,
+        outcome: 'expired',
+      });
+      return {
+        ok: false,
+        error: 'This password reset link has expired. Request a new one.',
+        status: 400,
+      };
+    }
+
+    account.passwordHash = nextPasswordHash;
+    delete account.resetTokenHash;
+    delete account.resetExpiresAt;
+    delete account.resetSentAt;
+    store.accountsById[account.id] = account;
+
+    if (store.sessionsByHash) {
+      for (const [hash, sess] of Object.entries(store.sessionsByHash)) {
+        if (sess.userId === account.id) {
+          delete store.sessionsByHash[hash];
+        }
+      }
+    }
+
+    await writeStore(store);
+    logSecurityEvent({
+      event: 'password_reset_completed',
+      ip: params.ip,
+      email: account.email,
+      userId: account.id,
+      outcome: 'sessions_revoked',
+    });
+
+    return { ok: true };
+  });
 }
 
 export async function authenticateWithEmail(params: {
   email: string;
   password: string;
+  ip: string;
+  challengeId?: string;
+  challengeAnswer?: string;
 }): Promise<
   | { ok: true; account: UserAccountRecord }
-  | { ok: false; error: string; status: number; needsVerification?: boolean; email?: string }
+  | {
+      ok: false;
+      error: string;
+      status: number;
+      retryAfterSec?: number;
+      challenge?: { id: string; prompt: string };
+    }
 > {
   const normalizedEmail = normalizeEmail(params.email);
   if (!normalizedEmail || !params.password) {
     return { ok: false, error: 'Enter both email and password.', status: 400 };
   }
 
-  const store = await readStore();
-  const userId = store.emailToId[normalizedEmail];
-  if (!userId || !store.accountsById[userId]) {
-    return { ok: false, error: 'Invalid email or password.', status: 401 };
-  }
+  const now = Date.now();
+  const ipKey = `login_ip:${sha256Hex(params.ip)}`;
+  const emailKey = `login_em:${sha256Hex(normalizedEmail)}`;
 
-  const account = store.accountsById[userId];
-  const valid = verifyPasswordHash(params.password, account.passwordHash);
-  if (!valid) {
-    return { ok: false, error: 'Invalid email or password.', status: 401 };
-  }
+  const preCheck = await withStoreLock(async () => {
+    const store = await readStore();
+    const rateLimits = pruneBuckets(store.rateLimits, now);
+    const ipBucket = rateLimits[ipKey] || {
+      count: 0,
+      windowStart: now,
+      failures: 0,
+      lockedUntil: 0,
+    };
+    const emailBucket = rateLimits[emailKey] || {
+      count: 0,
+      windowStart: now,
+      failures: 0,
+      lockedUntil: 0,
+    };
 
-  if (account.emailVerified === false) {
+    if (now - ipBucket.windowStart > RATE_WINDOW_MS) {
+      ipBucket.count = 0;
+      ipBucket.windowStart = now;
+    }
+    if (now - emailBucket.windowStart > RATE_WINDOW_MS) {
+      emailBucket.count = 0;
+      emailBucket.windowStart = now;
+    }
+
+    const lockedUntil = Math.max(ipBucket.lockedUntil, emailBucket.lockedUntil);
+    if (lockedUntil > now) {
+      const waitSec = Math.max(1, Math.ceil((lockedUntil - now) / 1000));
+      return {
+        blocked: true as const,
+        retryAfterSec: waitSec,
+      };
+    }
+
+    const requiresChallenge = ipBucket.failures >= 3 || emailBucket.failures >= 3;
+    if (requiresChallenge) {
+      const ch = params.challengeId ? store.challenges?.[params.challengeId] : undefined;
+      const ans = (params.challengeAnswer || '').trim();
+      const validChallenge =
+        ch && ch.exp >= now && ans !== '' && timingSafeEqualStr(ch.answerHash, sha256Hex(ans));
+
+      if (!validChallenge) {
+        const nextChallenge = await createStepUpChallengeLocked(store, now);
+        store.rateLimits = rateLimits;
+        await writeStore(store);
+        return {
+          challengeRequired: true as const,
+          challenge: nextChallenge,
+        };
+      }
+      if (params.challengeId && store.challenges) {
+        delete store.challenges[params.challengeId];
+        await writeStore(store);
+      }
+    }
+
+    return { blocked: false as const, store };
+  });
+
+  if ('blocked' in preCheck && preCheck.blocked) {
+    logSecurityEvent({
+      event: 'login_backoff_blocked',
+      ip: params.ip,
+      email: normalizedEmail,
+      outcome: 'rate_limited',
+    });
     return {
       ok: false,
-      error: 'Please confirm your email address using the verification button sent to your inbox.',
-      status: 403,
-      needsVerification: true,
-      email: account.email,
+      error: `Too many failed sign-in attempts. Please wait ${preCheck.retryAfterSec}s before trying again.`,
+      status: 429,
+      retryAfterSec: preCheck.retryAfterSec,
     };
   }
+
+  if ('challengeRequired' in preCheck && preCheck.challengeRequired) {
+    logSecurityEvent({
+      event: 'login_stepup_required',
+      ip: params.ip,
+      email: normalizedEmail,
+      outcome: 'challenge_issued',
+    });
+    return {
+      ok: false,
+      error: 'Complete the verification challenge below to continue.',
+      status: 429,
+      challenge: preCheck.challenge,
+    };
+  }
+
+  const storeSnapshot = preCheck.store;
+  const userId = storeSnapshot.emailToId[normalizedEmail];
+  const account = userId ? storeSnapshot.accountsById[userId] : undefined;
+
+  // Constant-time mitigation: always execute scrypt even when user does not exist
+  const validPassword = account
+    ? verifyPasswordHash(params.password, account.passwordHash)
+    : verifyPasswordHash(params.password, DUMMY_PASSWORD_HASH) && false;
+
+  const isVerified = Boolean(account && account.emailVerified === true);
+
+  if (!account || !validPassword || !isVerified) {
+    const failureState = await withStoreLock(async () => {
+      const store = await readStore();
+      const rateLimits = pruneBuckets(store.rateLimits, now);
+      const ipB = rateLimits[ipKey] || { count: 0, windowStart: now, failures: 0, lockedUntil: 0 };
+      const emB = rateLimits[emailKey] || { count: 0, windowStart: now, failures: 0, lockedUntil: 0 };
+
+      ipB.count += 1;
+      ipB.failures += 1;
+      emB.count += 1;
+      emB.failures += 1;
+
+      if (emB.failures >= 3) {
+        const delaySec = Math.min(60, 2 * Math.pow(2, emB.failures - 3));
+        emB.lockedUntil = now + delaySec * 1000;
+      }
+      if (ipB.failures >= 5) {
+        const ipDelaySec = Math.min(60, 2 * Math.pow(2, ipB.failures - 5));
+        ipB.lockedUntil = Math.max(ipB.lockedUntil, now + ipDelaySec * 1000);
+      }
+
+      rateLimits[ipKey] = ipB;
+      rateLimits[emailKey] = emB;
+      store.rateLimits = rateLimits;
+
+      let nextChallenge: { id: string; prompt: string } | undefined;
+      if (ipB.failures >= 3 || emB.failures >= 3) {
+        nextChallenge = await createStepUpChallengeLocked(store, now);
+      }
+
+      await writeStore(store);
+      return { nextChallenge };
+    });
+
+    logSecurityEvent({
+      event: 'login_failed',
+      ip: params.ip,
+      email: normalizedEmail,
+      userId: account?.id,
+      outcome: !account ? 'unknown_email' : !validPassword ? 'bad_password' : 'unverified',
+    });
+
+    return {
+      ok: false,
+      error: 'Invalid email or password.',
+      status: 401,
+      ...(failureState.nextChallenge ? { challenge: failureState.nextChallenge } : {}),
+    };
+  }
+
+  // Clear failure counters upon successful verified login
+  await withStoreLock(async () => {
+    const store = await readStore();
+    const rateLimits = pruneBuckets(store.rateLimits, now);
+    delete rateLimits[ipKey];
+    delete rateLimits[emailKey];
+    store.rateLimits = rateLimits;
+    await writeStore(store);
+  });
+
+  logSecurityEvent({
+    event: 'login_success',
+    ip: params.ip,
+    email: account.email,
+    userId: account.id,
+    outcome: 'ok',
+  });
 
   return { ok: true, account };
 }
 
-export async function issueSessionToken(userId: string): Promise<string> {
+export async function issueSessionToken(
+  userId: string,
+  previousTokenToRevoke?: string | null
+): Promise<{ rawToken: string; csrfToken: string }> {
   const rawToken = crypto.randomBytes(32).toString('base64url');
   const tokenHash = sha256Hex(rawToken);
-  const exp = Date.now() + 7 * 24 * 60 * 60 * 1000;
+  const csrfToken = crypto.randomBytes(24).toString('base64url');
+  const exp = Date.now() + SESSION_TTL_MS;
 
   await withStoreLock(async () => {
     const store = await readStore();
@@ -497,12 +1188,15 @@ export async function issueSessionToken(userId: string): Promise<string> {
         delete sessions[hash];
       }
     }
-    sessions[tokenHash] = { userId, exp };
+    if (previousTokenToRevoke) {
+      delete sessions[sha256Hex(previousTokenToRevoke)];
+    }
+    sessions[tokenHash] = { userId, csrfSecret: csrfToken, exp };
     store.sessionsByHash = sessions;
     await writeStore(store);
   });
 
-  return rawToken;
+  return { rawToken, csrfToken };
 }
 
 export async function revokeUserSessions(userId: string, tokenToKeep?: string): Promise<void> {
@@ -523,59 +1217,29 @@ export async function revokeUserSessions(userId: string, tokenToKeep?: string): 
   });
 }
 
-export function verifyLegacyHmacSessionToken(token: string | undefined): { userId: string } | null {
-  if (!token || !token.includes('.')) return null;
-  const [payloadB64, sig] = token.split('.');
-  if (!payloadB64 || !sig) return null;
+export async function extractAuthenticatedUser(
+  req: IncomingMessage
+): Promise<{ userId: string; csrfSecret: string; rawToken: string } | null> {
+  const rawToken = getSessionCookieToken(req);
+  if (!rawToken) return null;
 
-  const expectedSig = crypto
-    .createHmac('sha256', getSessionSecret())
-    .update(payloadB64)
-    .digest('base64url');
-
-  const sigBuf = Buffer.from(sig);
-  const expBuf = Buffer.from(expectedSig);
-  if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
-    return null;
-  }
-
-  try {
-    const decoded = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8')) as {
-      uid?: string;
-      exp?: number;
-    };
-    if (!decoded.uid || !decoded.exp || decoded.exp < Date.now()) {
-      return null;
-    }
-    return { userId: decoded.uid };
-  } catch {
-    return null;
-  }
-}
-
-export async function verifySessionToken(
-  token: string | undefined
-): Promise<{ userId: string } | null> {
-  if (!token) return null;
-  const trimmed = token.trim();
-  if (!trimmed) return null;
-
-  const tokenHash = sha256Hex(trimmed);
+  const tokenHash = sha256Hex(rawToken);
   const store = await readStore();
   const sess = store.sessionsByHash?.[tokenHash];
-  if (sess && sess.userId && sess.exp >= Date.now() && store.accountsById[sess.userId]) {
-    return { userId: sess.userId };
+  if (!sess || !sess.userId || sess.exp < Date.now()) {
+    return null;
   }
 
-  return verifyLegacyHmacSessionToken(trimmed);
-}
+  const account = store.accountsById[sess.userId];
+  if (!account || account.emailVerified !== true) {
+    return null;
+  }
 
-export async function extractBearerUser(req: IncomingMessage): Promise<{ userId: string } | null> {
-  const authHeader = req.headers['authorization'];
-  const headerValue = Array.isArray(authHeader) ? authHeader[0] : authHeader;
-  if (!headerValue || !headerValue.startsWith('Bearer ')) return null;
-  const token = headerValue.slice('Bearer '.length).trim();
-  return verifySessionToken(token);
+  return {
+    userId: sess.userId,
+    csrfSecret: sess.csrfSecret || '',
+    rawToken,
+  };
 }
 
 export function sanitizePreferences(
@@ -641,9 +1305,28 @@ export async function readJsonBody(
   }
 }
 
-export function sendJson(res: ServerResponse, status: number, body: unknown): void {
+export function applySecurityHeaders(req: IncomingMessage, res: ServerResponse): void {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  if (isHttpsRequest(req)) {
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  }
+}
+
+export function sendJson(
+  res: ServerResponse,
+  status: number,
+  body: unknown,
+  req?: IncomingMessage
+): void {
   res.statusCode = status;
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
   res.setHeader('Cache-Control', 'no-store');
+  if (req) {
+    applySecurityHeaders(req, res);
+  } else {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  }
   res.end(JSON.stringify(body));
 }

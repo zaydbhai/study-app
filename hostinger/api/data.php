@@ -137,7 +137,7 @@ function sanitize_portal_data(array $raw): array
     return $clean;
 }
 
-$session = extract_bearer_user();
+$session = extract_authenticated_user();
 if ($session === null) {
     send_json(401, ['error' => 'Authentication required.']);
 }
@@ -151,6 +151,10 @@ if ($method === 'GET') {
 }
 
 if ($method === 'POST') {
+    $csrfCheck = verify_csrf_and_origin($session);
+    if (empty($csrfCheck['ok'])) {
+        send_json((int) $csrfCheck['status'], ['error' => $csrfCheck['error']]);
+    }
     $body = read_json_body();
     $sanitized = sanitize_portal_data($body);
     with_store_lock(static function (array $store, callable $writeStore) use ($session, $sanitized): void {

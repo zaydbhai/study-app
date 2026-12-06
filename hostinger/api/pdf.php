@@ -6,7 +6,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'GET') {
     send_json(405, ['error' => 'Method not allowed.']);
 }
 
-$session = extract_bearer_user();
+$session = extract_authenticated_user();
 if ($session === null) {
     send_json(403, ['error' => 'Access Denied. Please log in through the portal.']);
 }
@@ -22,7 +22,7 @@ $safeName = preg_replace('/[^a-zA-Z0-9._-]/', '_', basename($filepath)) ?: 'pape
 header('Content-Type: application/pdf');
 header('Content-Length: ' . filesize($filepath));
 header('Content-Disposition: inline; filename="' . $safeName . '"');
-header('X-Content-Type-Options: nosniff');
 header('Cache-Control: private, max-age=3600');
+send_security_headers();
 readfile($filepath);
 exit;

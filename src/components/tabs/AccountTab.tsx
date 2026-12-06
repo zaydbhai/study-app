@@ -13,6 +13,7 @@ import {
   Volume2,
 } from 'lucide-react';
 import { playSound } from '../../utils/sound';
+import { apiFetch, setCsrfToken } from '../../utils/api';
 import type {
   AccentId,
   AccountPreferences,
@@ -31,7 +32,6 @@ async function safeReadJson<T>(res: Response): Promise<T | null> {
 }
 
 interface AccountTabProps {
-  token: string;
   account: AccountProfile;
   cache: UserPortalCache;
   onAccountUpdated: (updated: AccountProfile) => void;
@@ -59,7 +59,6 @@ const SUBJECT_CHOICES = [
 ];
 
 export const AccountTab: React.FC<AccountTabProps> = ({
-  token,
   account,
   cache,
   onAccountUpdated,
@@ -126,11 +125,10 @@ export const AccountTab: React.FC<AccountTabProps> = ({
     payload: Record<string, unknown>,
     successMsg: string
   ): Promise<boolean> => {
-    const res = await fetch('/api/account', {
+    const res = await apiFetch('/api/account', {
       method: 'PATCH',
       headers: {
         'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
       },
       body: JSON.stringify(payload),
     });
@@ -138,11 +136,15 @@ export const AccountTab: React.FC<AccountTabProps> = ({
     const data =
       (await safeReadJson<{
         account?: AccountProfile;
+        csrfToken?: string;
         emailChangePending?: boolean;
         deliveryMode?: 'email' | 'preview';
         previewVerifyUrl?: string;
         error?: string;
       }>(res)) || {};
+    if (data.csrfToken) {
+      setCsrfToken(data.csrfToken);
+    }
     if (!res.ok || !data.account) {
       if (data.account) onAccountUpdated(data.account);
       onNotify(data.error || `Could not update account (HTTP ${res.status}).`);
@@ -194,7 +196,7 @@ export const AccountTab: React.FC<AccountTabProps> = ({
     if (!account.pendingEmail) return;
     setResendingPending(true);
     try {
-      const res = await fetch('/api/auth', {
+      const res = await apiFetch('/api/auth', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -228,13 +230,16 @@ export const AccountTab: React.FC<AccountTabProps> = ({
       if (parsed.origin !== window.location.origin) return;
       const verifyToken = parsed.searchParams.get('verify_token');
       if (!verifyToken) return;
-      const res = await fetch('/api/auth', {
+      const res = await apiFetch('/api/auth', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'verify_email', token: verifyToken }),
       });
       const data =
-        (await safeReadJson<{ account?: AccountProfile; error?: string }>(res)) || {};
+        (await safeReadJson<{ account?: AccountProfile; csrfToken?: string; error?: string }>(res)) || {};
+      if (data.csrfToken) {
+        setCsrfToken(data.csrfToken);
+      }
       if (!res.ok || !data.account) {
         onNotify(data.error || 'Verification failed.');
         return;
@@ -254,8 +259,8 @@ export const AccountTab: React.FC<AccountTabProps> = ({
 
   const handleChangePassword = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (newPassword.length < 6) {
-      onNotify('New password must be at least 6 characters.');
+    if (newPassword.length < 8) {
+      onNotify('New password must be at least 8 characters.');
       return;
     }
     if (newPassword !== confirmNewPassword) {
@@ -303,11 +308,10 @@ export const AccountTab: React.FC<AccountTabProps> = ({
   const handleClearStudyData = async () => {
     setClearingData(true);
     try {
-      const res = await fetch('/api/account', {
+      const res = await apiFetch('/api/account', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({ action: 'clear_data' }),
       });
@@ -331,11 +335,10 @@ export const AccountTab: React.FC<AccountTabProps> = ({
     }
     setDeleting(true);
     try {
-      const res = await fetch('/api/account', {
+      const res = await apiFetch('/api/account', {
         method: 'DELETE',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({ password: deletePassword }),
       });
@@ -728,6 +731,8 @@ export const AccountTab: React.FC<AccountTabProps> = ({
                 </label>
                 <input
                   type="password"
+                  name="current-password"
+                  autoComplete="current-password"
                   value={currentPassword}
                   onChange={(e) => setCurrentPassword(e.target.value)}
                   className="w-full bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-300 dark:border-stone-700 text-sm rounded-lg px-3 py-2 text-stone-900 dark:text-stone-100 focus:outline-none focus:border-[var(--accent-solid)]"
@@ -739,6 +744,9 @@ export const AccountTab: React.FC<AccountTabProps> = ({
                 </label>
                 <input
                   type="password"
+                  name="new-password"
+                  autoComplete="new-password"
+                  placeholder="Min 8 characters"
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
                   className="w-full bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-300 dark:border-stone-700 text-sm rounded-lg px-3 py-2 text-stone-900 dark:text-stone-100 focus:outline-none focus:border-[var(--accent-solid)]"
@@ -750,6 +758,8 @@ export const AccountTab: React.FC<AccountTabProps> = ({
                 </label>
                 <input
                   type="password"
+                  name="confirm-new-password"
+                  autoComplete="new-password"
                   value={confirmNewPassword}
                   onChange={(e) => setConfirmNewPassword(e.target.value)}
                   className="w-full bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-300 dark:border-stone-700 text-sm rounded-lg px-3 py-2 text-stone-900 dark:text-stone-100 focus:outline-none focus:border-[var(--accent-solid)]"
@@ -843,6 +853,8 @@ export const AccountTab: React.FC<AccountTabProps> = ({
                 <div className="flex flex-col sm:flex-row gap-2.5">
                   <input
                     type="password"
+                    name="current-password"
+                    autoComplete="current-password"
                     placeholder="Enter your current password to confirm"
                     value={deletePassword}
                     onChange={(e) => setDeletePassword(e.target.value)}

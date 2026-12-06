@@ -2,7 +2,7 @@
 declare(strict_types=1);
 require_once __DIR__ . '/_common.php';
 
-$session = extract_bearer_user();
+$session = extract_authenticated_user();
 if ($session === null) {
     send_json(401, ['error' => 'Authentication required.']);
 }
@@ -19,8 +19,20 @@ if ($method === 'GET') {
     send_json(200, ['account' => sanitize_account_public($account)]);
 }
 
+$csrfCheck = verify_csrf_and_origin($session);
+if (empty($csrfCheck['ok'])) {
+    send_json((int) $csrfCheck['status'], ['error' => $csrfCheck['error']]);
+}
+
 if ($method === 'PATCH') {
     $body = read_json_body();
+    if (isset($body['newPassword']) && is_string($body['newPassword']) && $body['newPassword'] !== '') {
+        $pwCheck = validate_new_password_php($body['newPassword']);
+        if (empty($pwCheck['ok'])) {
+            send_json(400, ['error' => $pwCheck['error']]);
+        }
+    }
+
     $rawVerifyToken = null;
     $tokenHash = null;
     $expiresAt = time() + VERIFY_TOKEN_TTL_SEC;
@@ -106,15 +118,14 @@ if ($method === 'PATCH') {
             $account['preferences'] = sanitize_preferences($body['preferences'], $account['preferences'] ?? DEFAULT_PREFERENCES);
         }
 
+        $passwordChanged = false;
         if (isset($body['newPassword']) && is_string($body['newPassword']) && $body['newPassword'] !== '') {
             $currentPassword = isset($body['currentPassword']) && is_string($body['currentPassword']) ? $body['currentPassword'] : '';
             if (!verify_password_value($currentPassword, (string) ($account['passwordHash'] ?? ''))) {
                 return ['error' => 'Current password is incorrect.', 'status' => 403];
             }
-            if (strlen($body['newPassword']) < 6 || strlen($body['newPassword']) > 128) {
-                return ['error' => 'New password must be 6-128 characters.', 'status' => 400];
-            }
             $account['passwordHash'] = hash_password_value($body['newPassword']);
+            $passwordChanged = true;
         }
 
         $store['accountsById'][$account['id']] = $account;
@@ -124,11 +135,22 @@ if ($method === 'PATCH') {
             'ok' => true,
             'account' => $account,
             'pendingEmailTarget' => $pendingEmailTarget,
+            'passwordChanged' => $passwordChanged,
         ];
     });
 
     if (empty($result['ok'])) {
         send_json((int) ($result['status'] ?? 400), ['error' => $result['error'] ?? 'Update failed.']);
+    }
+
+    $rotatedCsrf = null;
+    if (!empty($result['passwordChanged'])) {
+        $uid = (string) $result['account']['id'];
+        revoke_user_sessions($uid);
+        $nextSess = issue_session_token($uid);
+        set_session_cookie($nextSess['rawToken']);
+        $rotatedCsrf = $nextSess['csrfToken'];
+        log_security_event('password_changed', 'sessions_regenerated', (string) $result['account']['email'], $uid);
     }
 
     $publicAccount = sanitize_account_public($result['account']);
@@ -141,10 +163,14 @@ if ($method === 'PATCH') {
             true
         );
         if (empty($delivery['ok'])) {
-            send_json(502, [
+            $errBody = [
                 'error' => $delivery['error'] ?? 'Could not deliver confirmation email.',
                 'account' => $publicAccount,
-            ]);
+            ];
+            if ($rotatedCsrf !== null) {
+                $errBody['csrfToken'] = $rotatedCsrf;
+            }
+            send_json(502, $errBody);
         }
         $resp = [
             'account' => $publicAccount,
@@ -154,10 +180,17 @@ if ($method === 'PATCH') {
         if ($delivery['deliveryMode'] === 'preview' && !empty($delivery['previewVerifyUrl'])) {
             $resp['previewVerifyUrl'] = $delivery['previewVerifyUrl'];
         }
+        if ($rotatedCsrf !== null) {
+            $resp['csrfToken'] = $rotatedCsrf;
+        }
         send_json(200, $resp);
     }
 
-    send_json(200, ['account' => $publicAccount]);
+    $resp = ['account' => $publicAccount];
+    if ($rotatedCsrf !== null) {
+        $resp['csrfToken'] = $rotatedCsrf;
+    }
+    send_json(200, $resp);
 }
 
 if ($method === 'POST') {
@@ -197,6 +230,7 @@ if ($method === 'DELETE') {
             }
         }
         $writeStore($store);
+        log_security_event('account_deleted', 'ok', $emailKey, (string) $session['userId']);
         return null;
     });
 
@@ -204,6 +238,7 @@ if ($method === 'DELETE') {
         send_json((int) $outcome['status'], ['error' => $outcome['error']]);
     }
 
+    clear_session_cookie();
     send_json(200, ['deleted' => true]);
 }
 

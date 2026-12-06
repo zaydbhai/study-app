@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Search, X } from 'lucide-react';
 import { playSound, unlockAudio, type SoundKind } from './utils/sound';
+import { apiFetch, clearCsrfToken, setCsrfToken } from './utils/api';
 import { AuthScreen } from './components/AuthScreen';
 import {
   LogScoreModal,
@@ -68,20 +69,22 @@ function toLocalDateKey(date: Date): string {
 }
 
 export default function App() {
-  const [authToken, setAuthToken] = useState<string | null>(null);
+  const [authenticated, setAuthenticated] = useState(false);
+  const [bootstrappingSession, setBootstrappingSession] = useState(true);
   const [account, setAccount] = useState<AccountProfile | null>(null);
   const [preLoginColorMode, setPreLoginColorMode] = useState<ColorMode>(() =>
     loadPreLoginTheme()
   );
   const [verifyingToken, setVerifyingToken] = useState(false);
   const [verifyError, setVerifyError] = useState('');
+  const [resetToken, setResetToken] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<PortalTab>('practice');
   const [searchQuery, setSearchQuery] = useState('');
 
   const [cache, setCache] = useState<UserPortalCache>({});
   const cacheRef = useRef<UserPortalCache>({});
   const elapsedStudySecRef = useRef(0);
-  const didCheckVerifyRef = useRef(false);
+  const didBootstrapRef = useRef(false);
   const [toast, setToast] = useState<string | null>(null);
 
   // Study timer
@@ -124,30 +127,26 @@ export default function App() {
   }, [account?.preferences.colorMode, account?.preferences.accent, preLoginColorMode]);
 
   const persistCache = useCallback(
-    (nextCache: UserPortalCache, tokenOverride?: string, userIdOverride?: string) => {
+    (nextCache: UserPortalCache, forceServerSync?: boolean, userIdOverride?: string) => {
       const uid = userIdOverride || account?.id;
-      const activeToken = tokenOverride || authToken;
       cacheRef.current = nextCache;
       setCache(nextCache);
       if (uid) saveLocalMirror(uid, nextCache);
-      if (activeToken) {
-        fetch('/api/data', {
+      if (forceServerSync ?? authenticated) {
+        apiFetch('/api/data', {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${activeToken}`,
-          },
+          headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(nextCache),
         }).catch(() => {
           // Local mirror already persisted
         });
       }
     },
-    [authToken, account?.id]
+    [authenticated, account?.id]
   );
 
   const applyDailyStreak = useCallback(
-    (loaded: UserPortalCache, token: string, userId: string) => {
+    (loaded: UserPortalCache, userId: string) => {
       const todayKey = toLocalDateKey(new Date());
       const todayLocale = new Date().toLocaleDateString();
       const lastActive = loaded.last_active;
@@ -168,7 +167,7 @@ export default function App() {
           last_active: todayKey,
           streak,
         };
-        persistCache(updated, token, userId);
+        persistCache(updated, true, userId);
       } else {
         cacheRef.current = loaded;
         setCache(loaded);
@@ -179,27 +178,25 @@ export default function App() {
   );
 
   const handleLoginSuccess = useCallback(
-    async (profile: AccountProfile, token: string) => {
+    async (profile: AccountProfile) => {
       setAccount(profile);
-      setAuthToken(token);
+      setAuthenticated(true);
       applyThemeToDocument(profile.preferences.colorMode, profile.preferences.accent);
       const localData = loadLocalMirror(profile.id);
 
       try {
-        const res = await fetch('/api/data', {
-          headers: { Authorization: `Bearer ${token}` },
-        });
+        const res = await apiFetch('/api/data');
         if (res.ok) {
           const serverData = (await res.json()) as UserPortalCache;
           const merged: UserPortalCache =
             Object.keys(serverData).length > 0 ? serverData : localData;
-          applyDailyStreak(merged, token, profile.id);
+          applyDailyStreak(merged, profile.id);
           return;
         }
       } catch {
         // Fallback to local mirror
       }
-      applyDailyStreak(localData, token, profile.id);
+      applyDailyStreak(localData, profile.id);
     },
     [applyDailyStreak]
   );
@@ -209,24 +206,27 @@ export default function App() {
       setVerifyingToken(true);
       setVerifyError('');
       try {
-        const res = await fetch('/api/auth', {
+        const res = await apiFetch('/api/auth', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ action: 'verify_email', token: verifyToken }),
         });
-        const data = (await res.json()) as {
+        const data = (await res.json().catch(() => ({}))) as {
           verified?: boolean;
-          token?: string;
+          csrfToken?: string;
           account?: AccountProfile;
           error?: string;
         };
-        if (!res.ok || !data.verified || !data.token || !data.account) {
+        if (!res.ok || !data.verified || !data.account) {
           const msg = data.error || 'Email verification link is invalid or expired.';
           setVerifyError(msg);
           notify(msg);
           return;
         }
-        await handleLoginSuccess(data.account, data.token);
+        if (data.csrfToken) {
+          setCsrfToken(data.csrfToken);
+        }
+        await handleLoginSuccess(data.account);
         notify('Email confirmed. Your study account is active.');
       } catch {
         setVerifyError('Unable to verify email right now.');
@@ -238,15 +238,49 @@ export default function App() {
   );
 
   useEffect(() => {
-    if (didCheckVerifyRef.current) return;
-    didCheckVerifyRef.current = true;
+    if (didBootstrapRef.current) return;
+    didBootstrapRef.current = true;
+
     const params = new URLSearchParams(window.location.search);
-    const token = params.get('verify_token');
-    if (token) {
+    const vToken = params.get('verify_token');
+    const rToken = params.get('reset_token');
+
+    if (vToken) {
       window.history.replaceState({}, '', window.location.pathname);
-      void handleVerifyEmailToken(token);
+      setBootstrappingSession(false);
+      void handleVerifyEmailToken(vToken);
+      return;
     }
-  }, [handleVerifyEmailToken]);
+
+    if (rToken) {
+      window.history.replaceState({}, '', window.location.pathname);
+      setResetToken(rToken);
+      setBootstrappingSession(false);
+      return;
+    }
+
+    // Restore HttpOnly cookie session if active
+    (async () => {
+      try {
+        const res = await apiFetch('/api/auth');
+        if (res.ok) {
+          const data = (await res.json().catch(() => ({}))) as {
+            authenticated?: boolean;
+            csrfToken?: string;
+            account?: AccountProfile;
+          };
+          if (data.authenticated && data.account) {
+            if (data.csrfToken) setCsrfToken(data.csrfToken);
+            await handleLoginSuccess(data.account);
+          }
+        }
+      } catch {
+        // Stay on auth screen
+      } finally {
+        setBootstrappingSession(false);
+      }
+    })();
+  }, [handleLoginSuccess, handleVerifyEmailToken]);
 
   const handleTogglePreLoginColorMode = () => {
     setPreLoginColorMode((prev) => {
@@ -261,41 +295,36 @@ export default function App() {
   };
 
   const resetToAuth = useCallback(() => {
-    if (authToken) {
-      fetch('/api/auth', {
+    if (authenticated) {
+      apiFetch('/api/auth', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${authToken}`,
-        },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'logout' }),
       }).catch(() => {
         // Ignore logout network errors
       });
     }
-    setAuthToken(null);
+    clearCsrfToken();
+    setAuthenticated(false);
     setAccount(null);
     setCache({});
     setTimerRunning(false);
     setTimerSeconds(0);
     setActiveTab('practice');
     applyThemeToDocument(preLoginColorMode, 'forest');
-  }, [authToken, preLoginColorMode]);
+  }, [authenticated, preLoginColorMode]);
 
   const handleToggleColorMode = async () => {
-    if (!account || !authToken) return;
+    if (!account || !authenticated) return;
     const nextMode: ColorMode =
       account.preferences.colorMode === 'light' ? 'dark' : 'light';
     const nextPrefs = { ...account.preferences, colorMode: nextMode };
     setAccount({ ...account, preferences: nextPrefs });
 
     try {
-      const res = await fetch('/api/account', {
+      const res = await apiFetch('/api/account', {
         method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${authToken}`,
-        },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ preferences: nextPrefs }),
       });
       if (res.ok) {
@@ -413,7 +442,15 @@ export default function App() {
     persistCache({ ...cache, topics: nextTopics });
   };
 
-  if (!authToken || !account) {
+  if (bootstrappingSession && !authenticated) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[#FAF8F4] dark:bg-[#0D1015] text-stone-500 text-xs font-mono">
+        Loading workspace...
+      </div>
+    );
+  }
+
+  if (!authenticated || !account) {
     return (
       <AuthScreen
         onSuccess={handleLoginSuccess}
@@ -423,6 +460,8 @@ export default function App() {
         verifyError={verifyError}
         onClearVerifyError={() => setVerifyError('')}
         onVerifyToken={handleVerifyEmailToken}
+        resetToken={resetToken}
+        onClearResetToken={() => setResetToken(null)}
       />
     );
   }
@@ -569,7 +608,6 @@ export default function App() {
 
         {activeTab === 'generator' && (
           <GeneratorTab
-            token={authToken}
             defaultSubjectCode={defaultSubject}
             onNotify={notify}
           />
@@ -577,7 +615,6 @@ export default function App() {
 
         {activeTab === 'account' && (
           <AccountTab
-            token={authToken}
             account={account}
             cache={cache}
             onAccountUpdated={(updated) => setAccount(updated)}
@@ -617,7 +654,6 @@ export default function App() {
       <PdfViewerModal
         filePath={pdfModal?.path || null}
         title={pdfModal?.title || ''}
-        token={authToken}
         onClose={() => setPdfModal(null)}
       />
 

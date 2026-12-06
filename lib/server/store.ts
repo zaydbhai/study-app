@@ -41,6 +41,9 @@ export interface UserAccountRecord {
   verificationTokenHash?: string;
   verificationExpiresAt?: number;
   verificationSentAt?: string;
+  resetTokenHash?: string;
+  resetExpiresAt?: number;
+  resetSentAt?: string;
   name: string;
   passwordHash: string;
   createdAt: string;
@@ -53,14 +56,30 @@ export interface UserAccountRecord {
 
 export interface SessionRecord {
   userId: string;
+  csrfSecret?: string;
   exp: number;
 }
 
-interface StorePayload {
+export interface RateLimitBucket {
+  count: number;
+  windowStart: number;
+  failures: number;
+  lockedUntil: number;
+  lastSentAt?: number;
+}
+
+export interface StepUpChallengeRecord {
+  answerHash: string;
+  exp: number;
+}
+
+export interface StorePayload {
   accountsById: Record<string, UserAccountRecord>;
   emailToId: Record<string, string>;
   userData: Record<string, PortalUserData>;
   sessionsByHash?: Record<string, SessionRecord>;
+  rateLimits?: Record<string, RateLimitBucket>;
+  challenges?: Record<string, StepUpChallengeRecord>;
 }
 
 export const DEFAULT_PREFERENCES: UserPreferences = {
@@ -89,13 +108,17 @@ export function withStoreLock<T>(task: () => Promise<T>): Promise<T> {
   return next;
 }
 
-function getLocalStorePath(): string {
+export function getStoreBaseDir(): string {
   const isReadOnlyVercel = Boolean(process.env.VERCEL);
   const baseDir = isReadOnlyVercel ? '/tmp' : path.resolve(process.cwd(), '.data');
   if (!fs.existsSync(baseDir)) {
     fs.mkdirSync(baseDir, { recursive: true });
   }
-  return path.join(baseDir, 'portal-store-v2.json');
+  return baseDir;
+}
+
+function getLocalStorePath(): string {
+  return path.join(getStoreBaseDir(), 'portal-store-v2.json');
 }
 
 function emptyStore(): StorePayload {
@@ -104,6 +127,26 @@ function emptyStore(): StorePayload {
     emailToId: {},
     userData: {},
     sessionsByHash: {},
+    rateLimits: {},
+    challenges: {},
+  };
+}
+
+function normalizeStore(parsed: Partial<StorePayload> | null | undefined): StorePayload {
+  if (!parsed || typeof parsed !== 'object') return emptyStore();
+  return {
+    accountsById:
+      parsed.accountsById && typeof parsed.accountsById === 'object' ? parsed.accountsById : {},
+    emailToId: parsed.emailToId && typeof parsed.emailToId === 'object' ? parsed.emailToId : {},
+    userData: parsed.userData && typeof parsed.userData === 'object' ? parsed.userData : {},
+    sessionsByHash:
+      parsed.sessionsByHash && typeof parsed.sessionsByHash === 'object'
+        ? parsed.sessionsByHash
+        : {},
+    rateLimits:
+      parsed.rateLimits && typeof parsed.rateLimits === 'object' ? parsed.rateLimits : {},
+    challenges:
+      parsed.challenges && typeof parsed.challenges === 'object' ? parsed.challenges : {},
   };
 }
 
@@ -120,12 +163,7 @@ async function kvGet(): Promise<StorePayload | null> {
       typeof json.result === 'string'
         ? (JSON.parse(json.result) as Partial<StorePayload>)
         : json.result;
-    return {
-      accountsById: parsed.accountsById || {},
-      emailToId: parsed.emailToId || {},
-      userData: parsed.userData || {},
-      sessionsByHash: parsed.sessionsByHash || {},
-    };
+    return normalizeStore(parsed);
   } catch {
     return null;
   }
@@ -157,16 +195,7 @@ export async function readStore(): Promise<StorePayload> {
     if (!fs.existsSync(filePath)) return emptyStore();
     const raw = fs.readFileSync(filePath, 'utf8');
     const parsed = JSON.parse(raw) as Partial<StorePayload>;
-    return {
-      accountsById:
-        parsed.accountsById && typeof parsed.accountsById === 'object' ? parsed.accountsById : {},
-      emailToId: parsed.emailToId && typeof parsed.emailToId === 'object' ? parsed.emailToId : {},
-      userData: parsed.userData && typeof parsed.userData === 'object' ? parsed.userData : {},
-      sessionsByHash:
-        parsed.sessionsByHash && typeof parsed.sessionsByHash === 'object'
-          ? parsed.sessionsByHash
-          : {},
-    };
+    return normalizeStore(parsed);
   } catch {
     return emptyStore();
   }

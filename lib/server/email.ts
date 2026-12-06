@@ -22,25 +22,17 @@ export function hasConfiguredEmailProvider(): boolean {
   return Boolean(resendKey || (smtpHost && smtpUser && smtpPass));
 }
 
-function buildVerificationEmailHtml(params: {
+function buildActionEmailHtml(params: {
   recipientName: string;
-  verifyUrl: string;
-  isEmailChange?: boolean;
+  actionUrl: string;
+  subject: string;
+  heading: string;
+  bodyLine: string;
+  ctaLabel: string;
+  expiryText: string;
 }): { subject: string; html: string; text: string } {
   const safeName = escapeHtml(params.recipientName || 'Student');
-  const safeUrl = escapeHtml(params.verifyUrl);
-
-  const subject = params.isEmailChange
-    ? 'Confirm your new email address — A-Level Study Hub'
-    : 'Confirm your email address — A-Level Study Hub';
-
-  const heading = params.isEmailChange
-    ? 'Confirm your new email address'
-    : 'Verify your study account email';
-
-  const bodyLine = params.isEmailChange
-    ? 'Click the button below to finish updating the email address on your A-Level Study Hub account.'
-    : 'Click the button below to verify your email address and unlock your A-Level Study Hub workspace.';
+  const safeUrl = escapeHtml(params.actionUrl);
 
   const html = `<!doctype html>
 <html>
@@ -49,23 +41,23 @@ function buildVerificationEmailHtml(params: {
       <tr>
         <td style="padding:28px 32px;border-bottom:1px solid #292524;">
           <p style="margin:0;font-size:11px;letter-spacing:0.14em;text-transform:uppercase;color:#A8A29E;">Cambridge AS &amp; A-Level Desk</p>
-          <h1 style="margin:8px 0 0;font-size:22px;line-height:1.3;color:#FAFAF9;">${heading}</h1>
+          <h1 style="margin:8px 0 0;font-size:22px;line-height:1.3;color:#FAFAF9;">${escapeHtml(params.heading)}</h1>
         </td>
       </tr>
       <tr>
         <td style="padding:28px 32px;">
           <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#E7E5E4;">Hi ${safeName},</p>
-          <p style="margin:0 0 24px;font-size:14px;line-height:1.6;color:#D6D3D1;">${bodyLine}</p>
+          <p style="margin:0 0 24px;font-size:14px;line-height:1.6;color:#D6D3D1;">${escapeHtml(params.bodyLine)}</p>
           <table role="presentation" cellspacing="0" cellpadding="0">
             <tr>
               <td style="border-radius:8px;background-color:#10B981;">
                 <a href="${safeUrl}" target="_blank" rel="noopener noreferrer" style="display:inline-block;padding:12px 24px;font-size:14px;font-weight:700;color:#052E16;text-decoration:none;border-radius:8px;">
-                  Confirm Email Address
+                  ${escapeHtml(params.ctaLabel)}
                 </a>
               </td>
             </tr>
           </table>
-          <p style="margin:24px 0 6px;font-size:12px;color:#A8A29E;">Or paste this confirmation link in your browser (expires in 24 hours):</p>
+          <p style="margin:24px 0 6px;font-size:12px;color:#A8A29E;">Or paste this single-use link in your browser (${escapeHtml(params.expiryText)}):</p>
           <p style="margin:0;font-size:12px;word-break:break-all;color:#34D399;">
             <a href="${safeUrl}" style="color:#34D399;">${safeUrl}</a>
           </p>
@@ -80,19 +72,18 @@ function buildVerificationEmailHtml(params: {
   </body>
 </html>`;
 
-  const text = `${heading}\n\nHi ${params.recipientName || 'Student'},\n\n${bodyLine}\n\nConfirm here (expires in 24 hours): ${params.verifyUrl}\n`;
+  const text = `${params.heading}\n\nHi ${params.recipientName || 'Student'},\n\n${params.bodyLine}\n\nLink (${params.expiryText}): ${params.actionUrl}\n`;
 
-  return { subject, html, text };
+  return { subject: params.subject, html, text };
 }
 
-export async function sendVerificationEmail(params: {
+async function sendHtmlEmail(params: {
   to: string;
-  recipientName: string;
-  verifyUrl: string;
-  isEmailChange?: boolean;
+  subject: string;
+  html: string;
+  text: string;
+  fallbackPreviewUrl: string;
 }): Promise<EmailDeliveryResult> {
-  const { subject, html, text } = buildVerificationEmailHtml(params);
-
   const resendKey = process.env.RESEND_API_KEY?.trim();
   const fromAddress =
     process.env.EMAIL_FROM?.trim() ||
@@ -110,9 +101,9 @@ export async function sendVerificationEmail(params: {
         body: JSON.stringify({
           from: fromAddress,
           to: [params.to],
-          subject,
-          html,
-          text,
+          subject: params.subject,
+          html: params.html,
+          text: params.text,
         }),
       });
 
@@ -150,21 +141,77 @@ export async function sendVerificationEmail(params: {
       await transporter.sendMail({
         from: fromAddress,
         to: params.to,
-        subject,
-        html,
-        text,
+        subject: params.subject,
+        html: params.html,
+        text: params.text,
       });
 
       return { ok: true, deliveryMode: 'email' };
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : 'SMTP delivery failed.';
-      return { ok: false, error: `Could not send verification email: ${message}` };
+      return { ok: false, error: `Could not send email: ${message}` };
     }
   }
 
   return {
     ok: true,
     deliveryMode: 'preview',
-    previewVerifyUrl: params.verifyUrl,
+    previewVerifyUrl: params.fallbackPreviewUrl,
   };
+}
+
+export async function sendVerificationEmail(params: {
+  to: string;
+  recipientName: string;
+  verifyUrl: string;
+  isEmailChange?: boolean;
+}): Promise<EmailDeliveryResult> {
+  const { subject, html, text } = buildActionEmailHtml({
+    recipientName: params.recipientName,
+    actionUrl: params.verifyUrl,
+    subject: params.isEmailChange
+      ? 'Confirm your new email address — A-Level Study Hub'
+      : 'Confirm your email address — A-Level Study Hub',
+    heading: params.isEmailChange
+      ? 'Confirm your new email address'
+      : 'Verify your study account email',
+    bodyLine: params.isEmailChange
+      ? 'Click the button below to finish updating the email address on your A-Level Study Hub account.'
+      : 'Click the button below to verify your email address and unlock your A-Level Study Hub workspace.',
+    ctaLabel: 'Confirm Email Address',
+    expiryText: 'expires in 24 hours',
+  });
+
+  return sendHtmlEmail({
+    to: params.to,
+    subject,
+    html,
+    text,
+    fallbackPreviewUrl: params.verifyUrl,
+  });
+}
+
+export async function sendPasswordResetEmail(params: {
+  to: string;
+  recipientName: string;
+  resetUrl: string;
+}): Promise<EmailDeliveryResult> {
+  const { subject, html, text } = buildActionEmailHtml({
+    recipientName: params.recipientName,
+    actionUrl: params.resetUrl,
+    subject: 'Reset your password — A-Level Study Hub',
+    heading: 'Reset your password',
+    bodyLine:
+      'We received a request to reset the password for your A-Level Study Hub account. Click the button below to choose a new password.',
+    ctaLabel: 'Reset Password',
+    expiryText: 'expires in 30 minutes',
+  });
+
+  return sendHtmlEmail({
+    to: params.to,
+    subject,
+    html,
+    text,
+    fallbackPreviewUrl: params.resetUrl,
+  });
 }

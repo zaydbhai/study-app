@@ -11,10 +11,10 @@ import {
 } from 'lucide-react';
 import { GENERATOR_TOPICS, PAPER_COMPONENTS } from '../../data/studyData';
 import type { QuestionItem } from '../../types/portal';
+import { apiFetch } from '../../utils/api';
 import { AuthenticatedImage } from '../Modals';
 
 interface GeneratorTabProps {
-  token: string;
   defaultSubjectCode?: string;
   onNotify: (msg: string) => void;
 }
@@ -32,7 +32,6 @@ function loadCompletedIds(): string[] {
 }
 
 export const GeneratorTab: React.FC<GeneratorTabProps> = ({
-  token,
   defaultSubjectCode,
   onNotify,
 }) => {
@@ -123,9 +122,7 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
         component
       )}&topic=${encodeURIComponent(topic)}`;
 
-      const response = await fetch(url, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const response = await apiFetch(url);
 
       if (!response.ok) {
         onNotify('Could not load questions from /api/questions.');
@@ -409,7 +406,6 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
                     <AuthenticatedImage
                       filePath={q.q_image_path || ''}
                       alt={`Question ${qNum}`}
-                      token={token}
                       zoomable
                     />
                   </div>
@@ -424,7 +420,6 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
                           <AuthenticatedImage
                             filePath={q.ms_image_path}
                             alt={`Mark Scheme ${qNum}`}
-                            token={token}
                             zoomable
                           />
                         </div>
@@ -510,7 +505,6 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
                     <AuthenticatedImage
                       filePath={q.ms_image_path}
                       alt={`Mark Scheme ${idx + 1}`}
-                      token={token}
                       className="max-w-2xl mx-auto"
                     />
                   ) : q.answer ? (

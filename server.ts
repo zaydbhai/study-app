@@ -10,6 +10,7 @@ import dataHandler from './api/data';
 import imageHandler from './api/image';
 import pdfHandler from './api/pdf';
 import questionsHandler from './api/questions';
+import { applySecurityHeaders } from './lib/server/auth';
 
 async function startServer() {
   const app = express();
@@ -17,6 +18,11 @@ async function startServer() {
   const PORT = 3000;
   const hmrDisabled = process.env.DISABLE_HMR === 'true';
 
+  app.set('trust proxy', 1);
+  app.use((req, res, next) => {
+    applySecurityHeaders(req, res);
+    next();
+  });
   app.use(express.json({ limit: '2mb' }));
 
   const runHandler = (

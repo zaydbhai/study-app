@@ -6,7 +6,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'GET') {
     send_json(405, ['error' => 'Method not allowed.']);
 }
 
-$session = extract_bearer_user();
+$session = extract_authenticated_user();
 if ($session === null) {
     send_json(401, ['error' => 'Authentication required.']);
 }

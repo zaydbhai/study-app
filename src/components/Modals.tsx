@@ -2,12 +2,12 @@ import React, { useEffect, useState } from 'react';
 import { CheckCircle2, Download, FileText, TriangleAlert, X } from 'lucide-react';
 import { MCQ_DATABASE } from '../data/mcqDatabase';
 import type { RichNote } from '../types/portal';
+import { apiFetch } from '../utils/api';
 
 /* ==================== AUTHENTICATED IMAGE ==================== */
 interface AuthenticatedImageProps {
   filePath: string;
   alt: string;
-  token: string;
   className?: string;
   zoomable?: boolean;
 }
@@ -15,7 +15,6 @@ interface AuthenticatedImageProps {
 export const AuthenticatedImage: React.FC<AuthenticatedImageProps> = ({
   filePath,
   alt,
-  token,
   className = '',
   zoomable = false,
 }) => {
@@ -34,9 +33,7 @@ export const AuthenticatedImage: React.FC<AuthenticatedImageProps> = ({
       return;
     }
 
-    fetch(`/api/image?file=${encodeURIComponent(filePath)}`, {
-      headers: { Authorization: `Bearer ${token}` },
-    })
+    apiFetch(`/api/image?file=${encodeURIComponent(filePath)}`)
       .then((res) => {
         if (!res.ok) throw new Error('Not found');
         return res.blob();
@@ -54,7 +51,7 @@ export const AuthenticatedImage: React.FC<AuthenticatedImageProps> = ({
       active = false;
       if (currentUrl) URL.revokeObjectURL(currentUrl);
     };
-  }, [filePath, token]);
+  }, [filePath]);
 
   if (error) {
     return (
@@ -97,14 +94,12 @@ export const AuthenticatedImage: React.FC<AuthenticatedImageProps> = ({
 interface PdfViewerModalProps {
   filePath: string | null;
   title: string;
-  token: string;
   onClose: () => void;
 }
 
 export const PdfViewerModal: React.FC<PdfViewerModalProps> = ({
   filePath,
   title,
-  token,
   onClose,
 }) => {
   const [blobUrl, setBlobUrl] = useState<string | null>(null);
@@ -119,9 +114,7 @@ export const PdfViewerModal: React.FC<PdfViewerModalProps> = ({
     setError('');
     setBlobUrl(null);
 
-    fetch(`/api/pdf?file=${encodeURIComponent(filePath)}`, {
-      headers: { Authorization: `Bearer ${token}` },
-    })
+    apiFetch(`/api/pdf?file=${encodeURIComponent(filePath)}`)
       .then(async (res) => {
         if (!res.ok) {
           const payload = (await res.json().catch(() => ({}))) as { error?: string };
@@ -147,7 +140,7 @@ export const PdfViewerModal: React.FC<PdfViewerModalProps> = ({
       active = false;
       if (currentUrl) URL.revokeObjectURL(currentUrl);
     };
-  }, [filePath, token]);
+  }, [filePath]);
 
   if (!filePath) return null;
 

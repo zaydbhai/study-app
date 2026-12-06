@@ -1,5 +1,10 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { extractBearerUser, readJsonBody, sendJson } from '../lib/server/auth';
+import {
+  extractAuthenticatedUser,
+  readJsonBody,
+  sendJson,
+  verifyCsrfAndOrigin,
+} from '../lib/server/auth';
 import { getUserData, saveUserData, type PortalUserData } from '../lib/server/store';
 
 function sanitizePortalData(raw: Record<string, unknown>): PortalUserData {
@@ -13,7 +18,10 @@ function sanitizePortalData(raw: Record<string, unknown>): PortalUserData {
         id: typeof item.id === 'number' ? item.id : Date.now(),
         name: typeof item.name === 'string' ? item.name.slice(0, 200) : 'Untitled Paper',
         marks: typeof item.marks === 'number' && Number.isFinite(item.marks) ? item.marks : 0,
-        total: typeof item.total === 'number' && Number.isFinite(item.total) && item.total > 0 ? item.total : 1,
+        total:
+          typeof item.total === 'number' && Number.isFinite(item.total) && item.total > 0
+            ? item.total
+            : 1,
         notes: typeof item.notes === 'string' ? item.notes.slice(0, 1000) : '',
         date: typeof item.date === 'string' ? item.date.slice(0, 40) : '',
       }));
@@ -105,7 +113,10 @@ function sanitizePortalData(raw: Record<string, unknown>): PortalUserData {
             id: typeof item.id === 'number' ? item.id : Date.now(),
             name: typeof item.name === 'string' ? item.name.slice(0, 200) : '',
             marks: typeof item.marks === 'number' && Number.isFinite(item.marks) ? item.marks : 0,
-            total: typeof item.total === 'number' && Number.isFinite(item.total) && item.total > 0 ? item.total : 1,
+            total:
+              typeof item.total === 'number' && Number.isFinite(item.total) && item.total > 0
+                ? item.total
+                : 1,
             notes: typeof item.notes === 'string' ? item.notes.slice(0, 500) : '',
             date: typeof item.date === 'string' ? item.date.slice(0, 40) : '',
           }));
@@ -121,25 +132,30 @@ export default async function handler(
   req: IncomingMessage & { body?: unknown },
   res: ServerResponse
 ): Promise<void> {
-  const sessionUser = await extractBearerUser(req);
+  const sessionUser = await extractAuthenticatedUser(req);
   if (!sessionUser) {
-    sendJson(res, 401, { error: 'Authentication required.' });
+    sendJson(res, 401, { error: 'Authentication required.' }, req);
     return;
   }
 
   if (req.method === 'GET') {
     const data = await getUserData(sessionUser.userId);
-    sendJson(res, 200, data);
+    sendJson(res, 200, data, req);
     return;
   }
 
   if (req.method === 'POST') {
+    const csrfCheck = verifyCsrfAndOrigin(req, sessionUser);
+    if (!csrfCheck.ok) {
+      sendJson(res, csrfCheck.status, { error: csrfCheck.error }, req);
+      return;
+    }
     const body = await readJsonBody(req);
     const sanitized = sanitizePortalData(body);
     await saveUserData(sessionUser.userId, sanitized);
-    sendJson(res, 200, { ok: true });
+    sendJson(res, 200, { ok: true }, req);
     return;
   }
 
-  sendJson(res, 405, { error: 'Method not allowed.' });
+  sendJson(res, 405, { error: 'Method not allowed.' }, req);
 }

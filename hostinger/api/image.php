@@ -6,7 +6,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'GET') {
     send_json(405, ['error' => 'Method not allowed.']);
 }
 
-$session = extract_bearer_user();
+$session = extract_authenticated_user();
 if ($session === null) {
     send_json(403, ['error' => 'Access Denied. Please log in through the portal.']);
 }
@@ -20,7 +20,7 @@ if (isset($resolved['error'])) {
 $filepath = (string) $resolved['filepath'];
 header('Content-Type: ' . $resolved['mimeType']);
 header('Content-Length: ' . filesize($filepath));
-header('X-Content-Type-Options: nosniff');
 header('Cache-Control: private, max-age=3600');
+send_security_headers();
 readfile($filepath);
 exit;

@@ -781,26 +781,33 @@ function send_smtp_email_php(string $host, int $port, string $user, string $pass
     $cleanSubject = str_replace(["\r", "\n"], '', $subject);
     $cleanFromHeader = str_replace(["\r", "\n"], '', $fromHeader);
     $cleanTo = str_replace(["\r", "\n"], '', $to);
-    $msgDomain = preg_replace('/[^a-zA-Z0-9.-]/', '', (string) ($_SERVER['HTTP_HOST'] ?? 'localhost')) ?: 'localhost';
-    $messageId = '<' . bin2hex(random_bytes(12)) . '@' . $msgDomain . '>';
+    $atPos = strpos($fromEmail, '@');
+    $senderDomain = ($atPos !== false ? substr($fromEmail, $atPos + 1) : '') ?: 'localhost';
+    $senderDomain = preg_replace('/[^a-zA-Z0-9.-]/', '', $senderDomain) ?: 'localhost';
+    $messageId = '<' . bin2hex(random_bytes(12)) . '@' . $senderDomain . '>';
+
+    $encodedText = rtrim(chunk_split(base64_encode(str_replace(["\r\n", "\r", "\n"], "\r\n", $text)), 76, "\r\n"));
+    $encodedHtml = rtrim(chunk_split(base64_encode($html), 76, "\r\n"));
+
     $bodyContent = "Date: " . gmdate('r') . "\r\n"
         . "Message-ID: {$messageId}\r\n"
         . "From: {$cleanFromHeader}\r\n"
+        . "Reply-To: {$cleanFromHeader}\r\n"
         . "To: <{$cleanTo}>\r\n"
         . "Subject: {$cleanSubject}\r\n"
         . "MIME-Version: 1.0\r\n"
         . "Content-Type: multipart/alternative; boundary=\"{$boundary}\"\r\n\r\n"
         . "--{$boundary}\r\n"
-        . "Content-Type: text/plain; charset=UTF-8\r\n\r\n"
-        . $text . "\r\n\r\n"
+        . "Content-Type: text/plain; charset=UTF-8\r\n"
+        . "Content-Transfer-Encoding: base64\r\n\r\n"
+        . $encodedText . "\r\n\r\n"
         . "--{$boundary}\r\n"
-        . "Content-Type: text/html; charset=UTF-8\r\n\r\n"
-        . $html . "\r\n\r\n"
+        . "Content-Type: text/html; charset=UTF-8\r\n"
+        . "Content-Transfer-Encoding: base64\r\n\r\n"
+        . $encodedHtml . "\r\n\r\n"
         . "--{$boundary}--";
 
-    $normalizedBody = str_replace(["\r\n", "\r", "\n"], "\r\n", $bodyContent);
-    $dotStuffed = preg_replace('/^\./m', '..', $normalizedBody);
-    fwrite($fp, $dotStuffed . "\r\n.\r\n");
+    fwrite($fp, $bodyContent . "\r\n.\r\n");
     if (!smtp_expect($fp, [250], $smtpReply)) {
         fclose($fp);
         return ['ok' => false, 'error' => 'SMTP message rejected: ' . $smtpReply];

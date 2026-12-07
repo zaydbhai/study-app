@@ -24,7 +24,7 @@ interface SplitSolverModalProps {
   onOpenLog: (paperName: string) => void;
 }
 
-type RightPaneKind = 'ms' | 'er' | 'gt';
+type RightPaneKind = 'ms' | 'er' | 'gt' | 'ins' | 'ci';
 
 function formatElapsed(sec: number): string {
   const m = Math.floor(sec / 60);
@@ -55,6 +55,8 @@ export const SplitSolverModal: React.FC<SplitSolverModalProps> = ({
     if (!group) return [] as Array<{ kind: RightPaneKind; label: string; doc: PaperDocRef }>;
     const tabs: Array<{ kind: RightPaneKind; label: string; doc: PaperDocRef }> = [];
     if (group.ms) tabs.push({ kind: 'ms', label: 'Mark Scheme', doc: group.ms });
+    if (group.ins) tabs.push({ kind: 'ins', label: 'Insert', doc: group.ins });
+    if (group.ci) tabs.push({ kind: 'ci', label: 'Conf. Instructions', doc: group.ci });
     if (group.er) tabs.push({ kind: 'er', label: 'Examiner Report', doc: group.er });
     if (group.gt) tabs.push({ kind: 'gt', label: 'Thresholds', doc: group.gt });
     return tabs;
@@ -74,9 +76,11 @@ export const SplitSolverModal: React.FC<SplitSolverModalProps> = ({
 
     if (group) {
       if (group.ms) setRightKind('ms');
+      else if (group.ins) setRightKind('ins');
+      else if (group.ci) setRightKind('ci');
       else if (group.er) setRightKind('er');
       else if (group.gt) setRightKind('gt');
-      setShowRightPane(Boolean(group.ms || group.er || group.gt));
+      setShowRightPane(Boolean(group.ms || group.ins || group.ci || group.er || group.gt));
     }
 
     return () => {

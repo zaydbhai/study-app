@@ -8,6 +8,7 @@
     "build": "vite build",
     "build:hostinger": "vite build && node scripts/build-hostinger.mjs",
     "categorize:questions": "tsx scripts/categorize-questions.ts",
+    "parse:papers": "python3 scripts/parse_papers.py",
     "start": "tsx server.ts",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js hostinger-upload",

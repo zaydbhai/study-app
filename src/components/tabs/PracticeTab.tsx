@@ -14,6 +14,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { evaluateCambridgeGrade } from '../../data/gradeThresholds';
+import { SUBJECT_NAMES } from '../../data/subjects';
 import type { FlaggedPaper, GroupedPaperItem, PaperLog, RecentPaper } from '../../types/portal';
 import { apiFetch } from '../../utils/api';
 
@@ -48,6 +49,7 @@ interface ScannedPaperItem {
   vCode: string;
   isP1: boolean;
   isChemOrPhys: boolean;
+  isMcq?: boolean;
 }
 
 interface PapersApiResponse {
@@ -69,11 +71,7 @@ interface PapersApiResponse {
 }
 
 const SUBJECT_LABELS: Record<string, string> = {
-  '9701': 'Chemistry (9701)',
-  '9702': 'Physics (9702)',
-  '9709': 'Mathematics (9709)',
-  '9608': 'Computer Science (9608)',
-  '9618': 'Computer Science (9618)',
+  ...SUBJECT_NAMES,
   other: 'Other / General',
 };
 
@@ -81,6 +79,7 @@ const SESSION_LABELS: Record<string, string> = {
   Spring: 'Spring (Feb/Mar)',
   Summer: 'Summer (May/June)',
   Winter: 'Winter (Oct/Nov)',
+  Specimen: 'Specimen',
 };
 
 const PAGE_SIZE = 12;
@@ -110,11 +109,18 @@ export const PracticeTab: React.FC<PracticeTabProps> = ({
   const [papers, setPapers] = useState<ScannedPaperItem[]>([]);
   const [groupedPapers, setGroupedPapers] = useState<GroupedPaperItem[]>([]);
   const [facets, setFacets] = useState<NonNullable<PapersApiResponse['facets']>>({
-    subjects: ['9701', '9702', '9709', '9608'],
+    subjects: ['9709', '9702', '9701', '9700', '9708', '9609', '9706', '9618', '9608', '9231'],
     years: [],
     sessions: ['Spring', 'Summer', 'Winter'],
     variants: ['1', '2', '3'],
-    categories: ['Question Papers', 'Mark Schemes', 'Examiner Reports', 'Grade Thresholds'],
+    categories: [
+      'Question Papers',
+      'Mark Schemes',
+      'Examiner Reports',
+      'Grade Thresholds',
+      'Inserts',
+      'Confidential Instructions',
+    ],
   });
   const [totalIndexed, setTotalIndexed] = useState(0);
   const [totalMatched, setTotalMatched] = useState(0);
@@ -577,7 +583,7 @@ export const PracticeTab: React.FC<PracticeTabProps> = ({
         ) : viewMode === 'grouped' ? (
           visibleGroups.map((g) => {
             const isFlagged = flagged.some((f) => f.code === g.code);
-            const hasMcqSolver = g.isChemOrPhys && g.isP1;
+            const hasMcqSolver = Boolean(g.isMcq ?? (g.isChemOrPhys && g.isP1));
             const paperLogs = logs.filter(
               (l) =>
                 l.name === g.name ||
@@ -605,7 +611,7 @@ export const PracticeTab: React.FC<PracticeTabProps> = ({
                 })
               : null;
 
-            const hasSplitPair = Boolean(g.qp && (g.ms || g.er || g.gt));
+            const hasSplitPair = Boolean(g.qp && (g.ms || g.er || g.gt || g.ins || g.ci));
             const logTargetName =
               g.subject && g.subject !== 'other' ? `${g.name} · ${g.subject}` : g.name;
 
@@ -706,6 +712,28 @@ export const PracticeTab: React.FC<PracticeTabProps> = ({
                     </button>
                   )}
 
+                  {g.ins && (
+                    <button
+                      type="button"
+                      title="Open Insert PDF"
+                      onClick={() => onOpenPdf(g.ins!.fullPath, g.ins!.name, g.ins!.code)}
+                      className="px-2.5 py-1.5 bg-[#FAF8F4] dark:bg-[#1B1F27] border border-stone-300 dark:border-stone-700 hover:border-[var(--accent-solid)] text-stone-700 dark:text-stone-300 text-xs font-mono font-semibold rounded-lg cursor-pointer"
+                    >
+                      IN
+                    </button>
+                  )}
+
+                  {g.ci && (
+                    <button
+                      type="button"
+                      title="Open Confidential Instructions PDF"
+                      onClick={() => onOpenPdf(g.ci!.fullPath, g.ci!.name, g.ci!.code)}
+                      className="px-2.5 py-1.5 bg-[#FAF8F4] dark:bg-[#1B1F27] border border-stone-300 dark:border-stone-700 hover:border-[var(--accent-solid)] text-stone-700 dark:text-stone-300 text-xs font-mono font-semibold rounded-lg cursor-pointer"
+                    >
+                      CI
+                    </button>
+                  )}
+
                   {hasMcqSolver && (
                     <button
                       type="button"
@@ -732,7 +760,7 @@ export const PracticeTab: React.FC<PracticeTabProps> = ({
         ) : (
           visiblePapers.map((p) => {
             const isFlagged = flagged.some((f) => f.code === p.code);
-            const hasMcqSolver = p.isChemOrPhys && p.isP1;
+            const hasMcqSolver = Boolean(p.isMcq ?? (p.isChemOrPhys && p.isP1));
             const paperLogs = logs.filter((l) => l.name === p.name || l.name.includes(p.code));
             let bestLog: PaperLog | null = null;
             let maxPct = -1;

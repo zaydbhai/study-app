@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { playSound } from '../../utils/sound';
 import { apiFetch, setCsrfToken } from '../../utils/api';
+import { SUBJECT_CATALOG } from '../../data/subjects';
 import type {
   AccentId,
   AccountPreferences,
@@ -52,13 +53,7 @@ const ACCENT_OPTIONS: Array<{ id: AccentId; label: string; swatch: string }> = [
   { id: 'plum', label: 'Plum', swatch: '#6d28d9' },
 ];
 
-const SUBJECT_CHOICES = [
-  { code: '9701', label: 'Chemistry (9701)' },
-  { code: '9702', label: 'Physics (9702)' },
-  { code: '9709', label: 'Mathematics (9709)' },
-  { code: '9608', label: 'Computer Science (9608)' },
-  { code: '9618', label: 'Computer Science (9618)' },
-];
+const SUBJECT_CHOICES = SUBJECT_CATALOG.map((s) => ({ code: s.code, label: s.label }));
 
 export const AccountTab: React.FC<AccountTabProps> = ({
   account,

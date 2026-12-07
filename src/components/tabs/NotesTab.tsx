@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, ArrowRight, BookOpen, ExternalLink, FileText, Globe, Loader2, Search, X } from 'lucide-react';
-import { SUBJECT_NAMES } from '../../data/gradeThresholds';
+import { SUBJECT_CATALOG } from '../../data/subjects';
 import { RICH_NOTES } from '../../data/studyData';
 import type { RichNote } from '../../types/portal';
 import { apiFetch } from '../../utils/api';
@@ -16,6 +16,7 @@ interface OpenNoteChapter {
   shortTitle: string;
   url: string;
   source: string;
+  provider?: 'wikibooks' | 'wikipedia';
 }
 
 interface OpenNoteContent {
@@ -328,25 +329,29 @@ export const NotesTab: React.FC<NotesTabProps> = ({
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5">
-            {(['9701', '9702', '9709', '9608', '9618'] as const).map((code) => (
-              <button
-                key={code}
-                type="button"
-                onClick={() => {
-                  setOpenSubject(code);
-                  setOpenSearchResults(null);
-                  setChapterPage(0);
-                }}
-                className={`px-3 py-1.5 rounded-lg border text-xs font-semibold whitespace-nowrap cursor-pointer ${
-                  openSubject === code
-                    ? 'bg-[var(--accent-solid)] text-[var(--accent-fg)] border-transparent'
-                    : 'bg-[#FAF8F4] dark:bg-[#0D1015] border-stone-200 dark:border-stone-800 text-stone-700 dark:text-stone-300'
-                }`}
-              >
-                {code} · {SUBJECT_NAMES[code] || code}
-              </button>
-            ))}
+          <div className="flex items-center gap-2 shrink-0">
+            <label
+              htmlFor="notes-open-subject"
+              className="text-xs font-medium text-stone-600 dark:text-stone-400 whitespace-nowrap"
+            >
+              Subject:
+            </label>
+            <select
+              id="notes-open-subject"
+              value={openSubject}
+              onChange={(e) => {
+                setOpenSubject(e.target.value);
+                setOpenSearchResults(null);
+                setChapterPage(0);
+              }}
+              className="bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-300 dark:border-stone-700 text-xs font-semibold rounded-lg px-3 py-1.5 text-stone-900 dark:text-stone-100 focus:outline-none focus:border-[var(--accent-solid)]"
+            >
+              {SUBJECT_CATALOG.map((s) => (
+                <option key={s.code} value={s.code}>
+                  {s.label}
+                </option>
+              ))}
+            </select>
           </div>
         </div>
 
@@ -447,7 +452,7 @@ export const NotesTab: React.FC<NotesTabProps> = ({
                 <button
                   key={chap.title}
                   type="button"
-                  onClick={() => void handleOpenArticle(chap.title, 'wikibooks')}
+                  onClick={() => void handleOpenArticle(chap.title, chap.provider || 'wikibooks')}
                   className="p-3.5 bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-200 dark:border-stone-800 hover:border-[var(--accent-solid)] rounded-lg text-left flex flex-col justify-between gap-2 cursor-pointer transition-colors"
                 >
                   <p className="text-xs font-semibold text-stone-900 dark:text-stone-100 leading-snug">

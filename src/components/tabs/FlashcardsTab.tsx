@@ -13,7 +13,7 @@ import {
   Search,
   Shuffle,
 } from 'lucide-react';
-import { SUBJECT_NAMES } from '../../data/gradeThresholds';
+import { SUBJECT_CATALOG } from '../../data/subjects';
 import { OPEN_FLASHCARD_DECKS } from '../../data/openStudyTopics';
 import type { FlashcardProgressEntry } from '../../types/portal';
 import { apiFetch } from '../../utils/api';
@@ -264,26 +264,32 @@ export const FlashcardsTab: React.FC<FlashcardsTabProps> = ({
       {/* Subject & Deck Bar */}
       <div className="bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 rounded-xl p-4 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-1.5">
-            {(['9701', '9702', '9709', '9608', '9618'] as const).map((code) => (
-              <button
-                key={code}
-                type="button"
-                onClick={() => {
-                  setSubject(code);
-                  setCurrentIdx(0);
-                  setFlipped(false);
-                  setShuffledOrder(null);
-                }}
-                className={`px-3 py-1.5 rounded-lg border text-xs font-semibold whitespace-nowrap cursor-pointer ${
-                  subject === code
-                    ? 'bg-[var(--accent-solid)] text-[var(--accent-fg)] border-transparent'
-                    : 'bg-[#FAF8F4] dark:bg-[#0D1015] border-stone-200 dark:border-stone-800 text-stone-700 dark:text-stone-300'
-                }`}
-              >
-                {code} · {SUBJECT_NAMES[code] || code}
-              </button>
-            ))}
+          <div className="flex items-center gap-2.5">
+            <label
+              htmlFor="flashcards-subject-select"
+              className="text-xs font-medium text-stone-600 dark:text-stone-400 whitespace-nowrap"
+            >
+              Subject:
+            </label>
+            <select
+              id="flashcards-subject-select"
+              value={subject}
+              onChange={(e) => {
+                setSubject(e.target.value);
+                setCurrentIdx(0);
+                setFlipped(false);
+                setShuffledOrder(null);
+              }}
+              className="bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-300 dark:border-stone-700 text-xs font-semibold rounded-lg px-3 py-1.5 text-stone-900 dark:text-stone-100 focus:outline-none focus:border-[var(--accent-solid)]"
+            >
+              {SUBJECT_CATALOG.filter((s) =>
+                OPEN_FLASHCARD_DECKS.some((d) => d.subjectCode === s.code)
+              ).map((s) => (
+                <option key={s.code} value={s.code}>
+                  {s.label}
+                </option>
+              ))}
+            </select>
           </div>
 
           <label className="inline-flex items-center gap-2 text-xs text-stone-700 dark:text-stone-300 cursor-pointer">

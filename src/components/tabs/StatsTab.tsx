@@ -32,6 +32,7 @@ import {
   parsePaperIdentity,
   SUBJECT_NAMES,
 } from '../../data/gradeThresholds';
+import { SUBJECT_CATALOG } from '../../data/subjects';
 import { getLetterGrade } from '../../data/studyData';
 import type {
   FlaggedPaper,
@@ -592,9 +593,9 @@ export const StatsTab: React.FC<StatsTabProps> = ({
                 aria-label="Heatmap subject"
                 className="bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-300 dark:border-stone-700 text-xs rounded-lg px-2.5 py-1.5 text-stone-900 dark:text-stone-100 focus:outline-none focus:border-[var(--accent-solid)]"
               >
-                {['9701', '9702', '9709', '9608', '9618'].map((code) => (
-                  <option key={code} value={code}>
-                    {code} · {SUBJECT_NAMES[code] || code}
+                {SUBJECT_CATALOG.map((sub) => (
+                  <option key={sub.code} value={sub.code}>
+                    {sub.label}
                   </option>
                 ))}
               </select>

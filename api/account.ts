@@ -20,8 +20,7 @@ import {
   verifyPasswordHash,
 } from '../lib/server/auth';
 import { clearUserData, readStore, withStoreLock, writeStore } from '../lib/server/store';
-
-const ALLOWED_SUBJECT_CODES = new Set(['9701', '9702', '9709', '9608', '9618']);
+import { ALLOWED_SUBJECT_CODES } from '../src/data/subjects';
 
 export default async function handler(
   req: IncomingMessage & { body?: unknown },
@@ -126,7 +125,7 @@ export default async function handler(
       if (Array.isArray(body.targetSubjects)) {
         const filtered = body.targetSubjects
           .filter((s): s is string => typeof s === 'string' && ALLOWED_SUBJECT_CODES.has(s))
-          .slice(0, 6);
+          .slice(0, 12);
         if (filtered.length > 0) {
           account.targetSubjects = Array.from(new Set(filtered));
         }

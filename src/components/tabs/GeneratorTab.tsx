@@ -20,6 +20,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { GENERATOR_TOPICS, PAPER_COMPONENTS } from '../../data/studyData';
+import { SUBJECT_CATALOG } from '../../data/subjects';
 import type {
   MistakeTag,
   MistakeTagEntry,
@@ -752,11 +753,18 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
             onChange={(e) => handleSubjectChange(e.target.value)}
             className={selectClass}
           >
-            <option value="9701">Chemistry (9701)</option>
-            <option value="9702">Physics (9702)</option>
-            <option value="9709">Mathematics (9709)</option>
-            <option value="9608">Computer Science (9608)</option>
-            <option value="9618">Computer Science (9618)</option>
+            {SUBJECT_CATALOG.map((s) => (
+              <option key={s.code} value={s.code}>
+                {s.label}
+              </option>
+            ))}
+            {serverMeta.availableSubjects
+              .filter((code) => !SUBJECT_CATALOG.some((s) => s.code === code))
+              .map((code) => (
+                <option key={code} value={code}>
+                  Subject {code}
+                </option>
+              ))}
           </select>
         </div>
 

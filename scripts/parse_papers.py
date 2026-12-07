@@ -1,0 +1,1306 @@
+#!/usr/bin/env python3
+"""
+Cambridge A-Level Past Paper Question & Mark Scheme Parser
+==========================================================
+Recursively scans a directory of Cambridge International A-Level PDFs
+(both pre-2010 1-digit papers like 9709_s07_qp_1.pdf and modern 2-digit
+variants like 9709_s21_qp_12.pdf), crops clean PNG screenshots for every
+question and mark scheme into:
+  - <out-resources>/questions/q_<id>.png
+  - <out-resources>/mark_schemes/ms_<id>.png
+extracts MCQ answer keys for Paper 1 MCQ papers, and merges everything
+non-destructively into data/questions.json (preserving existing Gemini
+topic classifications).
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import sys
+import tempfile
+from collections import Counter
+from concurrent.futures import ProcessPoolExecutor, as_completed
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Optional
+
+# Deferred heavy imports so --help and --dry-run work even before pip install.
+fitz = None
+Image = None
+
+
+def ensure_imaging_deps() -> None:
+    global fitz, Image
+    if fitz is not None and Image is not None:
+        return
+    try:
+        import fitz as _fitz  # PyMuPDF
+        from PIL import Image as _Image
+    except ImportError as exc:
+        print(
+            "\nMissing required Python packages for PDF parsing/cropping.\n"
+            "Install them once with:\n"
+            "  pip install -r scripts/requirements-parser.txt\n"
+            f"(Original import error: {exc})\n",
+            file=sys.stderr,
+        )
+        sys.exit(2)
+    fitz = _fitz
+    Image = _Image
+
+
+PDF_NAME_RE = re.compile(
+    r"^(\d{4})_([smwy]\d{2})_(qp|ms)_(\d{1,2})(?:[_-].*)?$",
+    re.IGNORECASE,
+)
+
+SESSION_NAMES = {
+    "s": "Summer",
+    "w": "Winter",
+    "m": "Spring",
+    "y": "Specimen",
+}
+
+QP_SKIP_MARKERS = (
+    "BLANK PAGE",
+    "ADDITIONAL PAGE",
+    "MATHEMATICAL FORMULAE",
+    "LIST OF FORMULAE",
+    "DATA BOOKLET",
+    "THE PERIODIC TABLE",
+    "IMPORTANT VALUES, CONSTANTS AND STANDARDS",
+)
+
+QP_COVER_MARKERS = (
+    "READ THESE INSTRUCTIONS",
+    "INSTRUCTIONS",
+    "THIS DOCUMENT CONSISTS OF",
+    "DO NOT WRITE IN ANY BARCODES",
+)
+
+MS_COVER_ONLY_MARKERS = (
+    "GENERIC MARKING PRINCIPLE",
+    "MARK SCHEME ABBREVIATIONS",
+    "THIS DOCUMENT CONSISTS OF",
+    "PUBLISHED",
+)
+
+# Matches strict Cambridge MS question labels in the Question column:
+# 1, 1(a), 1(a)(i), 1 (a) (i), 1(i), 2(b), Q1(a), 1.
+MS_Q_LABEL_RE = re.compile(
+    r"^(?:Q\s*)?(\d{1,2})(?:\s*(?:\([a-z0-9ivx]+\))+|\s+[ivx]+\b|\.?)$",
+    re.IGNORECASE,
+)
+
+# Bare integer label for QP left margin (optionally trailing period)
+QP_Q_LABEL_RE = re.compile(r"^(\d{1,2})\.?$")
+
+
+@dataclass
+class PaperPair:
+    paper_code: str
+    subject_code: str
+    session_code: str
+    year: int
+    session: str
+    paper: str
+    variant: Optional[int]
+    qp_path: Optional[Path] = None
+    ms_path: Optional[Path] = None
+
+
+@dataclass
+class QuestionBoundary:
+    question_no: int
+    page_idx: int
+    y0: float
+    x0: float
+    label: str = ""
+    score: float = 0.0
+
+
+@dataclass
+class SpanItem:
+    text: str
+    x0: float
+    y0: float
+    x1: float
+    y1: float
+    size: float
+    flags: int
+    font: str
+    is_horizontal: bool
+
+    @property
+    def is_bold(self) -> bool:
+        if self.flags & 16:
+            return True
+        fl = self.font.lower()
+        return any(tok in fl for tok in ("bold", "black", "heavy", "demi", "-bd", "cmbx", "medi"))
+
+
+@dataclass
+class RowLine:
+    y0: float
+    y1: float
+    spans: list[SpanItem] = field(default_factory=list)
+
+    @property
+    def text(self) -> str:
+        return " ".join(s.text.strip() for s in self.spans if s.text.strip())
+
+
+def parse_pdf_filename(path: Path) -> Optional[dict[str, Any]]:
+    match = PDF_NAME_RE.match(path.stem)
+    if not match:
+        return None
+    subject_code, sess_code_raw, doc_type_raw, comp_raw = match.groups()
+    sess_code = sess_code_raw.lower()
+    doc_type = doc_type_raw.lower()
+    sess_char = sess_code[0]
+    yy = int(sess_code[1:])
+    year = (1900 + yy) if yy >= 90 else (2000 + yy)
+    session = SESSION_NAMES.get(sess_char, "Summer")
+
+    if len(comp_raw) == 2:
+        paper = comp_raw[0]
+        variant: Optional[int] = int(comp_raw[1])
+    else:
+        paper = comp_raw
+        variant = None
+
+    paper_code = f"{subject_code}_{sess_code}_{comp_raw}"
+    return {
+        "paper_code": paper_code,
+        "subject_code": subject_code,
+        "session_code": sess_code,
+        "doc_type": doc_type,
+        "year": year,
+        "session": session,
+        "paper": paper,
+        "variant": variant,
+    }
+
+
+def discover_paper_pairs(
+    input_dir: Path, subjects_filter: Optional[set[str]] = None
+) -> dict[str, PaperPair]:
+    pairs: dict[str, PaperPair] = {}
+    for root, dirs, files in os.walk(input_dir):
+        dirs[:] = sorted(d for d in dirs if not d.startswith("."))
+        for fname in sorted(files):
+            if not fname.lower().endswith(".pdf"):
+                continue
+            fpath = Path(root) / fname
+            meta = parse_pdf_filename(fpath)
+            if not meta:
+                continue
+            if subjects_filter and meta["subject_code"] not in subjects_filter:
+                continue
+
+            code = meta["paper_code"]
+            if code not in pairs:
+                pairs[code] = PaperPair(
+                    paper_code=code,
+                    subject_code=meta["subject_code"],
+                    session_code=meta["session_code"],
+                    year=meta["year"],
+                    session=meta["session"],
+                    paper=meta["paper"],
+                    variant=meta["variant"],
+                )
+            if meta["doc_type"] == "qp":
+                pairs[code].qp_path = fpath
+            elif meta["doc_type"] == "ms":
+                pairs[code].ms_path = fpath
+    return dict(sorted(pairs.items()))
+
+
+def extract_page_spans(page: Any) -> list[SpanItem]:
+    raw = page.get_text("dict")
+    items: list[SpanItem] = []
+    for block in raw.get("blocks", []):
+        if block.get("type", 0) != 0:
+            continue
+        for line in block.get("lines", []):
+            direction = line.get("dir", (1.0, 0.0))
+            is_horiz = abs(direction[0] - 1.0) < 0.15 and abs(direction[1]) < 0.15
+            for span in line.get("spans", []):
+                txt = span.get("text", "")
+                if not txt or not txt.strip():
+                    continue
+                x0, y0, x1, y1 = span.get("bbox", (0, 0, 0, 0))
+                items.append(
+                    SpanItem(
+                        text=txt,
+                        x0=float(x0),
+                        y0=float(y0),
+                        x1=float(x1),
+                        y1=float(y1),
+                        size=float(span.get("size", 10.0)),
+                        flags=int(span.get("flags", 0)),
+                        font=str(span.get("font", "")),
+                        is_horizontal=is_horiz,
+                    )
+                )
+    return items
+
+
+def group_spans_into_rows(spans: list[SpanItem], y_tol: float = 3.2) -> list[RowLine]:
+    horiz = [s for s in spans if s.is_horizontal]
+    if not horiz:
+        return []
+    horiz.sort(key=lambda s: (s.y0, s.x0))
+    rows: list[RowLine] = []
+    for sp in horiz:
+        if rows and abs(sp.y0 - rows[-1].y0) <= y_tol:
+            rows[-1].spans.append(sp)
+            rows[-1].y1 = max(rows[-1].y1, sp.y1)
+        else:
+            rows.append(RowLine(y0=sp.y0, y1=sp.y1, spans=[sp]))
+    for r in rows:
+        r.spans.sort(key=lambda s: s.x0)
+    return rows
+
+
+def compute_mask_rects_for_page(page: Any, spans: list[SpanItem]) -> list[tuple[float, float, float, float]]:
+    """
+    Returns PDF-coordinate rectangles to white-out before cropping:
+    - Outer-margin rotated text (e.g. 'DO NOT WRITE IN THIS MARGIN' / barcodes)
+    - Top running header and bottom running footer ('© UCLES', '[Turn over', page numbers)
+    Note: Rotated graph axis labels inside the main page body are preserved!
+    """
+    rect = page.rect
+    w, h = float(rect.width), float(rect.height)
+    masks: list[tuple[float, float, float, float]] = [
+        (0.0, 0.0, w, h * 0.052),
+        (0.0, h * 0.938, w, h),
+    ]
+    for sp in spans:
+        if not sp.is_horizontal and (sp.x0 < w * 0.048 or sp.x1 > w * 0.952):
+            masks.append((max(0.0, sp.x0 - 2), max(0.0, sp.y0 - 2), min(w, sp.x1 + 2), min(h, sp.y1 + 2)))
+    return masks
+
+
+def render_page_slice(
+    page: Any,
+    crop_rect: tuple[float, float, float, float],
+    dpi: int,
+    masks: list[tuple[float, float, float, float]],
+) -> Any:
+    clip = fitz.Rect(*crop_rect)
+    if clip.width < 10 or clip.height < 6:
+        return None
+    zoom = dpi / 72.0
+    mat = fitz.Matrix(zoom, zoom)
+    pix = page.get_pixmap(matrix=mat, clip=clip, alpha=False)
+    img = Image.frombytes("RGB", [pix.width, pix.height], pix.samples)
+
+    # White-out masked regions that intersect crop_rect
+    from PIL import ImageDraw
+
+    draw = None
+    for mx0, my0, mx1, my1 in masks:
+        ix0 = max(clip.x0, mx0)
+        iy0 = max(clip.y0, my0)
+        ix1 = min(clip.x1, mx1)
+        iy1 = min(clip.y1, my1)
+        if ix1 > ix0 and iy1 > iy0:
+            if draw is None:
+                draw = ImageDraw.Draw(img)
+            px0 = int((ix0 - clip.x0) * zoom)
+            py0 = int((iy0 - clip.y0) * zoom)
+            px1 = int((ix1 - clip.x0) * zoom) + 1
+            py1 = int((iy1 - clip.y0) * zoom) + 1
+            draw.rectangle([px0, py0, px1, py1], fill=(255, 255, 255))
+    return img
+
+
+def trim_vertical_whitespace(img: Any, pad_px: int = 12, white_thresh: int = 247) -> Optional[Any]:
+    if img is None:
+        return None
+    gray = img.convert("L")
+    w, h = gray.size
+    if w == 0 or h == 0:
+        return None
+
+    # Find rows containing any non-white pixel
+    px = gray.load()
+    top = None
+    bottom = None
+    for y in range(h):
+        row_has_ink = False
+        for x in range(0, w, 2):  # step=2 for speed; fine text/dots always wider than 2px
+            if px[x, y] < white_thresh:
+                row_has_ink = True
+                break
+        if not row_has_ink:
+            for x in range(1, w, 2):
+                if px[x, y] < white_thresh:
+                    row_has_ink = True
+                    break
+        if row_has_ink:
+            if top is None:
+                top = y
+            bottom = y
+
+    if top is None or bottom is None:
+        return None
+    crop_top = max(0, top - pad_px)
+    crop_bottom = min(h, bottom + pad_px + 1)
+    if crop_bottom - crop_top < 8:
+        return None
+    return img.crop((0, crop_top, w, crop_bottom))
+
+
+def stitch_vertical_images(slices: list[Any], gap_px: int = 10) -> Optional[Any]:
+    cleaned: list[Any] = []
+    for idx, sl in enumerate(slices):
+        trimmed = trim_vertical_whitespace(sl, pad_px=10 if idx > 0 else 12)
+        if trimmed is not None and trimmed.height >= 10:
+            cleaned.append(trimmed)
+    if not cleaned:
+        return None
+    if len(cleaned) == 1:
+        return trim_vertical_whitespace(cleaned[0], pad_px=14)
+
+    max_w = max(im.width for im in cleaned)
+    total_h = sum(im.height for im in cleaned) + gap_px * (len(cleaned) - 1)
+    canvas = Image.new("RGB", (max_w, total_h), (255, 255, 255))
+    y_cursor = 0
+    for im in cleaned:
+        canvas.paste(im, (0, y_cursor))
+        y_cursor += im.height + gap_px
+    return trim_vertical_whitespace(canvas, pad_px=14)
+
+
+# ---------------------------------------------------------------------------
+# Question Paper (QP) Detection — Hardened against Maths (9709 / 9231) Errors
+# ---------------------------------------------------------------------------
+
+
+def classify_qp_page(page_idx: int, page: Any, rows: list[RowLine]) -> dict[str, Any]:
+    h = float(page.rect.height)
+    body_rows = [r for r in rows if h * 0.052 <= r.y0 <= h * 0.938]
+    full_upper = " ".join(r.text for r in body_rows).upper()
+
+    word_count = len(full_upper.split())
+    for marker in QP_SKIP_MARKERS:
+        if marker in full_upper:
+            if marker in ("BLANK PAGE", "ADDITIONAL PAGE") and word_count < 45:
+                return {"skip": True, "reason": marker.lower(), "min_y": h * 0.055}
+            if marker not in ("BLANK PAGE", "ADDITIONAL PAGE"):
+                return {"skip": True, "reason": marker.lower(), "min_y": h * 0.055}
+
+    # Detect cover / instructions block (common on Page 1 of every QP)
+    if page_idx == 0 and any(m in full_upper for m in QP_COVER_MARKERS):
+        instr_bottom = 0.0
+        has_question_marks_below = False
+        for r in body_rows:
+            ru = r.text.upper()
+            if any(
+                k in ru
+                for k in (
+                    "INSTRUCTIONS",
+                    "INFORMATION",
+                    "ADVICE",
+                    "DO NOT WRITE",
+                    "THIS DOCUMENT CONSISTS",
+                    "ANSWER ALL QUESTIONS",
+                    "ELECTRONIC CALCULATOR",
+                    "TOTAL MARK",
+                    "NO ADDITIONAL MATERIALS",
+                )
+            ):
+                instr_bottom = max(instr_bottom, r.y1)
+        # Check if there are actual mark brackets like [3] or MCQ options below instr_bottom
+        for r in body_rows:
+            if r.y0 > instr_bottom + 8 and re.search(r"\[\d+\]\s*$|\b[ABCD]\s+", r.text):
+                has_question_marks_below = True
+                break
+        if not has_question_marks_below:
+            return {"skip": True, "reason": "cover_page", "min_y": h}
+        return {"skip": False, "reason": "cover+q1", "min_y": max(h * 0.055, instr_bottom + 6)}
+
+    return {"skip": False, "reason": "normal", "min_y": h * 0.055}
+
+
+def extract_qp_candidates(doc: Any) -> tuple[list[QuestionBoundary], dict[int, dict[str, Any]]]:
+    """
+    Scans all QP pages and collects candidate left-gutter question start markers,
+    then picks the cleanest monotonically increasing sequence aligned with the
+    question-number column.
+    """
+    page_info: dict[int, dict[str, Any]] = {}
+    bold_candidates: list[QuestionBoundary] = []
+    relaxed_candidates: list[QuestionBoundary] = []
+
+    for page_idx in range(len(doc)):
+        page = doc[page_idx]
+        w = float(page.rect.width)
+        h = float(page.rect.height)
+        spans = extract_page_spans(page)
+        rows = group_spans_into_rows(spans)
+        cls = classify_qp_page(page_idx, page, rows)
+        page_info[page_idx] = {
+            "skip": cls["skip"],
+            "reason": cls["reason"],
+            "min_y": cls["min_y"],
+            "max_y": h * 0.935,
+            "width": w,
+            "height": h,
+            "masks": compute_mask_rects_for_page(page, spans),
+        }
+        if cls["skip"]:
+            continue
+
+        min_y = cls["min_y"]
+        max_y = h * 0.935
+
+        for row in rows:
+            if row.y0 < min_y or row.y1 > max_y:
+                continue
+            first = row.spans[0]
+            # Must be in the left question-number gutter
+            if not (w * 0.042 <= first.x0 <= w * 0.135 and first.x1 <= w * 0.155):
+                continue
+            if not (8.4 <= first.size <= 16.5):
+                continue
+
+            tok = first.text.strip()
+            m = QP_Q_LABEL_RE.match(tok)
+            if not m:
+                continue
+            q_num = int(m.group(1))
+            if not (1 <= q_num <= 50):
+                continue
+
+            # Horizontal separation from stem text (rejects equations like '1/x', '1 + y', '1x')
+            if len(row.spans) > 1:
+                nxt = row.spans[1]
+                gap = nxt.x0 - first.x1
+                nxt_txt = nxt.text.strip()
+                if gap < 6.0:
+                    continue
+                if nxt_txt and nxt_txt[0] in "/=+−-×÷^,)":
+                    continue
+                # In Cambridge papers, the question stem after Q# starts further right (~12%+)
+                if nxt.x0 < w * 0.105 and gap < 10.0:
+                    continue
+
+            cand = QuestionBoundary(
+                question_no=q_num,
+                page_idx=page_idx,
+                y0=first.y0,
+                x0=first.x0,
+                label=tok,
+            )
+            if first.is_bold:
+                bold_candidates.append(cand)
+            elif w * 0.048 <= first.x0 <= w * 0.115:
+                relaxed_candidates.append(cand)
+
+    candidates = bold_candidates if len(bold_candidates) >= 2 else (bold_candidates + relaxed_candidates)
+    selected = select_monotonic_sequence(candidates, max_step=2)
+    return selected, page_info
+
+
+def select_monotonic_sequence(
+    candidates: list[QuestionBoundary], max_step: int = 2
+) -> list[QuestionBoundary]:
+    """
+    Dynamic programming sequence selector favoring:
+    1. Longest chain of +1 increments starting at Q1
+    2. Alignment with the modal x0 question-number column
+    """
+    if not candidates:
+        return []
+
+    # Sort reading order
+    ordered = sorted(candidates, key=lambda c: (c.page_idx, round(c.y0, 1), c.x0))
+
+    # Estimate modal left-column x0 from low question numbers
+    x_samples = [round(c.x0) for c in ordered if c.question_no <= 15]
+    anchor_x = Counter(x_samples).most_common(1)[0][0] if x_samples else ordered[0].x0
+
+    n = len(ordered)
+    dp_score = [0.0] * n
+    dp_prev = [-1] * n
+
+    for i in range(n):
+        ci = ordered[i]
+        align_bonus = 2.0 if abs(ci.x0 - anchor_x) <= 8.0 else (-2.5 if abs(ci.x0 - anchor_x) > 16.0 else 0.0)
+        start_bonus = 6.0 if ci.question_no == 1 else (1.0 if ci.question_no <= 3 else -4.0)
+        best_s = start_bonus + align_bonus
+        best_p = -1
+
+        for j in range(i):
+            cj = ordered[j]
+            diff = ci.question_no - cj.question_no
+            if diff <= 0 or diff > max_step:
+                continue
+            # Must advance in document reading order
+            if ci.page_idx == cj.page_idx and ci.y0 <= cj.y0 + 10.0:
+                continue
+            step_score = 5.0 if diff == 1 else (1.0 if diff == 2 else -2.0)
+            cand_s = dp_score[j] + step_score + align_bonus
+            if cand_s > best_s:
+                best_s = cand_s
+                best_p = j
+
+        dp_score[i] = best_s
+        dp_prev[i] = best_p
+
+    end_idx = max(range(n), key=lambda k: dp_score[k])
+    chain: list[QuestionBoundary] = []
+    cur = end_idx
+    while cur != -1:
+        chain.append(ordered[cur])
+        cur = dp_prev[cur]
+    chain.reverse()
+
+    # Deduplicate if somehow same q_no appears twice
+    dedup: list[QuestionBoundary] = []
+    seen: set[int] = set()
+    for b in chain:
+        if b.question_no not in seen:
+            seen.add(b.question_no)
+            dedup.append(b)
+    return dedup
+
+
+def crop_questions_from_qp(
+    doc: Any,
+    boundaries: list[QuestionBoundary],
+    page_info: dict[int, dict[str, Any]],
+    paper_code: str,
+    out_dir: Path,
+    dpi: int,
+    overwrite: bool,
+) -> dict[int, Path]:
+    if not boundaries:
+        return {}
+
+    last_valid_page = max((idx for idx, info in page_info.items() if not info["skip"]), default=len(doc) - 1)
+    saved: dict[int, Path] = {}
+
+    for idx, b in enumerate(boundaries):
+        out_path = out_dir / f"q_{paper_code}_{b.question_no}.png"
+        if out_path.exists() and not overwrite:
+            saved[b.question_no] = out_path
+            continue
+
+        if idx + 1 < len(boundaries):
+            nxt = boundaries[idx + 1]
+            end_page = nxt.page_idx
+            end_y = nxt.y0 - 6.0
+        else:
+            end_page = last_valid_page
+            end_y = page_info[end_page]["max_y"]
+
+        slices: list[Any] = []
+        for p in range(b.page_idx, end_page + 1):
+            info = page_info[p]
+            if info["skip"]:
+                continue
+            w = info["width"]
+            clip_x0 = w * 0.032
+            clip_x1 = w * 0.968
+            y_start = max(info["min_y"], b.y0 - 6.0) if p == b.page_idx else info["min_y"]
+            y_stop = min(info["max_y"], end_y) if p == end_page else info["max_y"]
+            if y_stop - y_start < 12.0:
+                continue
+            im = render_page_slice(doc[p], (clip_x0, y_start, clip_x1, y_stop), dpi, info["masks"])
+            if im is not None:
+                slices.append(im)
+
+        final_img = stitch_vertical_images(slices)
+        if final_img is not None:
+            out_path.parent.mkdir(parents=True, exist_ok=True)
+            final_img.save(out_path, format="PNG", optimize=True)
+            saved[b.question_no] = out_path
+
+    return saved
+
+
+# ---------------------------------------------------------------------------
+# Mark Scheme (MS) Detection — MCQ Tables + Legacy & Modern Theory Tables
+# ---------------------------------------------------------------------------
+
+
+def detect_mcq_mark_scheme(doc: Any) -> dict[int, dict[str, Any]]:
+    """
+    Detects MCQ Answer Key tables across pages.
+    Returns {q_no: {"answer": "A"|"B"|"C"|"D", "page_idx": int, "crop": (x0, y0, x1, y1)}}
+    only when confident (>= 15 unique MCQ rows and overwhelmingly single-letter answers).
+    """
+    extracted: dict[int, dict[str, Any]] = {}
+
+    for page_idx in range(len(doc)):
+        page = doc[page_idx]
+        w = float(page.rect.width)
+        h = float(page.rect.height)
+        spans = extract_page_spans(page)
+        rows = group_spans_into_rows(spans)
+        body_text = " ".join(r.text.upper() for r in rows if r.y0 > h * 0.05)
+
+        if "GENERIC MARKING PRINCIPLE" in body_text and "QUESTION" not in body_text:
+            continue
+
+        # Find column pairs from headers containing "Question" + ("Answer" or "Key")
+        col_pairs: list[tuple[float, float]] = []
+        for row in rows:
+            if row.y0 < h * 0.05 or row.y1 > h * 0.90:
+                continue
+            q_xs = [s.x0 for s in row.spans if s.text.strip().lower().startswith("question")]
+            a_xs = [
+                s.x0
+                for s in row.spans
+                if s.text.strip().lower() in ("answer", "key")
+            ]
+            if q_xs and a_xs:
+                for qx in q_xs:
+                    # Closest answer header to the right of qx
+                    right_as = [ax for ax in a_xs if 20.0 <= ax - qx <= 185.0]
+                    if right_as:
+                        col_pairs.append((qx, min(right_as)))
+
+        for row in rows:
+            if row.y0 < h * 0.07 or row.y1 > h * 0.94:
+                continue
+            sp = row.spans
+            for i, s_q in enumerate(sp):
+                m_q = re.match(r"^(\d{1,2})\.?$", s_q.text.strip())
+                if not m_q:
+                    continue
+                q_no = int(m_q.group(1))
+                if not (1 <= q_no <= 40):
+                    continue
+                if col_pairs and not any(abs(s_q.x0 - qx) <= 45.0 for qx, _ in col_pairs):
+                    continue
+
+                # Search nearby right span for A/B/C/D
+                for j in range(i + 1, len(sp)):
+                    s_a = sp[j]
+                    dx = s_a.x0 - s_q.x0
+                    if dx < 18.0:
+                        continue
+                    if dx > 195.0:
+                        break
+                    ans_txt = s_a.text.strip().upper()
+                    if ans_txt in ("A", "B", "C", "D"):
+                        # Avoid grabbing table's Marks "1" if there's an answer already
+                        if q_no not in extracted:
+                            crop_x0 = max(w * 0.03, s_q.x0 - 28.0)
+                            crop_x1 = min(w * 0.97, s_a.x1 + 95.0)
+                            extracted[q_no] = {
+                                "answer": ans_txt,
+                                "page_idx": page_idx,
+                                "crop": (crop_x0, max(h * 0.05, s_q.y0 - 7.0), crop_x1, min(h * 0.94, s_q.y1 + 7.0)),
+                            }
+                        break
+
+    if len(extracted) >= 15:
+        return dict(sorted(extracted.items()))
+    return {}
+
+
+def is_ms_front_matter_page(page_idx: int, rows: list[RowLine], page_h: float) -> dict[str, Any]:
+    body_rows = [r for r in rows if page_h * 0.05 <= r.y0 <= page_h * 0.938]
+    upper_text = " ".join(r.text.upper() for r in body_rows)
+
+    has_table_header = False
+    table_header_bottom = page_h * 0.055
+    answer_header_x: Optional[float] = None
+
+    for r in body_rows:
+        lower_tokens = [s.text.strip().lower() for s in r.spans]
+        joined = " ".join(lower_tokens)
+        if "question" in joined and any(k in joined for k in ("answer", "marks", "guidance", "key")):
+            has_table_header = True
+            table_header_bottom = max(table_header_bottom, r.y1)
+            for s in r.spans:
+                st = s.text.strip().lower()
+                if st in ("answer", "guidance", "marks") and s.x0 > 60.0:
+                    if st == "answer":
+                        answer_header_x = s.x0
+                    elif answer_header_x is None:
+                        answer_header_x = s.x0
+
+    if page_idx == 0 and not has_table_header:
+        if any(m in upper_text for m in MS_COVER_ONLY_MARKERS) or "MARK SCHEME" in upper_text:
+            return {
+                "skip": True,
+                "reason": "ms_cover",
+                "min_y": page_h,
+                "table_header_bottom": table_header_bottom,
+                "answer_header_x": answer_header_x,
+            }
+
+    if (
+        "GENERIC MARKING PRINCIPLE" in upper_text
+        or "MARK SCHEME ABBREVIATIONS" in upper_text
+        or "ANNOTATIONS" in upper_text
+    ) and not has_table_header:
+        # Check if there's an explicit Q1(a) row on this page anyway
+        has_q_sub = any(re.match(r"^1\s*\([a-z]\)", r.spans[0].text.strip(), re.I) for r in body_rows if r.spans)
+        if not has_q_sub:
+            return {
+                "skip": True,
+                "reason": "ms_notes_page",
+                "min_y": page_h,
+                "table_header_bottom": table_header_bottom,
+                "answer_header_x": answer_header_x,
+            }
+
+    # Handle legacy pages that have "Mark Scheme Notes" on the top half and Q1 below
+    notes_bottom = page_h * 0.055
+    if "MARK SCHEME NOTES" in upper_text or "SPECIAL CASE" in upper_text:
+        for r in body_rows:
+            if any(
+                k in r.text.upper()
+                for k in ("MARK SCHEME NOTES", "ABBREVIATIONS", "TYPES OF MARK", "FOLLOW THROUGH")
+            ):
+                notes_bottom = max(notes_bottom, r.y1 + 4)
+
+    return {
+        "skip": False,
+        "reason": "ms_table" if has_table_header else "ms_legacy",
+        "min_y": max(page_h * 0.055, table_header_bottom + 2 if has_table_header else notes_bottom),
+        "table_header_bottom": table_header_bottom,
+        "has_table_header": has_table_header,
+        "answer_header_x": answer_header_x,
+    }
+
+
+def extract_ms_theory_boundaries(doc: Any) -> tuple[list[QuestionBoundary], dict[int, dict[str, Any]]]:
+    """
+    Extracts top-level question start boundaries for both Legacy (2006–2016)
+    and Modern (2017–2026) Cambridge Theory/Maths Mark Schemes.
+    Multiple sub-parts under the same top-level question (e.g. 1(a), 1(b), 1(c))
+    stay grouped under Question 1.
+    """
+    page_info: dict[int, dict[str, Any]] = {}
+    raw_markers: list[QuestionBoundary] = []
+
+    for page_idx in range(len(doc)):
+        page = doc[page_idx]
+        w = float(page.rect.width)
+        h = float(page.rect.height)
+        spans = extract_page_spans(page)
+        rows = group_spans_into_rows(spans)
+        cls = is_ms_front_matter_page(page_idx, rows, h)
+        masks = compute_mask_rects_for_page(page, spans)
+
+        # Fallback Question column limit: dynamic from "Answer" header if found
+        default_q_max_x = w * (0.145 if w > h else 0.185)
+        q_col_max_x = (cls["answer_header_x"] - 8.0) if cls["answer_header_x"] else default_q_max_x
+
+        page_info[page_idx] = {
+            "skip": cls["skip"],
+            "reason": cls["reason"],
+            "min_y": cls["min_y"],
+            "max_y": h * 0.935,
+            "width": w,
+            "height": h,
+            "masks": masks,
+            "q_col_max_x": q_col_max_x,
+        }
+        if cls["skip"]:
+            continue
+
+        min_y = cls["min_y"]
+        max_y = h * 0.935
+
+        for row in rows:
+            if row.y0 < min_y or row.y1 > max_y:
+                continue
+
+            # Gather tokens in the Question column only, stopping at big horizontal gaps
+            q_spans: list[SpanItem] = []
+            for sp in row.spans:
+                if sp.x0 > q_col_max_x:
+                    break
+                if sp.x0 < w * 0.028:
+                    continue
+                if q_spans and (sp.x0 - q_spans[-1].x1) > 14.0:
+                    break
+                q_spans.append(sp)
+
+            if not q_spans:
+                continue
+
+            label_text = "".join(
+                (" " + s.text.strip() if idx > 0 and (s.x0 - q_spans[idx - 1].x1) > 2.5 else s.text.strip())
+                for idx, s in enumerate(q_spans)
+            ).strip()
+
+            m = MS_Q_LABEL_RE.match(label_text)
+            if not m:
+                continue
+
+            q_num = int(m.group(1))
+            if not (1 <= q_num <= 25):
+                continue
+
+            # Extra check on bare numbers without sub-part parens when no table header was seen:
+            # ensure there's reasonable separation or bold/column alignment so answer numbers don't leak in.
+            is_bare = label_text.rstrip(".") == str(q_num)
+            if is_bare and not cls.get("has_table_header"):
+                first_sp = q_spans[0]
+                if len(row.spans) > len(q_spans):
+                    next_sp = row.spans[len(q_spans)]
+                    if (next_sp.x0 - first_sp.x1) < 8.0 and not first_sp.is_bold:
+                        continue
+
+            raw_markers.append(
+                QuestionBoundary(
+                    question_no=q_num,
+                    page_idx=page_idx,
+                    y0=q_spans[0].y0,
+                    x0=q_spans[0].x0,
+                    label=label_text,
+                )
+            )
+
+    # Collapse consecutive sub-parts with the same q_num (keep only the FIRST occurrence
+    # of each top-level question when following monotonic ascending order)
+    grouped: list[QuestionBoundary] = []
+    current_q = 0
+    for m in sorted(raw_markers, key=lambda c: (c.page_idx, round(c.y0, 1), c.x0)):
+        if current_q == 0:
+            if 1 <= m.question_no <= 2:
+                grouped.append(m)
+                current_q = m.question_no
+        elif m.question_no == current_q:
+            # Sub-part like 1(b), 1(c) -> still inside current_q
+            continue
+        elif current_q < m.question_no <= current_q + 2:
+            grouped.append(m)
+            current_q = m.question_no
+
+    return grouped, page_info
+
+
+def crop_ms_from_doc(
+    doc: Any,
+    paper_code: str,
+    out_dir: Path,
+    dpi: int,
+    overwrite: bool,
+) -> tuple[dict[int, Path], dict[int, str], list[QuestionBoundary], str]:
+    """
+    Processes a Mark Scheme PDF (auto-detecting MCQ vs Theory).
+    Returns: (saved_paths_by_q, mcq_answers_by_q, boundaries, mode)
+    """
+    mcq_map = detect_mcq_mark_scheme(doc)
+    if mcq_map:
+        saved: dict[int, Path] = {}
+        answers: dict[int, str] = {}
+        page_masks: dict[int, list[tuple[float, float, float, float]]] = {}
+        for q_no, info in mcq_map.items():
+            answers[q_no] = info["answer"]
+            out_path = out_dir / f"ms_{paper_code}_{q_no}.png"
+            if out_path.exists() and not overwrite:
+                saved[q_no] = out_path
+                continue
+            p_idx = info["page_idx"]
+            if p_idx not in page_masks:
+                page_masks[p_idx] = compute_mask_rects_for_page(doc[p_idx], extract_page_spans(doc[p_idx]))
+            im = render_page_slice(doc[p_idx], info["crop"], dpi, page_masks[p_idx])
+            trimmed = trim_vertical_whitespace(im, pad_px=10)
+            if trimmed is not None:
+                out_path.parent.mkdir(parents=True, exist_ok=True)
+                trimmed.save(out_path, format="PNG", optimize=True)
+                saved[q_no] = out_path
+        return saved, answers, [], "mcq"
+
+    boundaries, page_info = extract_ms_theory_boundaries(doc)
+    if not boundaries:
+        return {}, {}, [], "theory_empty"
+
+    last_valid_page = max((idx for idx, info in page_info.items() if not info["skip"]), default=len(doc) - 1)
+    saved = {}
+
+    for idx, b in enumerate(boundaries):
+        out_path = out_dir / f"ms_{paper_code}_{b.question_no}.png"
+        if out_path.exists() and not overwrite:
+            saved[b.question_no] = out_path
+            continue
+
+        if idx + 1 < len(boundaries):
+            nxt = boundaries[idx + 1]
+            end_page = nxt.page_idx
+            end_y = nxt.y0 - 5.0
+        else:
+            end_page = last_valid_page
+            end_y = page_info[end_page]["max_y"]
+
+        slices: list[Any] = []
+        for p in range(b.page_idx, end_page + 1):
+            info = page_info[p]
+            if info["skip"]:
+                continue
+            w = info["width"]
+            clip_x0 = w * 0.028
+            clip_x1 = w * 0.972
+            y_start = max(info["min_y"], b.y0 - 6.0) if p == b.page_idx else info["min_y"]
+            y_stop = min(info["max_y"], end_y) if p == end_page else info["max_y"]
+            if y_stop - y_start < 12.0:
+                continue
+            im = render_page_slice(doc[p], (clip_x0, y_start, clip_x1, y_stop), dpi, info["masks"])
+            if im is not None:
+                slices.append(im)
+
+        final_img = stitch_vertical_images(slices)
+        if final_img is not None:
+            out_path.parent.mkdir(parents=True, exist_ok=True)
+            final_img.save(out_path, format="PNG", optimize=True)
+            saved[b.question_no] = out_path
+
+    return saved, {}, boundaries, "theory"
+
+
+# ---------------------------------------------------------------------------
+# Worker & Orchestration
+# ---------------------------------------------------------------------------
+
+
+def process_single_pair(
+    pair: PaperPair,
+    out_resources: Path,
+    dpi: int,
+    overwrite: bool,
+) -> dict[str, Any]:
+    ensure_imaging_deps()
+    q_dir = out_resources / "questions"
+    ms_dir = out_resources / "mark_schemes"
+
+    qp_saved: dict[int, Path] = {}
+    ms_saved: dict[int, Path] = {}
+    mcq_answers: dict[int, str] = {}
+    ms_mode = "none"
+    errors: list[str] = []
+
+    if pair.qp_path and pair.qp_path.exists():
+        try:
+            with fitz.open(pair.qp_path) as doc:
+                bounds, p_info = extract_qp_candidates(doc)
+                qp_saved = crop_questions_from_qp(
+                    doc, bounds, p_info, pair.paper_code, q_dir, dpi, overwrite
+                )
+        except Exception as exc:
+            errors.append(f"QP error ({pair.qp_path.name}): {exc}")
+
+    if pair.ms_path and pair.ms_path.exists():
+        try:
+            with fitz.open(pair.ms_path) as doc:
+                ms_saved, mcq_answers, _, ms_mode = crop_ms_from_doc(
+                    doc, pair.paper_code, ms_dir, dpi, overwrite
+                )
+        except Exception as exc:
+            errors.append(f"MS error ({pair.ms_path.name}): {exc}")
+
+    all_qs = sorted(set(qp_saved.keys()) | set(ms_saved.keys()) | set(mcq_answers.keys()))
+    records: list[dict[str, Any]] = []
+    for q_no in all_qs:
+        qid = f"{pair.paper_code}_{q_no}"
+        rec: dict[str, Any] = {
+            "id": qid,
+            "subject_code": pair.subject_code,
+            "paper": pair.paper,
+            "paper_no": pair.paper,
+            "paper_code": pair.paper_code,
+            "year": pair.year,
+            "session": pair.session,
+            "question_no": q_no,
+            "topic": "Unclassified",
+            "tag_source": "parser",
+        }
+        if pair.variant is not None:
+            rec["variant"] = pair.variant
+        if q_no in qp_saved:
+            rec["q_image_path"] = f"resources/Alevel/questions/{qp_saved[q_no].name}"
+        if q_no in ms_saved:
+            rec["ms_image_path"] = f"resources/Alevel/mark_schemes/{ms_saved[q_no].name}"
+        if q_no in mcq_answers:
+            rec["answer"] = mcq_answers[q_no]
+        records.append(rec)
+
+    qp_set = set(qp_saved.keys())
+    ms_set = set(ms_saved.keys()) | set(mcq_answers.keys())
+    mismatch = None
+    if pair.qp_path and pair.ms_path and qp_set != ms_set:
+        mismatch = {
+            "paper_code": pair.paper_code,
+            "qp_only": sorted(qp_set - ms_set),
+            "ms_only": sorted(ms_set - qp_set),
+            "ms_mode": ms_mode,
+        }
+
+    return {
+        "paper_code": pair.paper_code,
+        "qp_count": len(qp_saved),
+        "ms_count": len(ms_saved),
+        "mcq_count": len(mcq_answers),
+        "ms_mode": ms_mode,
+        "records": records,
+        "mismatch": mismatch,
+        "errors": errors,
+    }
+
+
+def merge_questions_json(out_json: Path, new_records: list[dict[str, Any]]) -> dict[str, int]:
+    existing: list[dict[str, Any]] = []
+    if out_json.exists():
+        try:
+            loaded = json.loads(out_json.read_text(encoding="utf-8"))
+            if isinstance(loaded, list):
+                existing = loaded
+            elif isinstance(loaded, dict) and isinstance(loaded.get("questions"), list):
+                existing = loaded["questions"]
+        except Exception:
+            existing = []
+
+    by_id: dict[str, dict[str, Any]] = {}
+    order: list[str] = []
+    for item in existing:
+        if not isinstance(item, dict) or not item.get("id"):
+            continue
+        qid = str(item["id"])
+        by_id[qid] = item
+        order.append(qid)
+
+    added = 0
+    updated = 0
+    for rec in new_records:
+        qid = str(rec["id"])
+        if qid in by_id:
+            cur = by_id[qid]
+            # Preserve existing classification / topic / tag_source (e.g. Gemini)
+            existing_topic = str(cur.get("topic") or "").strip()
+            existing_source = str(cur.get("tag_source") or "").strip()
+            preserved_topic = (
+                existing_topic
+                if existing_topic and existing_topic.lower() != "unclassified"
+                else rec.get("topic", "Unclassified")
+            )
+            preserved_source = (
+                existing_source
+                if existing_source and existing_source != "parser"
+                else rec.get("tag_source", "parser")
+            )
+
+            merged = {**cur, **rec}
+            merged["topic"] = preserved_topic
+            merged["tag_source"] = preserved_source
+            by_id[qid] = merged
+            updated += 1
+        else:
+            by_id[qid] = rec
+            order.append(qid)
+            added += 1
+
+    final_list = [by_id[qid] for qid in order]
+    out_json.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=".questions_", suffix=".json", dir=str(out_json.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump(final_list, fh, indent=2, ensure_ascii=False)
+        os.replace(tmp_name, out_json)
+    except Exception:
+        if os.path.exists(tmp_name):
+            os.unlink(tmp_name)
+        raise
+
+    return {"total": len(final_list), "added": added, "updated": updated}
+
+
+def inspect_pdf(pdf_path: Path) -> None:
+    ensure_imaging_deps()
+    meta = parse_pdf_filename(pdf_path)
+    print(f"Inspecting: {pdf_path}")
+    print(f"Parsed filename metadata: {meta}")
+    with fitz.open(pdf_path) as doc:
+        print(f"Pages: {len(doc)}")
+        if meta and meta["doc_type"] == "ms":
+            mcq = detect_mcq_mark_scheme(doc)
+            if mcq:
+                print(f"Detected MCQ Mark Scheme ({len(mcq)} answers):")
+                print(" ", {k: v["answer"] for k, v in mcq.items()})
+                return
+            bounds, p_info = extract_ms_theory_boundaries(doc)
+            print("Detected Theory Mark Scheme pages:")
+            for p_idx, info in sorted(p_info.items()):
+                print(
+                    f"  Page {p_idx + 1}: skip={info['skip']} ({info['reason']}) "
+                    f"min_y={info['min_y']:.1f} q_col_max_x={info['q_col_max_x']:.1f}"
+                )
+            print(f"Detected MS Question Boundaries ({len(bounds)}):")
+            for b in bounds:
+                print(
+                    f"  Q{b.question_no:>2} | Page {b.page_idx + 1} | y={b.y0:.1f} x={b.x0:.1f} | label={b.label!r}"
+                )
+        else:
+            bounds, p_info = extract_qp_candidates(doc)
+            print("Detected Question Paper pages:")
+            for p_idx, info in sorted(p_info.items()):
+                print(
+                    f"  Page {p_idx + 1}: skip={info['skip']} ({info['reason']}) min_y={info['min_y']:.1f}"
+                )
+            print(f"Detected QP Question Boundaries ({len(bounds)}):")
+            for b in bounds:
+                print(
+                    f"  Q{b.question_no:>2} | Page {b.page_idx + 1} | y={b.y0:.1f} x={b.x0:.1f} | label={b.label!r}"
+                )
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description="Parse Cambridge A-Level QP and MS PDFs into question/MS PNGs and data/questions.json."
+    )
+    parser.add_argument(
+        "--input",
+        type=Path,
+        default=Path("/run/media/zaydbhai/movies/coding/github/ppdown/downloaded_papers"),
+        help="Root folder containing downloaded past paper PDFs.",
+    )
+    parser.add_argument(
+        "--out-resources",
+        type=Path,
+        default=Path("resources/Alevel"),
+        help="Output base directory for questions/ and mark_schemes/ PNGs.",
+    )
+    parser.add_argument(
+        "--out-json",
+        type=Path,
+        default=Path("data/questions.json"),
+        help="Target questions.json path (merged non-destructively).",
+    )
+    parser.add_argument(
+        "--report",
+        type=Path,
+        default=Path("data/parse-report.json"),
+        help="Diagnostic report JSON output path.",
+    )
+    parser.add_argument(
+        "--subjects",
+        type=str,
+        default="",
+        help="Optional comma-separated subject codes (e.g. 9709,9702,9701,9618).",
+    )
+    parser.add_argument("--dpi", type=int, default=180, help="Rendering DPI (default: 180).")
+    parser.add_argument(
+        "--workers",
+        type=int,
+        default=max(1, min(8, (os.cpu_count() or 4) - 1)),
+        help="Parallel worker processes.",
+    )
+    parser.add_argument("--limit", type=int, default=0, help="Process at most N paper pairs (0 = all).")
+    parser.add_argument("--overwrite", action="store_true", help="Re-render existing PNGs.")
+    parser.add_argument("--dry-run", action="store_true", help="Scan & report PDF pairs without rendering.")
+    parser.add_argument("--inspect", type=Path, default=None, help="Inspect boundaries of one PDF and exit.")
+    args = parser.parse_args()
+
+    if args.inspect is not None:
+        if not args.inspect.exists():
+            print(f"File not found: {args.inspect}", file=sys.stderr)
+            sys.exit(1)
+        inspect_pdf(args.inspect)
+        return
+
+    if not args.input.exists():
+        print(f"Input directory does not exist: {args.input}", file=sys.stderr)
+        sys.exit(1)
+
+    subjects_filter = (
+        {s.strip() for s in args.subjects.split(",") if s.strip()} if args.subjects.strip() else None
+    )
+    pairs_map = discover_paper_pairs(args.input, subjects_filter)
+    pairs = list(pairs_map.values())
+    if args.limit > 0:
+        pairs = pairs[: args.limit]
+
+    both_count = sum(1 for p in pairs if p.qp_path and p.ms_path)
+    qp_only_count = sum(1 for p in pairs if p.qp_path and not p.ms_path)
+    ms_only_count = sum(1 for p in pairs if p.ms_path and not p.qp_path)
+
+    print(
+        f"Discovered {len(pairs)} paper codes in {args.input} "
+        f"(paired={both_count}, qp_only={qp_only_count}, ms_only={ms_only_count})"
+    )
+
+    if args.dry_run:
+        by_subj = Counter(p.subject_code for p in pairs)
+        for subj, cnt in sorted(by_subj.items()):
+            print(f"  {subj}: {cnt} paper codes")
+        return
+
+    ensure_imaging_deps()
+    if not pairs:
+        print("Nothing to parse.")
+        return
+
+    all_records: list[dict[str, Any]] = []
+    mismatches: list[dict[str, Any]] = []
+    all_errors: list[str] = []
+    total_qp = 0
+    total_ms = 0
+    total_mcq = 0
+
+    workers = max(1, min(args.workers, len(pairs)))
+    print(f"Parsing with {workers} worker(s) at {args.dpi} DPI...")
+
+    with ProcessPoolExecutor(max_workers=workers) as pool:
+        futures = {
+            pool.submit(process_single_pair, pair, args.out_resources, args.dpi, args.overwrite): pair
+            for pair in pairs
+        }
+        done_cnt = 0
+        for fut in as_completed(futures):
+            done_cnt += 1
+            res = fut.result()
+            total_qp += res["qp_count"]
+            total_ms += res["ms_count"]
+            total_mcq += res["mcq_count"]
+            all_records.extend(res["records"])
+            if res["mismatch"]:
+                mismatches.append(res["mismatch"])
+            all_errors.extend(res["errors"])
+            if done_cnt % 25 == 0 or done_cnt == len(pairs):
+                print(
+                    f"  [{done_cnt}/{len(pairs)}] Qs={total_qp} MS={total_ms} MCQ_keys={total_mcq}",
+                    flush=True,
+                )
+
+    merge_stats = merge_questions_json(args.out_json, all_records)
+    report = {
+        "input_dir": str(args.input),
+        "paper_codes_total": len(pairs),
+        "paired": both_count,
+        "qp_only": qp_only_count,
+        "ms_only": ms_only_count,
+        "qp_images": total_qp,
+        "ms_images": total_ms,
+        "mcq_keys": total_mcq,
+        "json_merge": merge_stats,
+        "mismatches_count": len(mismatches),
+        "mismatches": mismatches[:200],
+        "errors_count": len(all_errors),
+        "errors": all_errors[:100],
+    }
+    args.report.parent.mkdir(parents=True, exist_ok=True)
+    args.report.write_text(json.dumps(report, indent=2), encoding="utf-8")
+
+    print(
+        f"\nDone! Questions={total_qp}, MarkSchemes={total_ms}, MCQ Keys={total_mcq}\n"
+        f"Merged {args.out_json}: total={merge_stats['total']} (added={merge_stats['added']}, updated={merge_stats['updated']})\n"
+        f"Mismatches={len(mismatches)}, Errors={len(all_errors)} (see {args.report})"
+    )
+
+
+if __name__ == "__main__":
+    main()

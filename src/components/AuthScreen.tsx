@@ -585,7 +585,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
           {/* Left: Editorial Archive Overview */}
           <div className="lg:col-span-7 space-y-6">
             <p className="text-xs font-mono tracking-widest uppercase text-stone-500 dark:text-stone-400">
-              Cambridge AS &amp; A-Level · 9701 · 9702 · 9709 · 9608
+              Cambridge AS &amp; A-Level · 9709 · 9702 · 9701 · 9700 · 9708 · 9609 · 9706 · 9618 · 9231
             </p>
 
             <h1 className="font-display text-3xl sm:text-5xl font-semibold tracking-tight text-stone-900 dark:text-stone-50 leading-[1.12] text-balance">

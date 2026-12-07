@@ -59,6 +59,13 @@ const SUBJECT_NAMES: Record<string, string> = {
   '9709': 'Cambridge International AS & A Level Mathematics (9709)',
   '9608': 'Cambridge International AS & A Level Computer Science (9608)',
   '9618': 'Cambridge International AS & A Level Computer Science (9618)',
+  '9700': 'Cambridge International AS & A Level Biology (9700)',
+  '9708': 'Cambridge International AS & A Level Economics (9708)',
+  '9609': 'Cambridge International AS & A Level Business (9609)',
+  '9706': 'Cambridge International AS & A Level Accounting (9706)',
+  '9231': 'Cambridge International AS & A Level Further Mathematics (9231)',
+  '9990': 'Cambridge International AS & A Level Psychology (9990)',
+  '9093': 'Cambridge International AS & A Level English Language (9093)',
 };
 
 function printHelp(): void {
@@ -73,7 +80,7 @@ Options:
   --questions-dir <path>  Path to questions PNG folder (auto-detects resources/Alevel/questions)
   --ms-dir <path>         Path to mark_schemes PNG folder (auto-detects sibling mark_schemes)
   --out <path>            Output JSON path (default: data/questions.json)
-  --subject <code>        Filter to one subject code: 9701 | 9702 | 9709 | 9608 | 9618
+  --subject <code>        Filter to one subject code (e.g. 9701 | 9702 | 9709 | 9700 | 9708 | 9609 | 9706 | 9618 | 9231)
   --model <name>          Gemini model ID (default: gemini-4-hydrogen; e.g. gemini-3.1-flash-lite)
   --batch-size <n>        Questions sent per Gemini request, 1-20 (default: 15)
   --limit <n>             Classify at most <n> pending questions in this run

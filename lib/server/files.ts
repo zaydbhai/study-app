@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { isMcqSubjectPaper } from '../../src/data/subjects';
 
 export interface RawQuestionRecord {
   id: string;
@@ -130,7 +131,7 @@ export function filterQuestions(
         return true;
       }
       const pCode = String(q.paper_code ?? '');
-      const match = /_(\d)\d$/.exec(pCode);
+      const match = /_(\d)\d?$/.exec(pCode);
       if (match) {
         return match[1] === String(component);
       }
@@ -156,10 +157,12 @@ export interface ParsedAssetMeta {
 
 export function parseQuestionAssetMeta(fileName: string, relPath: string): ParsedAssetMeta {
   const stem = fileName.replace(/\.[a-z0-9]+$/i, '');
-  const subMatch = /(9701|9702|9709|9608|9618)/.exec(`${stem} ${relPath}`);
+  const subMatch = /(9701|9702|9709|9608|9618|9700|9708|9609|9706|9231|9990|9093)/.exec(
+    `${stem} ${relPath}`
+  );
   const subject = subMatch ? subMatch[1] : '';
 
-  const sessMatch = /(?:^|[_-])([smw])(\d{2})(?:[_-]|$)/i.exec(stem);
+  const sessMatch = /(?:^|[_-])([smwy])(\d{2})(?:[_-]|$)/i.exec(stem);
   const sessChar = sessMatch ? sessMatch[1].toLowerCase() : '';
   const yrShort = sessMatch ? sessMatch[2] : '';
 
@@ -239,7 +242,11 @@ function inferTopicFromSubfolder(relPath: string): string {
   for (let i = parts.length - 2; i >= 0; i--) {
     const folder = parts[i].trim();
     if (!folder) continue;
-    if (/^(questions|mark_schemes|mark schemes|alevel|resources|9701|9702|9709|9608|9618)$/i.test(folder)) {
+    if (
+      /^(questions|mark_schemes|mark schemes|alevel|resources|9701|9702|9709|9608|9618|9700|9708|9609|9706|9231|9990|9093)$/i.test(
+        folder
+      )
+    ) {
       continue;
     }
     if (/^(20\d{2}|paper\s*\d+|p\d+)$/i.test(folder)) {
@@ -797,12 +804,14 @@ export interface ScannedPaperItem {
   vCode: string;
   isP1: boolean;
   isChemOrPhys: boolean;
+  isMcq: boolean;
 }
 
 const SESSION_MAP: Record<string, string> = {
   m: 'Spring',
   s: 'Summer',
   w: 'Winter',
+  y: 'Specimen',
 };
 
 const DOC_TYPE_MAP: Record<string, { category: string; label: string }> = {
@@ -810,8 +819,8 @@ const DOC_TYPE_MAP: Record<string, { category: string; label: string }> = {
   ms: { category: 'Mark Schemes', label: 'Mark Scheme' },
   er: { category: 'Examiner Reports', label: 'Examiner Report' },
   gt: { category: 'Grade Thresholds', label: 'Grade Thresholds' },
-  in: { category: 'Other Documents', label: 'Insert' },
-  ci: { category: 'Other Documents', label: 'Confidential Instructions' },
+  in: { category: 'Inserts', label: 'Insert' },
+  ci: { category: 'Confidential Instructions', label: 'Confidential Instructions' },
   tn: { category: 'Other Documents', label: 'Teacher Notes' },
   sf: { category: 'Other Documents', label: 'Source Files' },
 };
@@ -832,7 +841,7 @@ function parsePaperItem(relFromAlevel: string, fileName: string): ScannedPaperIt
   let typeLabel = '';
 
   const stdMatch =
-    /(9701|9702|9709|9608|9618)[_-]([smw])(\d{2})[_-]([a-z]{2})(?:[_-](\d)(\d))?/i.exec(
+    /(9701|9702|9709|9608|9618|9700|9708|9609|9706|9231|9990|9093)[_-]([smwy])(\d{2})[_-]([a-z]{2})(?:[_-](\d)(\d)?)?/i.exec(
       fileName
     );
 
@@ -841,7 +850,8 @@ function parsePaperItem(relFromAlevel: string, fileName: string): ScannedPaperIt
     sessChar = stdMatch[2].toLowerCase();
     session = SESSION_MAP[sessChar] || '';
     yrShort = stdMatch[3];
-    year = `20${yrShort}`;
+    const yyNum = Number(yrShort);
+    year = yyNum >= 90 ? `19${yrShort}` : `20${yrShort}`;
     const typeCode = stdMatch[4].toLowerCase();
     const mapped = DOC_TYPE_MAP[typeCode];
     if (mapped) {
@@ -851,22 +861,41 @@ function parsePaperItem(relFromAlevel: string, fileName: string): ScannedPaperIt
       category = 'Other Documents';
       typeLabel = typeCode.toUpperCase();
     }
-    if (stdMatch[5] && stdMatch[6]) {
+    if (stdMatch[5]) {
       paper = stdMatch[5];
-      variant = stdMatch[6];
+      variant = stdMatch[6] || '';
     }
   }
 
   if (!subject) {
-    const subMatch = /\b(9701|9702|9709|9608|9618)\b/.exec(relSlash);
+    const subMatch =
+      /(?:^|\D)(9701|9702|9709|9608|9618|9700|9708|9609|9706|9231|9990|9093)(?!\d)/.exec(
+        relSlash
+      );
     if (subMatch) {
       subject = subMatch[1];
+    } else if (lowerPath.includes('further math')) {
+      subject = '9231';
     } else if (lowerPath.includes('chem')) {
       subject = '9701';
     } else if (lowerPath.includes('phys')) {
       subject = '9702';
+    } else if (lowerPath.includes('bio')) {
+      subject = '9700';
     } else if (lowerPath.includes('math')) {
       subject = '9709';
+    } else if (lowerPath.includes('econ')) {
+      subject = '9708';
+    } else if (lowerPath.includes('busi')) {
+      subject = '9609';
+    } else if (lowerPath.includes('account')) {
+      subject = '9706';
+    } else if (lowerPath.includes('psych')) {
+      subject = '9990';
+    } else if (lowerPath.includes('english')) {
+      subject = '9093';
+    } else if (lowerPath.includes('9618')) {
+      subject = '9618';
     } else if (lowerPath.includes('computer') || lowerPath.includes('9608')) {
       subject = '9608';
     } else {
@@ -875,7 +904,7 @@ function parsePaperItem(relFromAlevel: string, fileName: string): ScannedPaperIt
   }
 
   if (!year) {
-    const yrMatch = /\b(201\d|202\d)\b/.exec(relSlash);
+    const yrMatch = /\b(200\d|201\d|202\d)\b/.exec(relSlash);
     if (yrMatch) {
       year = yrMatch[1];
       yrShort = year.slice(2);
@@ -892,6 +921,9 @@ function parsePaperItem(relFromAlevel: string, fileName: string): ScannedPaperIt
     } else if (/\b(winter|oct|nov|november)\b/i.test(relSlash)) {
       session = 'Winter';
       sessChar = 'w';
+    } else if (/\bspecimen\b/i.test(relSlash)) {
+      session = 'Specimen';
+      sessChar = 'y';
     }
   }
 
@@ -905,6 +937,12 @@ function parsePaperItem(relFromAlevel: string, fileName: string): ScannedPaperIt
     } else if (lowerPath.includes('threshold') || /[_-]gt\b/i.test(fileName)) {
       category = 'Grade Thresholds';
       typeLabel = 'Grade Thresholds';
+    } else if (lowerPath.includes('confidential') || /[_-]ci\b/i.test(fileName)) {
+      category = 'Confidential Instructions';
+      typeLabel = 'Confidential Instructions';
+    } else if (lowerPath.includes('insert') || /[_-]in\b/i.test(fileName)) {
+      category = 'Inserts';
+      typeLabel = 'Insert';
     } else if (lowerPath.includes('question paper') || /[_-]qp\b/i.test(fileName)) {
       category = 'Question Papers';
       typeLabel = 'Question Paper';
@@ -917,16 +955,16 @@ function parsePaperItem(relFromAlevel: string, fileName: string): ScannedPaperIt
     }
   }
 
-  if (!paper || !variant) {
-    const pvMatch = /(?:paper\s*|[_-])(\d)(\d)(?:\D|$)/i.exec(fileName.replace(/\.pdf$/i, ''));
+  if (!paper) {
+    const pvMatch = /(?:paper\s*|[_-])(\d)(\d)?(?:\D|$)/i.exec(fileName.replace(/\.pdf$/i, ''));
     if (pvMatch) {
       paper = pvMatch[1];
-      variant = pvMatch[2];
+      variant = pvMatch[2] || '';
     }
   }
 
   let name = '';
-  if (paper && variant && year && session) {
+  if (paper && year && session) {
     name = `Paper ${paper}${variant} - ${typeLabel} (${year} ${session})`;
   } else if (category === 'Grade Thresholds' && year && session) {
     name = `Grade Thresholds (${year} ${session})`;
@@ -936,9 +974,11 @@ function parsePaperItem(relFromAlevel: string, fileName: string): ScannedPaperIt
   }
 
   const vCode =
-    subject !== 'other' && sessChar && yrShort && paper && variant
+    subject !== 'other' && sessChar && yrShort && paper
       ? `${subject}_${sessChar}${yrShort}_ms_${paper}${variant}`
       : fileName.replace(/\.pdf$/i, '');
+
+  const isMcq = isMcqSubjectPaper(subject, paper);
 
   return {
     code: fileName,
@@ -953,6 +993,7 @@ function parsePaperItem(relFromAlevel: string, fileName: string): ScannedPaperIt
     vCode,
     isP1: paper === '1',
     isChemOrPhys: subject === '9701' || subject === '9702',
+    isMcq,
   };
 }
 
@@ -1029,13 +1070,15 @@ export function scanPastPapersIndex(forceRefresh = false): {
     walk(root, root, 0);
   }
 
-  const sessionOrder: Record<string, number> = { Winter: 3, Summer: 2, Spring: 1, '': 0 };
+  const sessionOrder: Record<string, number> = { Specimen: 4, Winter: 3, Summer: 2, Spring: 1, '': 0 };
   const catOrder: Record<string, number> = {
     'Question Papers': 1,
     'Mark Schemes': 2,
-    'Examiner Reports': 3,
-    'Grade Thresholds': 4,
-    'Other Documents': 5,
+    Inserts: 3,
+    'Confidential Instructions': 4,
+    'Examiner Reports': 5,
+    'Grade Thresholds': 6,
+    'Other Documents': 7,
   };
 
   collected.sort((a, b) => {
@@ -1087,10 +1130,13 @@ export interface GroupedPaperItem {
   vCode: string;
   isP1: boolean;
   isChemOrPhys: boolean;
+  isMcq?: boolean;
   qp?: PaperDocRef | null;
   ms?: PaperDocRef | null;
   er?: PaperDocRef | null;
   gt?: PaperDocRef | null;
+  ins?: PaperDocRef | null;
+  ci?: PaperDocRef | null;
   other?: PaperDocRef[];
 }
 
@@ -1108,7 +1154,7 @@ function buildGroupedPapers(
   const qLower = (params.q || '').trim().toLowerCase();
 
   // First narrow by structural filters (subject/year/session/variant/search),
-  // keeping all categories so companion MS/ER/GT stay linked when filtering by category.
+  // keeping all categories so companion MS/ER/GT/IN/CI stay linked when filtering by category.
   const pool = allPapers.filter((p) => {
     if (params.subject && params.subject !== 'all' && p.subject !== params.subject) return false;
     if (params.year && params.year !== 'all' && p.year !== params.year) return false;
@@ -1138,7 +1184,7 @@ function buildGroupedPapers(
       continue;
     }
 
-    if (p.category === 'Examiner Reports' && (!p.paper || !p.variant)) {
+    if (p.category === 'Examiner Reports' && !p.paper) {
       if (p.subject && p.year && p.session && !erBySession.has(sessKey)) {
         erBySession.set(sessKey, docRef);
       } else {
@@ -1148,14 +1194,14 @@ function buildGroupedPapers(
     }
 
     const groupKey =
-      p.paper && p.variant && p.year && p.session
-        ? `${p.subject}_${p.year}_${p.session}_${p.paper}${p.variant}`
+      p.paper && p.year && p.session
+        ? `${p.subject}_${p.year}_${p.session}_${p.paper}${p.variant || ''}`
         : `file:${p.fullPath}`;
 
     let group = groups.get(groupKey);
     if (!group) {
       const displayName =
-        p.paper && p.variant && p.year && p.session
+        p.paper && p.year && p.session
           ? `Paper ${p.paper}${p.variant} (${p.year} ${p.session})`
           : p.name;
       group = {
@@ -1170,10 +1216,13 @@ function buildGroupedPapers(
         vCode: p.vCode,
         isP1: p.isP1,
         isChemOrPhys: p.isChemOrPhys,
+        isMcq: p.isMcq,
         qp: null,
         ms: null,
         er: null,
         gt: null,
+        ins: null,
+        ci: null,
         other: [],
       };
       groups.set(groupKey, group);
@@ -1186,6 +1235,10 @@ function buildGroupedPapers(
       group.ms = docRef;
     } else if (p.category === 'Examiner Reports' && !group.er) {
       group.er = docRef;
+    } else if (p.category === 'Inserts' && !group.ins) {
+      group.ins = docRef;
+    } else if (p.category === 'Confidential Instructions' && !group.ci) {
+      group.ci = docRef;
     } else {
       group.other = [...(group.other || []), docRef];
     }
@@ -1222,10 +1275,13 @@ function buildGroupedPapers(
         vCode: gtRef.code,
         isP1: false,
         isChemOrPhys: subject === '9701' || subject === '9702',
+        isMcq: false,
         qp: null,
         ms: null,
         er: erBySession.get(sessKey) || null,
         gt: gtRef,
+        ins: null,
+        ci: null,
         other: [],
       });
     }
@@ -1245,12 +1301,20 @@ function buildGroupedPapers(
       vCode: p.vCode,
       isP1: p.isP1,
       isChemOrPhys: p.isChemOrPhys,
+      isMcq: p.isMcq,
       qp: null,
       ms: null,
       er: p.category === 'Examiner Reports' ? docRef : null,
       gt: p.category === 'Grade Thresholds' ? docRef : null,
+      ins: p.category === 'Inserts' ? docRef : null,
+      ci: p.category === 'Confidential Instructions' ? docRef : null,
       other:
-        p.category !== 'Examiner Reports' && p.category !== 'Grade Thresholds' ? [docRef] : [],
+        p.category !== 'Examiner Reports' &&
+        p.category !== 'Grade Thresholds' &&
+        p.category !== 'Inserts' &&
+        p.category !== 'Confidential Instructions'
+          ? [docRef]
+          : [],
     });
   }
 
@@ -1266,6 +1330,10 @@ function buildGroupedPapers(
           return Boolean(g.er);
         case 'Grade Thresholds':
           return Boolean(g.gt);
+        case 'Inserts':
+          return Boolean(g.ins);
+        case 'Confidential Instructions':
+          return Boolean(g.ci);
         case 'Other Documents':
           return Boolean(g.other && g.other.length > 0);
         default:
@@ -1296,7 +1364,7 @@ export function queryPastPapers(params: {
   const years = Array.from(new Set(allPapers.map((p) => p.year).filter(Boolean))).sort(
     (a, b) => Number(b) - Number(a)
   );
-  const sessions = ['Spring', 'Summer', 'Winter'].filter((s) =>
+  const sessions = ['Spring', 'Summer', 'Winter', 'Specimen'].filter((s) =>
     allPapers.some((p) => p.session === s)
   );
   const variants = Array.from(new Set(allPapers.map((p) => p.variant).filter(Boolean))).sort();
@@ -1305,6 +1373,8 @@ export function queryPastPapers(params: {
     'Mark Schemes',
     'Examiner Reports',
     'Grade Thresholds',
+    'Inserts',
+    'Confidential Instructions',
     'Other Documents',
   ].filter((c) => allPapers.some((p) => p.category === c));
 

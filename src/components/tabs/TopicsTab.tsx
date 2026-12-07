@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { TOPICS_DATA } from '../../data/studyData';
+import { SUBJECT_CATALOG } from '../../data/subjects';
 import type { TopicConfidence } from '../../types/portal';
 
 interface TopicsTabProps {
@@ -46,10 +47,11 @@ export const TopicsTab: React.FC<TopicsTabProps> = ({
           onChange={(e) => setSubject(e.target.value)}
           className="w-full sm:max-w-xs bg-white dark:bg-[#14171D] border border-stone-300 dark:border-stone-700 text-xs rounded-lg px-3 py-2 text-stone-900 dark:text-stone-100 focus:outline-none focus:border-[var(--accent-solid)]"
         >
-          <option value="9701">Chemistry (9701)</option>
-          <option value="9702">Physics (9702)</option>
-          <option value="9709">Mathematics (9709)</option>
-          <option value="9608">Computer Science (9608)</option>
+          {SUBJECT_CATALOG.filter((s) => Boolean(TOPICS_DATA[s.code])).map((s) => (
+            <option key={s.code} value={s.code}>
+              {s.label}
+            </option>
+          ))}
         </select>
       </div>
 

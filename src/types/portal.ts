@@ -150,9 +150,12 @@ export interface GroupedPaperItem {
   vCode: string;
   isP1: boolean;
   isChemOrPhys: boolean;
+  isMcq?: boolean;
   qp?: PaperDocRef | null;
   ms?: PaperDocRef | null;
   er?: PaperDocRef | null;
   gt?: PaperDocRef | null;
+  ins?: PaperDocRef | null;
+  ci?: PaperDocRef | null;
   other?: PaperDocRef[];
 }

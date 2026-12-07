@@ -17,6 +17,7 @@ export interface OpenNoteChapter {
   shortTitle: string;
   url: string;
   source: string;
+  provider?: 'wikibooks' | 'wikipedia';
 }
 
 export interface OpenNoteSection {
@@ -130,7 +131,7 @@ export async function getOpenNotesIndex(subjectCode: string): Promise<{
   chapters: OpenNoteChapter[];
 }> {
   const meta = WIKIBOOKS_PREFIX_MAP[subjectCode] || WIKIBOOKS_PREFIX_MAP['9701'];
-  const cacheKey = `notes_index:${meta.prefix}`;
+  const cacheKey = `notes_index:v2:${subjectCode}:${meta.prefix}`;
   const cached = readCachedJson<{
     subjectCode: string;
     sourceLabel: string;
@@ -140,25 +141,44 @@ export async function getOpenNotesIndex(subjectCode: string): Promise<{
     return { ...cached, subjectCode };
   }
 
-  const query = `/w/api.php?action=query&list=allpages&apprefix=${encodeURIComponent(
-    meta.prefix + '/'
-  )}&aplimit=90&format=json`;
-  const payload = await fetchAllowlistedJson<{
-    query?: { allpages?: Array<{ title?: string }> };
-  }>('wikibooks', query);
+  let chapters: OpenNoteChapter[] = [];
 
-  const rawPages = payload.query?.allpages || [];
-  const skipPattern = /\/(Print version|Contents|Contributors|Index|About|Glossary|Appendix)/i;
+  if (meta.source !== 'wikipedia') {
+    try {
+      const query = `/w/api.php?action=query&list=allpages&apprefix=${encodeURIComponent(
+        meta.prefix + '/'
+      )}&aplimit=90&format=json`;
+      const payload = await fetchAllowlistedJson<{
+        query?: { allpages?: Array<{ title?: string }> };
+      }>('wikibooks', query);
 
-  const chapters: OpenNoteChapter[] = rawPages
-    .map((p) => String(p.title || '').trim())
-    .filter((t) => t && !skipPattern.test(t))
-    .map((title) => ({
+      const rawPages = payload.query?.allpages || [];
+      const skipPattern = /\/(Print version|Contents|Contributors|Index|About|Glossary|Appendix)/i;
+
+      chapters = rawPages
+        .map((p) => String(p.title || '').trim())
+        .filter((t) => t && !skipPattern.test(t))
+        .map((title) => ({
+          title,
+          shortTitle: cleanWikiTitleForDisplay(title, meta.prefix),
+          url: `https://en.wikibooks.org/wiki/${encodeURIComponent(title.replace(/ /g, '_'))}`,
+          source: meta.label,
+          provider: 'wikibooks' as const,
+        }));
+    } catch {
+      chapters = [];
+    }
+  }
+
+  if (chapters.length === 0 && meta.fallbackTitles && meta.fallbackTitles.length > 0) {
+    chapters = meta.fallbackTitles.map((title) => ({
       title,
-      shortTitle: cleanWikiTitleForDisplay(title, meta.prefix),
-      url: `https://en.wikibooks.org/wiki/${encodeURIComponent(title.replace(/ /g, '_'))}`,
-      source: meta.label,
+      shortTitle: title,
+      url: `https://en.wikipedia.org/wiki/${encodeURIComponent(title.replace(/ /g, '_'))}`,
+      source: 'Wikipedia · CC BY-SA 4.0',
+      provider: 'wikipedia' as const,
     }));
+  }
 
   const out = {
     subjectCode,

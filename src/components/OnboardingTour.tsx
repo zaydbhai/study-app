@@ -37,7 +37,7 @@ const TOUR_STEPS: TourStep[] = [
     title: 'Your Unified Cambridge AS & A-Level Workspace',
     targetTab: 'practice',
     description:
-      'Built for focused exam preparation across 9701 Chemistry, 9702 Physics, 9709 Mathematics, and 9608/9618 Computer Science — with a persistent study timer and exam countdown up top.',
+      'Built for focused exam preparation across Sciences (9700/9701/9702), Maths (9709/9231), Computer Science (9608/9618), and Commerce (9708/9609/9706) — with a persistent study timer and exam countdown up top.',
     highlights: [
       'Automatic study-minute tracking from the top bar timer',
       'Instant Paper Light / Ink Dark switching with custom accents',
@@ -50,10 +50,10 @@ const TOUR_STEPS: TourStep[] = [
     title: 'Split-Screen Solver & Interactive MCQ Papers',
     targetTab: 'practice',
     description:
-      'Open Question Papers side-by-side with their Mark Scheme inside the Split Solver, launch official Interactive MCQ runs, or bookmark tricky papers for later.',
+      'Open Question Papers side-by-side with their Mark Scheme inside the Split Solver, launch official Interactive MCQ runs, or open Inserts, Confidential Instructions & Thresholds.',
     highlights: [
-      'Companion Question Paper, Mark Scheme, Examiner Report & Grade Threshold links',
-      'Official Grade Threshold evaluation when logging scores',
+      'Companion Question Paper, Mark Scheme, Insert, Conf. Instructions, Examiner Report & Threshold links',
+      'Official Grade Threshold evaluation across all Cambridge syllabus codes',
       'Keyboard-friendly PDF viewer with synced recent history',
     ],
     icon: <Columns2 className="w-5 h-5" />,

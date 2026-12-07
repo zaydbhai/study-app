@@ -1,5 +1,15 @@
-import React, { useEffect, useState } from 'react';
-import { CheckCircle2, Download, FileText, TriangleAlert, X } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  CheckCircle2,
+  Download,
+  FileText,
+  Maximize2,
+  RotateCcw,
+  TriangleAlert,
+  X,
+  ZoomIn,
+  ZoomOut,
+} from 'lucide-react';
 import {
   COMPONENT_THRESHOLDS,
   evaluateCambridgeGrade,
@@ -31,7 +41,16 @@ export const AuthenticatedImage: React.FC<AuthenticatedImageProps> = ({
   const [triedPhpFallback, setTriedPhpFallback] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState(!filePath);
-  const [zoomed, setZoomed] = useState(false);
+  const [zoomOpen, setZoomOpen] = useState(false);
+  const [zoomPct, setZoomPct] = useState(150);
+  const viewportRef = useRef<HTMLDivElement>(null);
+  const dragStateRef = useRef<{
+    active: boolean;
+    startX: number;
+    startY: number;
+    scrollLeft: number;
+    scrollTop: number;
+  }>({ active: false, startX: 0, startY: 0, scrollLeft: 0, scrollTop: 0 });
 
   useEffect(() => {
     const nextPrimary = filePath
@@ -41,7 +60,28 @@ export const AuthenticatedImage: React.FC<AuthenticatedImageProps> = ({
     setTriedPhpFallback(false);
     setLoaded(false);
     setError(!filePath);
+    setZoomOpen(false);
   }, [filePath]);
+
+  useEffect(() => {
+    if (!zoomOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setZoomOpen(false);
+      } else if (e.key === '+' || e.key === '=') {
+        e.preventDefault();
+        setZoomPct((z) => Math.min(300, z + 25));
+      } else if (e.key === '-' || e.key === '_') {
+        e.preventDefault();
+        setZoomPct((z) => Math.max(75, z - 25));
+      } else if (e.key === '0') {
+        e.preventDefault();
+        setZoomPct(100);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [zoomOpen]);
 
   if (error || !srcUrl) {
     return (
@@ -55,51 +95,171 @@ export const AuthenticatedImage: React.FC<AuthenticatedImageProps> = ({
   }
 
   return (
-    <div
-      className={`relative flex justify-center ${
-        !loaded ? 'w-full min-h-28 bg-stone-100 dark:bg-stone-900 rounded-lg' : ''
-      }`}
-    >
-      {!loaded && (
-        <div className="absolute inset-0 flex items-center justify-center text-xs text-stone-500 pointer-events-none">
-          Loading image...
+    <>
+      <div
+        className={`relative group flex justify-center ${
+          !loaded ? 'w-full min-h-28 bg-stone-100 dark:bg-stone-900 rounded-lg' : ''
+        }`}
+      >
+        {!loaded && (
+          <div className="absolute inset-0 flex items-center justify-center text-xs text-stone-500 pointer-events-none">
+            Loading image...
+          </div>
+        )}
+        <img
+          src={srcUrl}
+          alt={alt}
+          loading={priority ? 'eager' : 'lazy'}
+          decoding="async"
+          fetchPriority={priority ? 'high' : 'auto'}
+          referrerPolicy="no-referrer"
+          onLoad={() => {
+            setLoaded(true);
+            if (triedPhpFallback) {
+              markPhpEndpointMode();
+            }
+          }}
+          onError={() => {
+            const phpFallback = toPhpUrl(`/api/image?file=${encodeURIComponent(filePath)}`);
+            if (!triedPhpFallback && srcUrl !== phpFallback) {
+              setTriedPhpFallback(true);
+              setSrcUrl(phpFallback);
+              return;
+            }
+            setError(true);
+          }}
+          onClick={() => {
+            if (!zoomable) return;
+            setZoomPct(150);
+            setZoomOpen(true);
+          }}
+          title={zoomable ? 'Click to zoom in' : undefined}
+          className={`h-auto rounded border border-stone-200 dark:border-stone-800 bg-white p-2 text-stone-900 transition-opacity duration-150 ${
+            loaded ? 'opacity-100' : 'opacity-0'
+          } ${zoomable ? 'w-full max-w-2xl cursor-zoom-in' : ''} ${className}`}
+        />
+
+        {zoomable && loaded && (
+          <button
+            type="button"
+            onClick={() => {
+              setZoomPct(150);
+              setZoomOpen(true);
+            }}
+            aria-label={`Zoom in on ${alt}`}
+            className="no-print absolute top-2 right-2 px-2 py-1 bg-stone-900/80 hover:bg-stone-900 text-white text-[11px] font-semibold rounded-md inline-flex items-center gap-1 opacity-85 group-hover:opacity-100 transition-opacity cursor-pointer shadow"
+          >
+            <ZoomIn className="w-3 h-3" />
+            <span>Zoom</span>
+          </button>
+        )}
+      </div>
+
+      {zoomOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-stone-950/85 backdrop-blur-sm flex flex-col p-3 sm:p-5 no-print"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`${alt} zoom viewer`}
+        >
+          <div className="bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 rounded-t-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 shrink-0">
+            <div className="flex items-center gap-2 text-xs font-semibold text-stone-900 dark:text-stone-100">
+              <Maximize2 className="w-4 h-4 text-[var(--accent-ink)]" />
+              <span>{alt}</span>
+              <span className="text-stone-400 font-normal hidden sm:inline">
+                · Click &amp; drag to pan
+              </span>
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                disabled={zoomPct <= 75}
+                onClick={() => setZoomPct((z) => Math.max(75, z - 25))}
+                aria-label="Zoom out"
+                className="px-2.5 py-1.5 bg-[#FAF8F4] dark:bg-[#1B1F27] border border-stone-300 dark:border-stone-700 text-stone-800 dark:text-stone-200 text-xs font-semibold rounded-lg inline-flex items-center gap-1 cursor-pointer disabled:opacity-40"
+              >
+                <ZoomOut className="w-3.5 h-3.5" />
+                <span>−</span>
+              </button>
+              <span className="px-2.5 py-1 text-xs font-mono tabular-nums font-semibold text-stone-900 dark:text-stone-100 min-w-[54px] text-center">
+                {zoomPct}%
+              </span>
+              <button
+                type="button"
+                disabled={zoomPct >= 300}
+                onClick={() => setZoomPct((z) => Math.min(300, z + 25))}
+                aria-label="Zoom in"
+                className="px-2.5 py-1.5 bg-[#FAF8F4] dark:bg-[#1B1F27] border border-stone-300 dark:border-stone-700 text-stone-800 dark:text-stone-200 text-xs font-semibold rounded-lg inline-flex items-center gap-1 cursor-pointer disabled:opacity-40"
+              >
+                <ZoomIn className="w-3.5 h-3.5" />
+                <span>+</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setZoomPct(100)}
+                className="px-2.5 py-1.5 bg-[#FAF8F4] dark:bg-[#1B1F27] border border-stone-300 dark:border-stone-700 text-stone-700 dark:text-stone-300 text-xs font-semibold rounded-lg inline-flex items-center gap-1 cursor-pointer"
+              >
+                <RotateCcw className="w-3 h-3" />
+                <span>100%</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setZoomOpen(false)}
+                aria-label="Close zoom viewer"
+                className="ml-1 px-2.5 py-1.5 bg-[var(--accent-solid)] text-[var(--accent-fg)] text-xs font-semibold rounded-lg inline-flex items-center gap-1 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+                <span>Close</span>
+              </button>
+            </div>
+          </div>
+
+          <div
+            ref={viewportRef}
+            onMouseDown={(e) => {
+              const el = viewportRef.current;
+              if (!el) return;
+              dragStateRef.current = {
+                active: true,
+                startX: e.clientX,
+                startY: e.clientY,
+                scrollLeft: el.scrollLeft,
+                scrollTop: el.scrollTop,
+              };
+            }}
+            onMouseMove={(e) => {
+              const el = viewportRef.current;
+              if (!el || !dragStateRef.current.active) return;
+              el.scrollLeft = dragStateRef.current.scrollLeft - (e.clientX - dragStateRef.current.startX);
+              el.scrollTop = dragStateRef.current.scrollTop - (e.clientY - dragStateRef.current.startY);
+            }}
+            onMouseUp={() => {
+              dragStateRef.current.active = false;
+            }}
+            onMouseLeave={() => {
+              dragStateRef.current.active = false;
+            }}
+            onClick={(e) => {
+              if (e.target === e.currentTarget) {
+                setZoomOpen(false);
+              }
+            }}
+            className="flex-1 bg-[#FAF8F4] dark:bg-[#0D1015] border-x border-b border-stone-200 dark:border-stone-800 rounded-b-xl overflow-auto p-6 cursor-grab active:cursor-grabbing"
+          >
+            <div className="min-w-full min-h-full flex items-start justify-center">
+              <img
+                src={srcUrl}
+                alt={`${alt} zoomed`}
+                draggable={false}
+                style={{ width: `${Math.round((zoomPct / 100) * 680)}px`, maxWidth: 'none' }}
+                className="h-auto rounded-lg border border-stone-200 dark:border-stone-700 bg-white p-3 shadow-xl select-none"
+              />
+            </div>
+          </div>
         </div>
       )}
-      <img
-        src={srcUrl}
-        alt={alt}
-        loading={priority ? 'eager' : 'lazy'}
-        decoding="async"
-        fetchPriority={priority ? 'high' : 'auto'}
-        referrerPolicy="no-referrer"
-        onLoad={() => {
-          setLoaded(true);
-          if (triedPhpFallback) {
-            markPhpEndpointMode();
-          }
-        }}
-        onError={() => {
-          const phpFallback = toPhpUrl(`/api/image?file=${encodeURIComponent(filePath)}`);
-          if (!triedPhpFallback && srcUrl !== phpFallback) {
-            setTriedPhpFallback(true);
-            setSrcUrl(phpFallback);
-            return;
-          }
-          setError(true);
-        }}
-        onClick={() => zoomable && setZoomed((z) => !z)}
-        title={zoomable ? 'Click to toggle full-width zoom' : undefined}
-        className={`h-auto rounded border border-stone-200 dark:border-stone-800 bg-white p-2 text-stone-900 transition-opacity duration-150 ${
-          loaded ? 'opacity-100' : 'opacity-0'
-        } ${
-          zoomable
-            ? zoomed
-              ? 'w-full max-w-full cursor-zoom-out'
-              : 'w-full max-w-2xl cursor-zoom-in'
-            : ''
-        } ${className}`}
-      />
-    </div>
+    </>
   );
 };
 
@@ -118,6 +278,7 @@ export const PdfViewerModal: React.FC<PdfViewerModalProps> = ({
   const [blobUrl, setBlobUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [pdfZoom, setPdfZoom] = useState<number>(100);
 
   useEffect(() => {
     if (!filePath) return;
@@ -126,6 +287,7 @@ export const PdfViewerModal: React.FC<PdfViewerModalProps> = ({
     setLoading(true);
     setError('');
     setBlobUrl(null);
+    setPdfZoom(100);
 
     apiFetch(`/api/pdf?file=${encodeURIComponent(filePath)}`)
       .then(async (res) => {
@@ -159,24 +321,47 @@ export const PdfViewerModal: React.FC<PdfViewerModalProps> = ({
 
   return (
     <div className="fixed inset-0 bg-stone-950/70 backdrop-blur-sm z-50 flex items-center justify-center p-3 sm:p-6">
-      <div className="bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 rounded-xl max-w-5xl w-full h-[88vh] flex flex-col shadow-2xl overflow-hidden">
-        <div className="px-5 py-3.5 border-b border-stone-200 dark:border-stone-800 flex justify-between items-center gap-4">
+      <div className="bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 rounded-xl max-w-6xl w-full h-[90vh] flex flex-col shadow-2xl overflow-hidden">
+        <div className="px-5 py-3 border-b border-stone-200 dark:border-stone-800 flex flex-wrap justify-between items-center gap-3">
           <div className="min-w-0 flex items-center gap-2.5">
             <FileText className="w-4 h-4 text-[var(--accent-ink)] shrink-0" />
             <h3 className="text-sm font-semibold text-stone-900 dark:text-stone-100 truncate">
               {title}
             </h3>
           </div>
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
             {blobUrl && (
-              <a
-                href={blobUrl}
-                download={filePath.split('/').pop() || 'paper.pdf'}
-                className="px-3 py-1.5 bg-[#FAF8F4] dark:bg-[#1B1F27] text-stone-800 dark:text-stone-200 text-xs font-medium rounded-lg border border-stone-300 dark:border-stone-700 inline-flex items-center gap-1.5"
-              >
-                <Download className="w-3.5 h-3.5" />
-                <span>Download</span>
-              </a>
+              <>
+                <button
+                  type="button"
+                  disabled={pdfZoom <= 50}
+                  onClick={() => setPdfZoom((z) => Math.max(50, z - 25))}
+                  aria-label="Zoom out PDF"
+                  className="px-2 py-1.5 bg-[#FAF8F4] dark:bg-[#1B1F27] text-stone-800 dark:text-stone-200 text-xs font-semibold rounded-lg border border-stone-300 dark:border-stone-700 inline-flex items-center gap-1 cursor-pointer disabled:opacity-40"
+                >
+                  <ZoomOut className="w-3.5 h-3.5" />
+                </button>
+                <span className="px-1.5 text-xs font-mono tabular-nums text-stone-700 dark:text-stone-300 min-w-[46px] text-center">
+                  {pdfZoom}%
+                </span>
+                <button
+                  type="button"
+                  disabled={pdfZoom >= 250}
+                  onClick={() => setPdfZoom((z) => Math.min(250, z + 25))}
+                  aria-label="Zoom in PDF"
+                  className="px-2 py-1.5 bg-[#FAF8F4] dark:bg-[#1B1F27] text-stone-800 dark:text-stone-200 text-xs font-semibold rounded-lg border border-stone-300 dark:border-stone-700 inline-flex items-center gap-1 cursor-pointer disabled:opacity-40"
+                >
+                  <ZoomIn className="w-3.5 h-3.5" />
+                </button>
+                <a
+                  href={blobUrl}
+                  download={filePath.split('/').pop() || 'paper.pdf'}
+                  className="ml-1 px-3 py-1.5 bg-[#FAF8F4] dark:bg-[#1B1F27] text-stone-800 dark:text-stone-200 text-xs font-medium rounded-lg border border-stone-300 dark:border-stone-700 inline-flex items-center gap-1.5"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Download</span>
+                </a>
+              </>
             )}
             <button
               type="button"
@@ -207,7 +392,8 @@ export const PdfViewerModal: React.FC<PdfViewerModalProps> = ({
           )}
           {blobUrl && !loading && !error && (
             <iframe
-              src={blobUrl}
+              key={`${blobUrl}-${pdfZoom}`}
+              src={`${blobUrl}#zoom=${pdfZoom}`}
               title={title}
               className="w-full h-full rounded-lg border border-stone-200 dark:border-stone-800 bg-white"
             />

@@ -11,6 +11,8 @@ import {
   RotateCcw,
   TriangleAlert,
   X,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
 import { SUBJECT_NAMES } from '../data/gradeThresholds';
 import type { GroupedPaperItem, PaperDocRef } from '../types/portal';
@@ -44,9 +46,10 @@ export const SplitSolverModal: React.FC<SplitSolverModalProps> = ({
   const [errorMap, setErrorMap] = useState<Record<string, string>>({});
   const activeUrlsRef = useRef<Record<string, string>>({});
 
-  // Built-in exam stopwatch
+  // Built-in exam stopwatch & zoom
   const [seconds, setSeconds] = useState(0);
   const [running, setRunning] = useState(false);
+  const [pdfZoom, setPdfZoom] = useState(100);
 
   const availableRightTabs = useMemo(() => {
     if (!group) return [] as Array<{ kind: RightPaneKind; label: string; doc: PaperDocRef }>;
@@ -67,6 +70,7 @@ export const SplitSolverModal: React.FC<SplitSolverModalProps> = ({
     setSeconds(0);
     setRunning(false);
     setMobilePane('left');
+    setPdfZoom(100);
 
     if (group) {
       if (group.ms) setRightKind('ms');
@@ -171,7 +175,8 @@ export const SplitSolverModal: React.FC<SplitSolverModalProps> = ({
 
     return (
       <iframe
-        src={url}
+        key={`${url}-${pdfZoom}`}
+        src={`${url}#zoom=${pdfZoom}`}
         title={doc.name}
         className="w-full h-full rounded-lg border border-stone-200 dark:border-stone-800 bg-white"
       />
@@ -219,6 +224,31 @@ export const SplitSolverModal: React.FC<SplitSolverModalProps> = ({
                 className="p-1 text-stone-500 hover:text-stone-900 dark:hover:text-white cursor-pointer"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            {/* Zoom Controls */}
+            <div className="inline-flex items-center gap-1 bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-300 dark:border-stone-700 rounded-lg px-1.5 py-1 text-xs font-mono">
+              <button
+                type="button"
+                disabled={pdfZoom <= 50}
+                onClick={() => setPdfZoom((z) => Math.max(50, z - 25))}
+                aria-label="Zoom out papers"
+                className="p-0.5 text-stone-700 dark:text-stone-300 hover:text-stone-900 dark:hover:text-white cursor-pointer disabled:opacity-40"
+              >
+                <ZoomOut className="w-3.5 h-3.5" />
+              </button>
+              <span className="px-1 tabular-nums text-stone-900 dark:text-stone-100 font-semibold min-w-[42px] text-center">
+                {pdfZoom}%
+              </span>
+              <button
+                type="button"
+                disabled={pdfZoom >= 250}
+                onClick={() => setPdfZoom((z) => Math.min(250, z + 25))}
+                aria-label="Zoom in papers"
+                className="p-0.5 text-stone-700 dark:text-stone-300 hover:text-stone-900 dark:hover:text-white cursor-pointer disabled:opacity-40"
+              >
+                <ZoomIn className="w-3.5 h-3.5" />
               </button>
             </div>
 

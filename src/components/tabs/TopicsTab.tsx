@@ -53,28 +53,28 @@ export const TopicsTab: React.FC<TopicsTabProps> = ({
         </select>
       </div>
 
-      <div className="bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 rounded-xl divide-y divide-stone-200 dark:divide-stone-800">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-2.5">
         {topics.map((topic, idx) => {
           const status = conf[topic] || 'none';
           return (
             <div
               key={topic}
-              className="px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+              className="bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 rounded-xl px-4 py-3 flex items-center justify-between gap-3"
             >
-              <div className="flex items-baseline gap-3">
-                <span className="text-xs font-mono tabular-nums text-stone-400 w-6">
+              <div className="flex items-baseline gap-2.5 min-w-0">
+                <span className="text-xs font-mono tabular-nums text-stone-400 w-5 shrink-0">
                   {String(idx + 1).padStart(2, '0')}
                 </span>
-                <span className="text-sm font-medium text-stone-900 dark:text-stone-100">
+                <span className="text-xs sm:text-sm font-medium text-stone-900 dark:text-stone-100 truncate" title={topic}>
                   {topic}
                 </span>
               </div>
 
-              <div className="flex items-center gap-1.5 shrink-0">
+              <div className="flex items-center gap-1 shrink-0">
                 <button
                   type="button"
                   onClick={() => onSetConfidence(subject, topic, 'weak')}
-                  className={`px-3 py-1 text-xs font-semibold rounded-md cursor-pointer transition-colors ${
+                  className={`px-2.5 py-1 text-xs font-semibold rounded-md cursor-pointer transition-colors ${
                     status === 'weak'
                       ? 'bg-rose-600 text-white'
                       : 'bg-[#FAF8F4] dark:bg-[#0D1015] text-stone-600 dark:text-stone-400 hover:text-rose-700 dark:hover:text-rose-400 border border-stone-200 dark:border-stone-800'
@@ -85,7 +85,7 @@ export const TopicsTab: React.FC<TopicsTabProps> = ({
                 <button
                   type="button"
                   onClick={() => onSetConfidence(subject, topic, 'mid')}
-                  className={`px-3 py-1 text-xs font-semibold rounded-md cursor-pointer transition-colors ${
+                  className={`px-2.5 py-1 text-xs font-semibold rounded-md cursor-pointer transition-colors ${
                     status === 'mid'
                       ? 'bg-amber-600 text-white'
                       : 'bg-[#FAF8F4] dark:bg-[#0D1015] text-stone-600 dark:text-stone-400 hover:text-amber-700 dark:hover:text-amber-400 border border-stone-200 dark:border-stone-800'
@@ -96,7 +96,7 @@ export const TopicsTab: React.FC<TopicsTabProps> = ({
                 <button
                   type="button"
                   onClick={() => onSetConfidence(subject, topic, 'strong')}
-                  className={`px-3 py-1 text-xs font-semibold rounded-md cursor-pointer transition-colors ${
+                  className={`px-2.5 py-1 text-xs font-semibold rounded-md cursor-pointer transition-colors ${
                     status === 'strong'
                       ? 'bg-emerald-700 dark:bg-emerald-600 text-white'
                       : 'bg-[#FAF8F4] dark:bg-[#0D1015] text-stone-600 dark:text-stone-400 hover:text-emerald-700 dark:hover:text-emerald-400 border border-stone-200 dark:border-stone-800'

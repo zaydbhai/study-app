@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowLeft,
+  ArrowRight,
   BookMarked,
   Clock,
   Copy,
@@ -105,6 +107,9 @@ export const StatsTab: React.FC<StatsTabProps> = ({
   onDrillWeakTopics,
   onNotify,
 }) => {
+  const [subTab, setSubTab] = useState<'arena' | 'mastery' | 'activity' | 'review'>('arena');
+  const [heatPage, setHeatPage] = useState(0);
+  const [historyPage, setHistoryPage] = useState(0);
   const [goalModalOpen, setGoalModalOpen] = useState(false);
   const [snippetModalOpen, setSnippetModalOpen] = useState(false);
   const [logMinutes, setLogMinutes] = useState('45');
@@ -421,30 +426,72 @@ export const StatsTab: React.FC<StatsTabProps> = ({
     event.target.value = '';
   };
 
+  const HEAT_PAGE_SIZE = 12;
+  const heatTotalPages = Math.max(1, Math.ceil(heatmapRows.length / HEAT_PAGE_SIZE));
+  const safeHeatPage = Math.min(heatPage, heatTotalPages - 1);
+  const pagedHeatmapRows = heatmapRows.slice(
+    safeHeatPage * HEAT_PAGE_SIZE,
+    (safeHeatPage + 1) * HEAT_PAGE_SIZE
+  );
+
+  const HISTORY_PAGE_SIZE = 8;
+  const historyTotalPages = Math.max(1, Math.ceil(logs.length / HISTORY_PAGE_SIZE));
+  const safeHistoryPage = Math.min(historyPage, historyTotalPages - 1);
+  const pagedLogs = logs.slice(
+    safeHistoryPage * HISTORY_PAGE_SIZE,
+    (safeHistoryPage + 1) * HISTORY_PAGE_SIZE
+  );
+
   return (
-    <section className="space-y-8">
-      <div className="border-b border-stone-200 dark:border-stone-800 pb-4">
-        <p className="text-xs font-mono uppercase tracking-widest text-stone-500 dark:text-stone-400">
-          Performance Ledger
-        </p>
-        <h2 className="font-display text-2xl font-semibold text-stone-900 dark:text-stone-50 mt-0.5">
-          Study Progress &amp; Analytics
-        </h2>
+    <section className="space-y-5">
+      <div className="border-b border-stone-200 dark:border-stone-800 pb-3 flex flex-col lg:flex-row lg:items-end justify-between gap-3">
+        <div>
+          <p className="text-[11px] font-mono uppercase tracking-widest text-stone-500 dark:text-stone-400">
+            Performance Ledger
+          </p>
+          <h2 className="font-display text-xl sm:text-2xl font-semibold text-stone-900 dark:text-stone-50 mt-0.5">
+            Study Progress &amp; Analytics
+          </h2>
+        </div>
+
+        <div className="inline-flex flex-wrap bg-white dark:bg-[#14171D] p-1 rounded-lg border border-stone-200 dark:border-stone-800 gap-1 shrink-0">
+          {(
+            [
+              { id: 'arena', label: 'Daily Arena & Grades' },
+              { id: 'mastery', label: 'Heatmap & Mistakes' },
+              { id: 'activity', label: 'Study Time & History' },
+              { id: 'review', label: 'Journal & Backup' },
+            ] as const
+          ).map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setSubTab(item.id)}
+              className={`px-3 py-1.5 text-xs font-semibold rounded-md whitespace-nowrap cursor-pointer transition-colors ${
+                subTab === item.id
+                  ? 'bg-[var(--accent-solid)] text-[var(--accent-fg)]'
+                  : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-white'
+              }`}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
       </div>
 
       {/* Single-elevation unified KPI strip */}
       <div className="bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 rounded-xl grid grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-stone-200 dark:divide-stone-800">
-        <div className="p-5">
+        <div className="p-4">
           <p className="text-xs text-stone-500 dark:text-stone-400">Attempted Papers</p>
-          <p className="text-2xl font-bold font-mono tabular-nums text-stone-900 dark:text-stone-50 mt-1">
+          <p className="text-xl sm:text-2xl font-bold font-mono tabular-nums text-stone-900 dark:text-stone-50 mt-1">
             {logs.length}
           </p>
         </div>
 
-        <div className="p-5">
+        <div className="p-4">
           <p className="text-xs text-stone-500 dark:text-stone-400">Average Score &amp; Grade</p>
           <div className="flex items-baseline gap-2.5 mt-1">
-            <p className="text-2xl font-bold font-mono tabular-nums text-[var(--accent-ink)]">
+            <p className="text-xl sm:text-2xl font-bold font-mono tabular-nums text-[var(--accent-ink)]">
               {avgPct}%
             </p>
             <span
@@ -457,10 +504,10 @@ export const StatsTab: React.FC<StatsTabProps> = ({
           </div>
         </div>
 
-        <div className="p-5">
+        <div className="p-4">
           <p className="text-xs text-stone-500 dark:text-stone-400">Weekly Paper Goal</p>
           <div className="flex items-center justify-between mt-1">
-            <p className="text-2xl font-bold font-mono tabular-nums text-stone-900 dark:text-stone-50">
+            <p className="text-xl sm:text-2xl font-bold font-mono tabular-nums text-stone-900 dark:text-stone-50">
               {logs.length} / {goalTarget}
             </p>
             <button
@@ -474,19 +521,56 @@ export const StatsTab: React.FC<StatsTabProps> = ({
           </div>
         </div>
 
-        <div className="p-5">
+        <div className="p-4">
           <p className="text-xs text-stone-500 dark:text-stone-400">Study Streak</p>
-          <p className="text-2xl font-bold font-mono tabular-nums text-amber-700 dark:text-amber-400 mt-1">
+          <p className="text-xl sm:text-2xl font-bold font-mono tabular-nums text-amber-700 dark:text-amber-400 mt-1">
             {streak} {streak === 1 ? 'Day' : 'Days'}
           </p>
         </div>
       </div>
 
-      {/* Verified Daily MCQ Sprints & Study Circles */}
-      <ArenaPanel onNotify={onNotify} />
+      {/* Sub-tab 1: Verified Daily MCQ Sprints & Subject Grades */}
+      {subTab === 'arena' && (
+        <div className="space-y-5">
+          <ArenaPanel onNotify={onNotify} />
+          {subjectSummaries.length > 0 && (
+            <div className="bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 rounded-xl p-5 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-sm font-semibold text-stone-900 dark:text-stone-100">
+                  Estimated Cambridge Grades by Subject
+                </h3>
+                <span className="text-xs font-mono text-stone-500 dark:text-stone-400">
+                  Component Threshold Weighted
+                </span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                {subjectSummaries.map((item) => (
+                  <div
+                    key={item.subject}
+                    className="bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-200 dark:border-stone-800 rounded-lg px-4 py-3 flex items-center justify-between gap-3"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold text-stone-900 dark:text-stone-100 truncate">
+                        {item.label}
+                      </p>
+                      <p className="text-[11px] font-mono tabular-nums text-stone-500 dark:text-stone-400 mt-0.5">
+                        {item.count} paper{item.count === 1 ? '' : 's'} · Avg {item.avgPct}%
+                      </p>
+                    </div>
+                    <span className={`text-lg font-bold font-mono tabular-nums shrink-0 ${item.colorClass}`}>
+                      {item.grade}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
 
-      {/* Topic Mastery Heatmap & Mistake Pattern Breakdown */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+      {/* Sub-tab 2: Topic Mastery Heatmap & Mistake Pattern Breakdown */}
+      {subTab === 'mastery' && (
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
         <div className="lg:col-span-8 bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 rounded-xl p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-stone-200 dark:border-stone-800 pb-3">
             <div>
@@ -501,7 +585,10 @@ export const StatsTab: React.FC<StatsTabProps> = ({
             <div className="flex flex-wrap items-center gap-2">
               <select
                 value={heatSubject}
-                onChange={(e) => setHeatSubject(e.target.value)}
+                onChange={(e) => {
+                  setHeatSubject(e.target.value);
+                  setHeatPage(0);
+                }}
                 aria-label="Heatmap subject"
                 className="bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-300 dark:border-stone-700 text-xs rounded-lg px-2.5 py-1.5 text-stone-900 dark:text-stone-100 focus:outline-none focus:border-[var(--accent-solid)]"
               >
@@ -529,8 +616,9 @@ export const StatsTab: React.FC<StatsTabProps> = ({
               Loading {heatSubject} topic coverage...
             </div>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5 max-h-80 overflow-y-auto pr-1">
-              {heatmapRows.map((row) => {
+            <div className="space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5">
+                {pagedHeatmapRows.map((row) => {
                 let heatSurface =
                   'bg-[#FAF8F4] dark:bg-[#0D1015] border-stone-200 dark:border-stone-800';
                 if (row.pct >= 75) {
@@ -567,6 +655,34 @@ export const StatsTab: React.FC<StatsTabProps> = ({
                   </button>
                 );
               })}
+              </div>
+              {heatTotalPages > 1 && (
+                <div className="flex items-center justify-between pt-2 border-t border-stone-200 dark:border-stone-800 text-xs font-mono">
+                  <span className="text-stone-500 dark:text-stone-400">
+                    Page {safeHeatPage + 1} of {heatTotalPages} · {heatmapRows.length} topics
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={safeHeatPage <= 0}
+                      onClick={() => setHeatPage((p) => Math.max(0, p - 1))}
+                      className="px-2.5 py-1 bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-300 dark:border-stone-700 rounded-md inline-flex items-center gap-1 disabled:opacity-40 cursor-pointer disabled:cursor-default"
+                    >
+                      <ArrowLeft className="w-3 h-3" />
+                      <span>Prev</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={safeHeatPage >= heatTotalPages - 1}
+                      onClick={() => setHeatPage((p) => Math.min(heatTotalPages - 1, p + 1))}
+                      className="px-2.5 py-1 bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-300 dark:border-stone-700 rounded-md inline-flex items-center gap-1 disabled:opacity-40 cursor-pointer disabled:cursor-default"
+                    >
+                      <span>Next</span>
+                      <ArrowRight className="w-3 h-3" />
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -610,41 +726,11 @@ export const StatsTab: React.FC<StatsTabProps> = ({
           )}
         </div>
       </div>
-
-      {subjectSummaries.length > 0 && (
-        <div className="bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 rounded-xl p-5 space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <h3 className="text-sm font-semibold text-stone-900 dark:text-stone-100">
-              Estimated Cambridge Grades by Subject
-            </h3>
-            <span className="text-xs font-mono text-stone-500 dark:text-stone-400">
-              Component Threshold Weighted
-            </span>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-            {subjectSummaries.map((item) => (
-              <div
-                key={item.subject}
-                className="bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-200 dark:border-stone-800 rounded-lg px-4 py-3 flex items-center justify-between gap-3"
-              >
-                <div className="min-w-0">
-                  <p className="text-xs font-semibold text-stone-900 dark:text-stone-100 truncate">
-                    {item.label}
-                  </p>
-                  <p className="text-[11px] font-mono tabular-nums text-stone-500 dark:text-stone-400 mt-0.5">
-                    {item.count} paper{item.count === 1 ? '' : 's'} · Avg {item.avgPct}%
-                  </p>
-                </div>
-                <span className={`text-lg font-bold font-mono tabular-nums shrink-0 ${item.colorClass}`}>
-                  {item.grade}
-                </span>
-              </div>
-            ))}
-          </div>
-        </div>
       )}
 
-      {/* 7-Day Daily Study Duration Chart (Recharts) */}
+      {/* Sub-tab 3: 7-Day Daily Study Duration Chart + Progress History */}
+      {subTab === 'activity' && (
+      <div className="space-y-5">
       <div className="bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 rounded-xl p-5 sm:p-6 space-y-5">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-stone-200 dark:border-stone-800 pb-4">
           <div className="space-y-1">
@@ -769,7 +855,98 @@ export const StatsTab: React.FC<StatsTabProps> = ({
         </div>
       </div>
 
-      {/* Peer & Backup Strip */}
+      {/* Progress History Ledger (Paginated) */}
+      <div className="bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 rounded-xl overflow-hidden">
+        <div className="px-5 py-3 border-b border-stone-200 dark:border-stone-800 flex items-center justify-between gap-3">
+          <span className="text-xs font-semibold text-stone-900 dark:text-stone-100">
+            Progress History ({logs.length})
+          </span>
+          {historyTotalPages > 1 && (
+            <div className="flex items-center gap-1.5 text-xs font-mono">
+              <span className="text-stone-500 dark:text-stone-400">
+                {safeHistoryPage + 1}/{historyTotalPages}
+              </span>
+              <button
+                type="button"
+                disabled={safeHistoryPage <= 0}
+                onClick={() => setHistoryPage((p) => Math.max(0, p - 1))}
+                className="p-1 bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-300 dark:border-stone-700 rounded disabled:opacity-40 cursor-pointer"
+                aria-label="Previous history page"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                disabled={safeHistoryPage >= historyTotalPages - 1}
+                onClick={() => setHistoryPage((p) => Math.min(historyTotalPages - 1, p + 1))}
+                className="p-1 bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-300 dark:border-stone-700 rounded disabled:opacity-40 cursor-pointer"
+                aria-label="Next history page"
+              >
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+        </div>
+        {logs.length === 0 ? (
+          <div className="p-8 text-center text-xs text-stone-500 dark:text-stone-400">
+            No practice papers completed yet. Log a score from the Practice tab to track your progress.
+          </div>
+        ) : (
+          <div className="divide-y divide-stone-200 dark:divide-stone-800">
+            {pagedLogs.map((l) => {
+              const pct = l.total > 0 ? Math.round((l.marks / l.total) * 100) : 0;
+              const g = evaluateCambridgeGrade({
+                marks: l.marks,
+                total: l.total,
+                subject: l.subject,
+                paper: l.paper,
+                paperName: l.name,
+                customCutoffA: l.cutoffA,
+              });
+              return (
+                <div key={l.id} className="px-5 py-3 space-y-1 text-xs">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="min-w-0 flex-1">
+                      <p className="font-semibold text-stone-900 dark:text-stone-100 truncate">
+                        {l.name}
+                      </p>
+                      <p className="text-stone-500 dark:text-stone-400">
+                        Completed on {l.date}
+                        {g.cutoffA !== undefined && (
+                          <span className="font-mono"> · Grade A cutoff &ge; {g.cutoffA}</span>
+                        )}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-3 shrink-0 font-mono tabular-nums">
+                      <span className="text-stone-800 dark:text-stone-200 font-semibold">
+                        {l.marks} / {l.total} ({pct}%)
+                      </span>
+                      <span className={`font-bold ${g.colorClass}`}>Grade {g.grade}</span>
+                      <button
+                        type="button"
+                        onClick={() => onDeleteLog(l.id)}
+                        aria-label={`Delete log for ${l.name}`}
+                        className="text-stone-400 hover:text-rose-600 dark:hover:text-rose-400 p-1 cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                  {l.notes && (
+                    <p className="text-stone-600 dark:text-stone-400 pt-1">{l.notes}</p>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+      </div>
+      )}
+
+      {/* Sub-tab 4: Peer Comparison, Flagged Papers, Weak Topics, Journal & Backup */}
+      {subTab === 'review' && (
+      <div className="space-y-5">
       <div className="bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 p-5 rounded-xl space-y-4">
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
           <div>
@@ -933,66 +1110,8 @@ export const StatsTab: React.FC<StatsTabProps> = ({
           </div>
         )}
       </div>
-
-      {/* Progress History Ledger */}
-      <div className="bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 rounded-xl overflow-hidden">
-        <div className="px-5 py-3.5 border-b border-stone-200 dark:border-stone-800 text-xs font-semibold text-stone-900 dark:text-stone-100">
-          Progress History
-        </div>
-        {logs.length === 0 ? (
-          <div className="p-8 text-center text-xs text-stone-500 dark:text-stone-400">
-            No practice papers completed yet. Log a score from the Practice tab to track your progress.
-          </div>
-        ) : (
-          <div className="divide-y divide-stone-200 dark:divide-stone-800">
-            {logs.map((l) => {
-              const pct = l.total > 0 ? Math.round((l.marks / l.total) * 100) : 0;
-              const g = evaluateCambridgeGrade({
-                marks: l.marks,
-                total: l.total,
-                subject: l.subject,
-                paper: l.paper,
-                paperName: l.name,
-                customCutoffA: l.cutoffA,
-              });
-              return (
-                <div key={l.id} className="px-5 py-3.5 space-y-1 text-xs">
-                  <div className="flex items-center justify-between gap-3">
-                    <div className="min-w-0 flex-1">
-                      <p className="font-semibold text-stone-900 dark:text-stone-100 truncate">
-                        {l.name}
-                      </p>
-                      <p className="text-stone-500 dark:text-stone-400">
-                        Completed on {l.date}
-                        {g.cutoffA !== undefined && (
-                          <span className="font-mono"> · Grade A cutoff &ge; {g.cutoffA}</span>
-                        )}
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-3 shrink-0 font-mono tabular-nums">
-                      <span className="text-stone-800 dark:text-stone-200 font-semibold">
-                        {l.marks} / {l.total} ({pct}%)
-                      </span>
-                      <span className={`font-bold ${g.colorClass}`}>Grade {g.grade}</span>
-                      <button
-                        type="button"
-                        onClick={() => onDeleteLog(l.id)}
-                        aria-label={`Delete log for ${l.name}`}
-                        className="text-stone-400 hover:text-rose-600 dark:hover:text-rose-400 p-1 cursor-pointer"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  </div>
-                  {l.notes && (
-                    <p className="text-stone-600 dark:text-stone-400 pt-1">{l.notes}</p>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        )}
       </div>
+      )}
 
       <PromptModal
         open={goalModalOpen}

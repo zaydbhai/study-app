@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowLeft,
+  ArrowRight,
   ArrowUpRight,
   Check,
   Columns2,
@@ -81,7 +83,7 @@ const SESSION_LABELS: Record<string, string> = {
   Winter: 'Winter (Oct/Nov)',
 };
 
-const PAGE_SIZE = 60;
+const PAGE_SIZE = 12;
 
 export const PracticeTab: React.FC<PracticeTabProps> = ({
   searchQuery,
@@ -117,8 +119,8 @@ export const PracticeTab: React.FC<PracticeTabProps> = ({
   const [totalIndexed, setTotalIndexed] = useState(0);
   const [totalMatched, setTotalMatched] = useState(0);
   const [sourceFound, setSourceFound] = useState(true);
+  const [page, setPage] = useState(0);
   const [loading, setLoading] = useState(true);
-  const [loadingMore, setLoadingMore] = useState(false);
   const [rescanning, setRescanning] = useState(false);
   const [loadError, setLoadError] = useState('');
   const didValidateDefaultSubject = useRef(false);
@@ -156,12 +158,10 @@ export const PracticeTab: React.FC<PracticeTabProps> = ({
   );
 
   const fetchPapers = useCallback(
-    async (opts?: { refresh?: boolean; appendOffset?: number; subjectOverride?: string }) => {
-      const isAppend = typeof opts?.appendOffset === 'number' && opts.appendOffset > 0;
+    async (opts?: { refresh?: boolean; targetPage?: number; subjectOverride?: string }) => {
+      const requestedPage = opts?.targetPage ?? page;
       if (opts?.refresh) {
         setRescanning(true);
-      } else if (isAppend) {
-        setLoadingMore(true);
       } else {
         setLoading(true);
       }
@@ -170,7 +170,7 @@ export const PracticeTab: React.FC<PracticeTabProps> = ({
       try {
         const url = buildQueryUrl({
           subj: opts?.subjectOverride,
-          offset: opts?.appendOffset ?? 0,
+          offset: requestedPage * PAGE_SIZE,
           refresh: opts?.refresh,
         });
         const res = await apiFetch(url);
@@ -199,37 +199,30 @@ export const PracticeTab: React.FC<PracticeTabProps> = ({
         }
 
         if (viewMode === 'grouped') {
-          const nextGroups = data.groupedPapers || [];
-          if (isAppend) {
-            setGroupedPapers((prev) => [...prev, ...nextGroups]);
-          } else {
-            setGroupedPapers(nextGroups);
-          }
+          setGroupedPapers(data.groupedPapers || []);
         } else {
-          const nextFiles = data.papers || [];
-          if (isAppend) {
-            setPapers((prev) => [...prev, ...nextFiles]);
-          } else {
-            setPapers(nextFiles);
-          }
+          setPapers(data.papers || []);
         }
       } catch {
         setLoadError('Unable to reach server paper index.');
       } finally {
         setLoading(false);
-        setLoadingMore(false);
         setRescanning(false);
       }
     },
-    [buildQueryUrl, subject, viewMode]
+    [buildQueryUrl, page, subject, viewMode]
   );
 
   useEffect(() => {
+    setPage(0);
+  }, [subject, year, session, variant, category, searchQuery, viewMode]);
+
+  useEffect(() => {
     const timer = window.setTimeout(() => {
-      void fetchPapers();
+      void fetchPapers({ targetPage: page });
     }, searchQuery ? 200 : 0);
     return () => window.clearTimeout(timer);
-  }, [fetchPapers, searchQuery]);
+  }, [fetchPapers, page, searchQuery]);
 
   const matchesLog = useCallback(
     (itemName: string, itemCode: string, altCodes?: string[]) => {
@@ -305,23 +298,57 @@ export const PracticeTab: React.FC<PracticeTabProps> = ({
   };
 
   const activeCount = viewMode === 'grouped' ? visibleGroups.length : visiblePapers.length;
-  const loadedCount = viewMode === 'grouped' ? groupedPapers.length : papers.length;
+  const totalPages = Math.max(1, Math.ceil(totalMatched / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages - 1);
+  const startRow = totalMatched === 0 ? 0 : safePage * PAGE_SIZE + 1;
+  const endRow = Math.min(totalMatched, (safePage + 1) * PAGE_SIZE);
 
   return (
-    <section className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 border-b border-stone-200 dark:border-stone-800 pb-4">
+    <section className="space-y-4">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 border-b border-stone-200 dark:border-stone-800 pb-3">
         <div>
-          <p className="text-xs font-mono uppercase tracking-widest text-stone-500 dark:text-stone-400">
+          <p className="text-[11px] font-mono uppercase tracking-widest text-stone-500 dark:text-stone-400">
             Resources Archive · {totalIndexed.toLocaleString()} PDFs Indexed
           </p>
-          <h2 className="font-display text-2xl font-semibold text-stone-900 dark:text-stone-50 mt-0.5">
+          <h2 className="font-display text-xl sm:text-2xl font-semibold text-stone-900 dark:text-stone-50 mt-0.5">
             Past Paper Practice
           </h2>
         </div>
-        <span className="text-xs font-mono tabular-nums text-stone-500 dark:text-stone-400">
-          Showing {activeCount} of {totalMatched.toLocaleString()}{' '}
-          {viewMode === 'grouped' ? 'paper sets' : 'files'}
-        </span>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-xs font-mono tabular-nums text-stone-500 dark:text-stone-400">
+            {totalMatched === 0
+              ? '0 results'
+              : `${startRow}–${endRow} of ${totalMatched.toLocaleString()} ${
+                  viewMode === 'grouped' ? 'sets' : 'files'
+                }`}
+          </span>
+          {totalPages > 1 && (
+            <div className="inline-flex items-center gap-1">
+              <button
+                type="button"
+                disabled={safePage <= 0 || loading}
+                onClick={() => setPage((p) => Math.max(0, p - 1))}
+                aria-label="Previous page"
+                className="p-1.5 bg-white dark:bg-[#14171D] border border-stone-300 dark:border-stone-700 rounded-lg text-stone-700 dark:text-stone-300 disabled:opacity-40 cursor-pointer disabled:cursor-default"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+              </button>
+              <span className="px-2 text-xs font-mono tabular-nums text-stone-700 dark:text-stone-300">
+                {safePage + 1}/{totalPages}
+              </span>
+              <button
+                type="button"
+                disabled={safePage >= totalPages - 1 || loading}
+                onClick={() => setPage((p) => Math.min(totalPages - 1, p + 1))}
+                aria-label="Next page"
+                className="p-1.5 bg-white dark:bg-[#14171D] border border-stone-300 dark:border-stone-700 rounded-lg text-stone-700 dark:text-stone-300 disabled:opacity-40 cursor-pointer disabled:cursor-default"
+              >
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+        </div>
       </div>
 
       {recentPapers.length > 0 && (
@@ -808,18 +835,48 @@ export const PracticeTab: React.FC<PracticeTabProps> = ({
         )}
       </div>
 
-      {loadedCount < totalMatched && (
-        <div className="flex justify-center">
-          <button
-            type="button"
-            disabled={loadingMore}
-            onClick={() => void fetchPapers({ appendOffset: loadedCount })}
-            className="px-5 py-2.5 bg-white dark:bg-[#14171D] border border-stone-300 dark:border-stone-700 hover:border-[var(--accent-solid)] text-stone-800 dark:text-stone-200 text-xs font-semibold rounded-lg cursor-pointer disabled:opacity-60"
-          >
-            {loadingMore
-              ? 'Loading more...'
-              : `Load More (${(totalMatched - loadedCount).toLocaleString()} remaining)`}
-          </button>
+      {totalPages > 1 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 px-4 py-2.5 rounded-xl">
+          <span className="text-xs font-mono tabular-nums text-stone-500 dark:text-stone-400">
+            Page {safePage + 1} of {totalPages} · {totalMatched.toLocaleString()} total
+          </span>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              disabled={safePage <= 0 || loading}
+              onClick={() => {
+                setPage(0);
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              className="px-2.5 py-1.5 bg-[#FAF8F4] dark:bg-[#1B1F27] border border-stone-300 dark:border-stone-700 text-stone-700 dark:text-stone-300 text-xs font-semibold rounded-lg disabled:opacity-40 cursor-pointer disabled:cursor-default"
+            >
+              First
+            </button>
+            <button
+              type="button"
+              disabled={safePage <= 0 || loading}
+              onClick={() => {
+                setPage((p) => Math.max(0, p - 1));
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              className="px-3 py-1.5 bg-[#FAF8F4] dark:bg-[#1B1F27] border border-stone-300 dark:border-stone-700 text-stone-800 dark:text-stone-200 text-xs font-semibold rounded-lg inline-flex items-center gap-1 disabled:opacity-40 cursor-pointer disabled:cursor-default"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>Prev</span>
+            </button>
+            <button
+              type="button"
+              disabled={safePage >= totalPages - 1 || loading}
+              onClick={() => {
+                setPage((p) => Math.min(totalPages - 1, p + 1));
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              className="px-3 py-1.5 bg-[var(--accent-solid)] text-[var(--accent-fg)] text-xs font-semibold rounded-lg inline-flex items-center gap-1 disabled:opacity-40 cursor-pointer disabled:cursor-default"
+            >
+              <span>Next</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
         </div>
       )}
     </section>

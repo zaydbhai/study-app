@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown,
+  ArrowLeft,
+  ArrowRight,
   ArrowUp,
   Bookmark,
   Check,
@@ -8,8 +10,11 @@ import {
   ChevronDown,
   ClipboardCheck,
   Eye,
+  LayoutList,
   Printer,
   RefreshCw,
+  SlidersHorizontal,
+  Square,
   Upload,
   X,
   Zap,
@@ -135,11 +140,38 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
 
   const [generatedQuestions, setGeneratedQuestions] = useState<QuestionItem[]>([]);
   const [currentQ, setCurrentQ] = useState(1);
+  const [viewMode, setViewMode] = useState<'focus' | 'sheet'>('focus');
+  const [filtersExpanded, setFiltersExpanded] = useState(true);
   const [revealedMs, setRevealedMs] = useState<Record<string, boolean>>({});
   const [mcqChoices, setMcqChoices] = useState<Record<string, string>>({});
   const [worksheetScore, setWorksheetScore] = useState('');
   const [worksheetLogged, setWorksheetLogged] = useState(false);
   const [printArmed, setPrintArmed] = useState(false);
+
+  useEffect(() => {
+    if (generatedQuestions.length === 0) return;
+    const handleKeyNav = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'SELECT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        setCurrentQ((prev) => Math.max(1, prev - 1));
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        setCurrentQ((prev) => Math.min(generatedQuestions.length, prev + 1));
+      }
+    };
+    window.addEventListener('keydown', handleKeyNav);
+    return () => window.removeEventListener('keydown', handleKeyNav);
+  }, [generatedQuestions.length]);
 
   const lastPresetNonceRef = useRef<number>(0);
   useEffect(() => {
@@ -429,10 +461,12 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
     const selected = pool.slice(0, targetCount);
     setGeneratedQuestions(selected);
     setCurrentQ(1);
+    setFiltersExpanded(false);
     setRevealedMs({});
     setMcqChoices({});
     setWorksheetScore('');
     setWorksheetLogged(false);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const filterLocalDataset = (data: QuestionItem[]): QuestionItem[] => {
@@ -583,6 +617,10 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
   const scrollToQuestion = (qNum: number) => {
     if (qNum < 1 || qNum > generatedQuestions.length) return;
     setCurrentQ(qNum);
+    if (viewMode === 'focus') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
     const el = document.getElementById(`q-card-${qNum}`);
     if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
@@ -643,27 +681,35 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
           : 'Not loaded';
 
   return (
-    <section className="space-y-6">
-      <div className="border-b border-stone-200 dark:border-stone-800 pb-4 flex flex-col sm:flex-row sm:items-end justify-between gap-4 no-print">
+    <section className="space-y-4">
+      <div className="border-b border-stone-200 dark:border-stone-800 pb-3 flex flex-col sm:flex-row sm:items-end justify-between gap-3 no-print">
         <div>
-          <p className="text-xs font-mono uppercase tracking-widest text-stone-500 dark:text-stone-400">
+          <p className="text-[11px] font-mono uppercase tracking-widest text-stone-500 dark:text-stone-400">
             Custom Worksheets &amp; Mistake Deck
           </p>
-          <h2 className="font-display text-2xl font-semibold text-stone-900 dark:text-stone-50 mt-0.5">
+          <h2 className="font-display text-xl sm:text-2xl font-semibold text-stone-900 dark:text-stone-50 mt-0.5">
             Topical Past Paper Generator
           </h2>
-          <p className="text-xs text-stone-600 dark:text-stone-400 mt-1">
-            Builds printable drills from <code className="font-mono text-[var(--accent-ink)]">resources/Alevel/questions</code> &amp; <code className="font-mono text-[var(--accent-ink)]">mark_schemes</code> with cloud-synced solved &amp; review history.
-          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {generatedQuestions.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setFiltersExpanded((prev) => !prev)}
+              className="px-3 py-1.5 bg-white dark:bg-[#14171D] hover:border-[var(--accent-solid)] text-stone-800 dark:text-stone-200 text-xs font-semibold rounded-lg border border-stone-300 dark:border-stone-700 inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
+              <span>{filtersExpanded ? 'Hide Setup' : 'Edit Filters'}</span>
+            </button>
+          )}
+
           {!localDataset && (
             <button
               type="button"
               disabled={rescanning}
               onClick={() => void fetchServerSummary(true)}
-              className="px-3.5 py-2 bg-white dark:bg-[#14171D] hover:border-[var(--accent-solid)] text-stone-800 dark:text-stone-200 text-xs font-semibold rounded-lg border border-stone-300 dark:border-stone-700 inline-flex items-center gap-2 whitespace-nowrap cursor-pointer disabled:opacity-60"
+              className="px-3 py-1.5 bg-white dark:bg-[#14171D] hover:border-[var(--accent-solid)] text-stone-800 dark:text-stone-200 text-xs font-semibold rounded-lg border border-stone-300 dark:border-stone-700 inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-60"
             >
               <RefreshCw className={`w-3.5 h-3.5 text-[var(--accent-ink)] ${rescanning ? 'animate-spin' : ''}`} />
               <span>{rescanning ? 'Rescanning...' : 'Rescan Resources'}</span>
@@ -674,14 +720,14 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
             <button
               type="button"
               onClick={() => setLocalDataset(null)}
-              className="px-3 py-2 bg-white dark:bg-[#14171D] hover:border-rose-400 text-stone-700 dark:text-stone-300 text-xs font-semibold rounded-lg border border-stone-300 dark:border-stone-700 inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+              className="px-3 py-1.5 bg-white dark:bg-[#14171D] hover:border-rose-400 text-stone-700 dark:text-stone-300 text-xs font-semibold rounded-lg border border-stone-300 dark:border-stone-700 inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
             >
               <X className="w-3.5 h-3.5" />
               <span>Use Server PNGs</span>
             </button>
           )}
 
-          <label className="px-3.5 py-2 bg-white dark:bg-[#14171D] hover:border-[var(--accent-solid)] text-stone-800 dark:text-stone-200 text-xs font-semibold rounded-lg border border-stone-300 dark:border-stone-700 inline-flex items-center gap-2 whitespace-nowrap cursor-pointer">
+          <label className="px-3 py-1.5 bg-white dark:bg-[#14171D] hover:border-[var(--accent-solid)] text-stone-800 dark:text-stone-200 text-xs font-semibold rounded-lg border border-stone-300 dark:border-stone-700 inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer">
             <Upload className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
             <span>{localDataset ? `Loaded (${localDataset.length} Qs)` : 'Load questions.json'}</span>
             <input type="file" accept=".json" onChange={handleUploadLocalQuestions} className="hidden" />
@@ -695,7 +741,8 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
         </div>
       )}
 
-      <div className="bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 p-5 rounded-xl grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 no-print">
+      {(filtersExpanded || generatedQuestions.length === 0) && (
+        <div className="bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 p-4 sm:p-5 rounded-xl grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5 no-print">
         <div>
           <label className="block text-[11px] font-medium text-stone-500 dark:text-stone-400 mb-1">
             Subject
@@ -1009,7 +1056,8 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
             </button>
           </div>
         </div>
-      </div>
+        </div>
+      )}
 
       {generatedQuestions.length > 0 && (() => {
         const mcqItems = generatedQuestions.filter((q) =>
@@ -1020,85 +1068,169 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
           (q) => mcqChoices[String(q.id)] === String(q.answer).trim().toUpperCase()
         ).length;
 
+        const visibleEntries =
+          viewMode === 'focus'
+            ? (() => {
+                const idx = Math.max(0, Math.min(generatedQuestions.length - 1, currentQ - 1));
+                const item = generatedQuestions[idx];
+                return item ? [{ q: item, qNum: idx + 1 }] : [];
+              })()
+            : generatedQuestions.map((q, idx) => ({ q, qNum: idx + 1 }));
+
         return (
-        <div className="space-y-5">
-          <div className="sticky top-16 z-30 flex flex-wrap justify-between items-center gap-3 bg-white/95 dark:bg-[#14171D]/95 backdrop-blur border border-stone-200 dark:border-stone-800 px-4 py-2.5 rounded-xl shadow-sm no-print">
-            <div className="flex flex-wrap items-center gap-3 text-xs">
-              <span className="font-semibold text-stone-900 dark:text-stone-100">
-                {mode === 'review' ? 'Review Deck' : 'Worksheet'} ({generatedQuestions.length} Questions)
-              </span>
-              <span className="font-mono tabular-nums text-[var(--accent-ink)]">
-                Q{currentQ} / {generatedQuestions.length}
-              </span>
-              {mcqAttempted.length > 0 && (
-                <span className="font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
-                  · Auto-MCQ: {mcqCorrectCount}/{mcqAttempted.length}
+        <div className="space-y-3.5">
+          {/* Sticky Compact Drill Control + Clickable Question Jumper */}
+          <div className="sticky top-2 lg:top-3 z-30 bg-white/95 dark:bg-[#14171D]/95 backdrop-blur border border-stone-200 dark:border-stone-800 px-3.5 py-2.5 rounded-xl shadow-sm space-y-2.5 no-print">
+            <div className="flex flex-wrap justify-between items-center gap-2.5">
+              <div className="flex flex-wrap items-center gap-2.5 text-xs">
+                <div className="inline-flex bg-[#FAF8F4] dark:bg-[#0D1015] p-0.5 rounded-lg border border-stone-200 dark:border-stone-800 gap-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setViewMode('focus')}
+                    className={`px-2.5 py-1 rounded-md text-xs font-semibold inline-flex items-center gap-1 whitespace-nowrap cursor-pointer ${
+                      viewMode === 'focus'
+                        ? 'bg-[var(--accent-solid)] text-[var(--accent-fg)]'
+                        : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-white'
+                    }`}
+                  >
+                    <Square className="w-3 h-3" />
+                    <span>Focus (1 Q)</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setViewMode('sheet')}
+                    className={`px-2.5 py-1 rounded-md text-xs font-semibold inline-flex items-center gap-1 whitespace-nowrap cursor-pointer ${
+                      viewMode === 'sheet'
+                        ? 'bg-[var(--accent-solid)] text-[var(--accent-fg)]'
+                        : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-white'
+                    }`}
+                  >
+                    <LayoutList className="w-3 h-3" />
+                    <span>Full Sheet</span>
+                  </button>
+                </div>
+
+                <span className="font-mono tabular-nums font-semibold text-[var(--accent-ink)]">
+                  Q{currentQ} / {generatedQuestions.length}
                 </span>
-              )}
+                {mcqAttempted.length > 0 && (
+                  <span className="font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
+                    · MCQ: {mcqCorrectCount}/{mcqAttempted.length}
+                  </span>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                <form onSubmit={handleSubmitWorksheetScore} className="flex items-center gap-1">
+                  <input
+                    type="number"
+                    min={0}
+                    max={generatedQuestions.length}
+                    step="any"
+                    disabled={worksheetLogged}
+                    value={worksheetScore}
+                    onChange={(e) => setWorksheetScore(e.target.value)}
+                    placeholder={`Score/${generatedQuestions.length}`}
+                    aria-label="Worksheet self-score"
+                    className="w-20 bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-300 dark:border-stone-700 text-xs font-mono tabular-nums rounded-lg px-2 py-1 text-stone-900 dark:text-stone-100 focus:outline-none focus:border-[var(--accent-solid)] disabled:opacity-60"
+                  />
+                  <button
+                    type="submit"
+                    disabled={worksheetLogged}
+                    className="px-2.5 py-1.5 bg-white dark:bg-[#1B1F27] border border-stone-300 dark:border-stone-700 hover:border-[var(--accent-solid)] text-stone-800 dark:text-stone-200 text-xs font-semibold rounded-lg inline-flex items-center gap-1 whitespace-nowrap cursor-pointer disabled:opacity-60"
+                  >
+                    <ClipboardCheck className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
+                    <span>{worksheetLogged ? 'Logged' : 'Log'}</span>
+                  </button>
+                </form>
+
+                <button
+                  type="button"
+                  disabled={currentQ <= 1}
+                  onClick={() => scrollToQuestion(Math.max(1, currentQ - 1))}
+                  className="px-2.5 py-1.5 bg-[#FAF8F4] dark:bg-[#1B1F27] border border-stone-300 dark:border-stone-700 text-stone-800 dark:text-stone-200 text-xs font-semibold rounded-lg inline-flex items-center gap-1 whitespace-nowrap cursor-pointer disabled:opacity-40"
+                >
+                  {viewMode === 'focus' ? (
+                    <ArrowLeft className="w-3.5 h-3.5" />
+                  ) : (
+                    <ArrowUp className="w-3.5 h-3.5" />
+                  )}
+                  <span>Prev</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={currentQ >= generatedQuestions.length}
+                  onClick={() =>
+                    scrollToQuestion(Math.min(generatedQuestions.length, currentQ + 1))
+                  }
+                  className="px-2.5 py-1.5 bg-[var(--accent-solid)] text-[var(--accent-fg)] text-xs font-semibold rounded-lg inline-flex items-center gap-1 whitespace-nowrap cursor-pointer disabled:opacity-40"
+                >
+                  <span>Next</span>
+                  {viewMode === 'focus' ? (
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  ) : (
+                    <ArrowDown className="w-3.5 h-3.5" />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPrintArmed(true);
+                    window.setTimeout(() => window.print(), 250);
+                  }}
+                  className="px-2.5 py-1.5 bg-[#FAF8F4] dark:bg-[#1B1F27] border border-stone-300 dark:border-stone-700 text-stone-800 dark:text-stone-200 text-xs font-semibold rounded-lg inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">Print</span>
+                </button>
+              </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              <form onSubmit={handleSubmitWorksheetScore} className="flex items-center gap-1.5">
-                <label className="text-[11px] text-stone-500 dark:text-stone-400">
-                  Self-Score:
-                </label>
-                <input
-                  type="number"
-                  min={0}
-                  max={generatedQuestions.length}
-                  step="any"
-                  disabled={worksheetLogged}
-                  value={worksheetScore}
-                  onChange={(e) => setWorksheetScore(e.target.value)}
-                  placeholder={`0-${generatedQuestions.length}`}
-                  className="w-16 bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-300 dark:border-stone-700 text-xs font-mono tabular-nums rounded-lg px-2 py-1 text-stone-900 dark:text-stone-100 focus:outline-none focus:border-[var(--accent-solid)] disabled:opacity-60"
-                />
-                <span className="text-xs font-mono text-stone-500">/ {generatedQuestions.length}</span>
-                <button
-                  type="submit"
-                  disabled={worksheetLogged}
-                  className="px-2.5 py-1.5 bg-white dark:bg-[#1B1F27] border border-stone-300 dark:border-stone-700 hover:border-[var(--accent-solid)] text-stone-800 dark:text-stone-200 text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-60"
-                >
-                  <ClipboardCheck className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
-                  <span>{worksheetLogged ? 'Logged' : 'Log Score'}</span>
-                </button>
-              </form>
+            {/* Direct 1-click question number strip */}
+            <div className="flex flex-wrap items-center gap-1 pt-2 border-t border-stone-200 dark:border-stone-800">
+              {generatedQuestions.map((gq, i) => {
+                const n = i + 1;
+                const k = String(gq.id);
+                const isActive = n === currentQ;
+                const done = completedSet.has(k);
+                const rev = reviewSet.has(k);
+                const chosen = mcqChoices[k];
+                const ans =
+                  typeof gq.answer === 'string' && /^[A-D]$/i.test(gq.answer.trim())
+                    ? gq.answer.trim().toUpperCase()
+                    : '';
+                const wrongMcq = Boolean(ans && chosen && chosen !== ans);
 
-              <button
-                type="button"
-                onClick={() => scrollToQuestion(Math.max(1, currentQ - 1))}
-                className="px-3 py-1.5 bg-[#FAF8F4] dark:bg-[#1B1F27] border border-stone-300 dark:border-stone-700 text-stone-800 dark:text-stone-200 text-xs font-semibold rounded-lg inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
-              >
-                <ArrowUp className="w-3.5 h-3.5" />
-                <span>Prev</span>
-              </button>
-              <button
-                type="button"
-                onClick={() =>
-                  scrollToQuestion(Math.min(generatedQuestions.length, currentQ + 1))
+                let btnClass =
+                  'bg-[#FAF8F4] dark:bg-[#0D1015] border-stone-200 dark:border-stone-800 text-stone-600 dark:text-stone-400 hover:border-[var(--accent-solid)]';
+                if (isActive) {
+                  btnClass =
+                    'bg-[var(--accent-solid)] border-[var(--accent-solid)] text-[var(--accent-fg)] font-bold';
+                } else if (wrongMcq || rev) {
+                  btnClass =
+                    'bg-amber-50 dark:bg-amber-950/30 border-amber-300 dark:border-amber-700/60 text-amber-800 dark:text-amber-300';
+                } else if (done) {
+                  btnClass =
+                    'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-300 dark:border-emerald-700/60 text-emerald-800 dark:text-emerald-300';
                 }
-                className="px-3 py-1.5 bg-[var(--accent-solid)] text-[var(--accent-fg)] text-xs font-semibold rounded-lg inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
-              >
-                <span>Next</span>
-                <ArrowDown className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setPrintArmed(true);
-                  window.setTimeout(() => window.print(), 250);
-                }}
-                className="px-3 py-1.5 bg-[#FAF8F4] dark:bg-[#1B1F27] border border-stone-300 dark:border-stone-700 text-stone-800 dark:text-stone-200 text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
-              >
-                <Printer className="w-3.5 h-3.5" />
-                <span>Print / PDF</span>
-              </button>
+
+                return (
+                  <button
+                    key={`${k}-jump-${n}`}
+                    type="button"
+                    onClick={() => scrollToQuestion(n)}
+                    aria-label={`Jump to question ${n}`}
+                    className={`w-7 h-7 rounded-md border text-[11px] font-mono tabular-nums transition-colors cursor-pointer ${btnClass}`}
+                  >
+                    {n}
+                  </button>
+                );
+              })}
             </div>
           </div>
 
-          <div className="space-y-5 max-w-4xl mx-auto">
-            {generatedQuestions.map((q, idx) => {
-              const qNum = idx + 1;
+          <div className={viewMode === 'focus' ? 'space-y-4' : 'space-y-5 max-w-4xl mx-auto'}>
+            {visibleEntries.map(({ q, qNum }) => {
               const qKey = String(q.id);
               const isDone = completedSet.has(qKey);
               const isInReview = reviewSet.has(qKey);
@@ -1112,14 +1244,15 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
               const mcqRight = Boolean(verifiedMcqAnswer && chosenMcq === verifiedMcqAnswer);
               const mcqWrong = Boolean(verifiedMcqAnswer && chosenMcq && chosenMcq !== verifiedMcqAnswer);
               const activeTag = mistakeTags[qKey]?.tag;
+              const sideBySide = viewMode === 'focus' && isRevealed;
 
               return (
                 <div
-                  key={`${qKey}-${idx}`}
+                  key={`${qKey}-${qNum}`}
                   id={`q-card-${qNum}`}
-                  className="question-card scroll-mt-32 bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 p-5 rounded-xl space-y-4"
+                  className="question-card scroll-mt-32 bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 p-4 sm:p-5 rounded-xl space-y-3.5"
                 >
-                  <div className="flex flex-wrap justify-between items-center gap-2 border-b border-stone-200 dark:border-stone-800 pb-3">
+                  <div className="flex flex-wrap justify-between items-center gap-2 border-b border-stone-200 dark:border-stone-800 pb-2.5">
                     <div className="flex items-center gap-2 text-xs text-stone-500 dark:text-stone-400">
                       <span className="font-mono font-bold text-[var(--accent-ink)]">
                         Q{qNum}
@@ -1154,13 +1287,55 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
                     </button>
                   </div>
 
-                  <div className="bg-[#FAF8F4] dark:bg-[#0D1015] p-3 rounded-lg border border-stone-200 dark:border-stone-800 flex justify-center">
-                    <AuthenticatedImage
-                      filePath={q.q_image_path || ''}
-                      alt={`Question ${qNum}`}
-                      zoomable
-                      priority={qNum <= 3}
-                    />
+                  <div className={sideBySide ? 'grid grid-cols-1 lg:grid-cols-2 gap-4 items-start' : 'space-y-3.5'}>
+                    <div className="bg-[#FAF8F4] dark:bg-[#0D1015] p-3 rounded-lg border border-stone-200 dark:border-stone-800 flex justify-center">
+                      <AuthenticatedImage
+                        filePath={q.q_image_path || ''}
+                        alt={`Question ${qNum}`}
+                        zoomable
+                        className={viewMode === 'focus' ? 'max-h-[54vh] w-auto object-contain' : ''}
+                        priority={viewMode === 'focus' || qNum <= 3}
+                      />
+                    </div>
+
+                    {isRevealed && (
+                      <div className="no-print space-y-2">
+                        <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">
+                          {q.ms_image_path ? 'Mark Scheme Solution' : 'Verified Answer'}
+                        </p>
+                        {q.ms_image_path ? (
+                          <div className="bg-[#FAF8F4] dark:bg-[#0D1015] p-3 rounded-lg border border-stone-200 dark:border-stone-800 flex justify-center">
+                            <AuthenticatedImage
+                              filePath={q.ms_image_path}
+                              alt={`Mark Scheme ${qNum}`}
+                              zoomable
+                              className={viewMode === 'focus' ? 'max-h-[54vh] w-auto object-contain' : ''}
+                              priority
+                            />
+                          </div>
+                        ) : q.answer ? (
+                          <div className="bg-emerald-50 dark:bg-emerald-950/25 p-4 rounded-lg border border-emerald-200 dark:border-emerald-700/40 flex items-center justify-between">
+                            <div className="flex items-center gap-3">
+                              <span className="text-xs text-stone-600 dark:text-stone-400 font-medium">
+                                Correct Answer:
+                              </span>
+                              <span className="font-mono text-base font-bold text-emerald-800 dark:text-emerald-400">
+                                {q.answer}
+                              </span>
+                            </div>
+                            {q.answer_status && (
+                              <span className="text-xs font-mono text-stone-500">
+                                {q.answer_status}
+                              </span>
+                            )}
+                          </div>
+                        ) : (
+                          <div className="bg-[#FAF8F4] dark:bg-[#0D1015] p-3 rounded-lg border border-stone-200 dark:border-stone-800 text-xs text-stone-500 text-center">
+                            No mark scheme or answer recorded for this question yet.
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </div>
 
                   {verifiedMcqAnswer && (
@@ -1219,44 +1394,6 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
                             ? `Verified Correct (${verifiedMcqAnswer}) · Synced Solved`
                             : `Incorrect (Picked ${chosenMcq}, Key ${verifiedMcqAnswer}) · Added to Review Deck`}
                         </span>
-                      )}
-                    </div>
-                  )}
-
-                  {isRevealed && (
-                    <div className="no-print space-y-2 pt-2 border-t border-stone-200 dark:border-stone-800">
-                      <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">
-                        {q.ms_image_path ? 'Mark Scheme Solution' : 'Verified Answer'}
-                      </p>
-                      {q.ms_image_path ? (
-                        <div className="bg-[#FAF8F4] dark:bg-[#0D1015] p-3 rounded-lg border border-stone-200 dark:border-stone-800 flex justify-center">
-                          <AuthenticatedImage
-                            filePath={q.ms_image_path}
-                            alt={`Mark Scheme ${qNum}`}
-                            zoomable
-                            priority
-                          />
-                        </div>
-                      ) : q.answer ? (
-                        <div className="bg-emerald-50 dark:bg-emerald-950/25 p-4 rounded-lg border border-emerald-200 dark:border-emerald-700/40 flex items-center justify-between">
-                          <div className="flex items-center gap-3">
-                            <span className="text-xs text-stone-600 dark:text-stone-400 font-medium">
-                              Correct Answer:
-                            </span>
-                            <span className="font-mono text-base font-bold text-emerald-800 dark:text-emerald-400">
-                              {q.answer}
-                            </span>
-                          </div>
-                          {q.answer_status && (
-                            <span className="text-xs font-mono text-stone-500">
-                              {q.answer_status}
-                            </span>
-                          )}
-                        </div>
-                      ) : (
-                        <div className="bg-[#FAF8F4] dark:bg-[#0D1015] p-3 rounded-lg border border-stone-200 dark:border-stone-800 text-xs text-stone-500 text-center">
-                          No mark scheme or answer recorded for this question yet.
-                        </div>
                       )}
                     </div>
                   )}
@@ -1338,16 +1475,28 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
                       </button>
                     </div>
 
-                    {!isLast && (
-                      <button
-                        type="button"
-                        onClick={() => scrollToQuestion(qNum + 1)}
-                        className="px-3.5 py-1.5 bg-[#FAF8F4] dark:bg-[#1B1F27] border border-stone-300 dark:border-stone-700 text-[var(--accent-ink)] text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
-                      >
-                        <span>Next Question</span>
-                        <ArrowDown className="w-3.5 h-3.5" />
-                      </button>
-                    )}
+                    <div className="flex items-center gap-1.5">
+                      {qNum > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => scrollToQuestion(qNum - 1)}
+                          className="px-3 py-1.5 bg-[#FAF8F4] dark:bg-[#1B1F27] border border-stone-300 dark:border-stone-700 text-stone-700 dark:text-stone-300 text-xs font-semibold rounded-lg inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                        >
+                          <ArrowLeft className="w-3.5 h-3.5" />
+                          <span>Previous</span>
+                        </button>
+                      )}
+                      {!isLast && (
+                        <button
+                          type="button"
+                          onClick={() => scrollToQuestion(qNum + 1)}
+                          className="px-3.5 py-1.5 bg-[var(--accent-solid)] text-[var(--accent-fg)] text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                        >
+                          <span>Next Question</span>
+                          <ArrowRight className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
                   </div>
                 </div>
               );

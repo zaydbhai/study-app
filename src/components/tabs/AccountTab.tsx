@@ -97,6 +97,7 @@ export const AccountTab: React.FC<AccountTabProps> = ({
   const [deletePassword, setDeletePassword] = useState('');
   const [deleteConfirmEmail, setDeleteConfirmEmail] = useState('');
   const [deleting, setDeleting] = useState(false);
+  const [sectionTab, setSectionTab] = useState<'profile' | 'security' | 'data'>('profile');
   const hasPassword = account.hasPassword !== false;
 
   useEffect(() => {
@@ -607,8 +608,32 @@ export const AccountTab: React.FC<AccountTabProps> = ({
           </div>
         </div>
 
-        {/* Right column: Profile, Security, Danger Zone */}
-        <div className="lg:col-span-8 space-y-8">
+        {/* Right column: Tabbed Profile, Security, Danger Zone */}
+        <div className="lg:col-span-8 space-y-5">
+          <div className="inline-flex bg-white dark:bg-[#14171D] p-1 rounded-lg border border-stone-200 dark:border-stone-800 gap-1">
+            {(
+              [
+                { id: 'profile', label: 'Profile & Subjects' },
+                { id: 'security', label: 'Password & Security' },
+                { id: 'data', label: 'Data & Deletion' },
+              ] as const
+            ).map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setSectionTab(t.id)}
+                className={`px-3 py-1.5 text-xs font-semibold rounded-md whitespace-nowrap cursor-pointer transition-colors ${
+                  sectionTab === t.id
+                    ? 'bg-[var(--accent-solid)] text-[var(--accent-fg)]'
+                    : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-white'
+                }`}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+
+          {sectionTab === 'profile' && (
           <form
             onSubmit={handleSaveProfile}
             className="bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 rounded-xl p-6 space-y-5"
@@ -736,8 +761,10 @@ export const AccountTab: React.FC<AccountTabProps> = ({
               </button>
             </div>
           </form>
+          )}
 
           {/* Security: Password */}
+          {sectionTab === 'security' && (
           <form
             onSubmit={handleChangePassword}
             className="bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 rounded-xl p-6 space-y-4"
@@ -821,8 +848,10 @@ export const AccountTab: React.FC<AccountTabProps> = ({
               </button>
             </div>
           </form>
+          )}
 
           {/* Data Management & Account Deletion */}
+          {sectionTab === 'data' && (
           <div className="bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 rounded-xl p-6 space-y-5">
             <div className="border-b border-stone-200 dark:border-stone-800 pb-3">
               <h3 className="text-sm font-semibold text-stone-900 dark:text-stone-100">
@@ -939,6 +968,7 @@ export const AccountTab: React.FC<AccountTabProps> = ({
               </form>
             )}
           </div>
+          )}
         </div>
       </div>
     </section>

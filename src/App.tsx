@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Search, X } from 'lucide-react';
+import { ArrowUp, ChevronDown, ChevronUp, Search, X } from 'lucide-react';
 import { playSound, unlockAudio, type SoundKind } from './utils/sound';
 import { apiFetch, clearCsrfToken, setCsrfToken } from './utils/api';
 import { AuthScreen } from './components/AuthScreen';
@@ -98,6 +98,46 @@ export default function App() {
   const elapsedStudySecRef = useRef(0);
   const didBootstrapRef = useRef(false);
   const [toast, setToast] = useState<string | null>(null);
+  const [scrollState, setScrollState] = useState({
+    canScrollUp: false,
+    canScrollDown: false,
+    hasOverflow: false,
+  });
+
+  const handleSelectTab = useCallback((tab: PortalTab) => {
+    setActiveTab(tab);
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  }, []);
+
+  useEffect(() => {
+    if (!authenticated) return;
+    const measureScroll = () => {
+      const doc = document.documentElement;
+      const maxScroll = Math.max(0, doc.scrollHeight - window.innerHeight);
+      const y = window.scrollY;
+      setScrollState({
+        hasOverflow: maxScroll > 90,
+        canScrollUp: y > 80,
+        canScrollDown: y < maxScroll - 30,
+      });
+    };
+
+    measureScroll();
+    const raf = window.requestAnimationFrame(measureScroll);
+    window.addEventListener('scroll', measureScroll, { passive: true });
+    window.addEventListener('resize', measureScroll);
+    const observer = new MutationObserver(() => {
+      window.requestAnimationFrame(measureScroll);
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+
+    return () => {
+      window.cancelAnimationFrame(raf);
+      window.removeEventListener('scroll', measureScroll);
+      window.removeEventListener('resize', measureScroll);
+      observer.disconnect();
+    };
+  }, [authenticated, activeTab]);
 
   // Study timer
   const [timerSeconds, setTimerSeconds] = useState(0);
@@ -623,10 +663,10 @@ export default function App() {
   const isCompact = account.preferences.density === 'compact';
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#FAF8F4] dark:bg-[#0D1015] text-stone-900 dark:text-stone-100">
+    <div className="min-h-screen flex flex-col lg:flex-row bg-[#FAF8F4] dark:bg-[#0D1015] text-stone-900 dark:text-stone-100">
       <PortalHeader
         activeTab={activeTab}
-        onSelectTab={setActiveTab}
+        onSelectTab={handleSelectTab}
         userName={account.name}
         streak={cache.streak || 0}
         daysToExam={daysToExam}
@@ -663,9 +703,10 @@ export default function App() {
         onToggleColorMode={handleToggleColorMode}
       />
 
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 py-7 flex-1 w-full space-y-6">
-        {(activeTab === 'practice' || activeTab === 'notes') && (
-          <div className="bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 px-3.5 py-2.5 rounded-xl flex items-center gap-3 no-print">
+      <div className="flex-1 min-w-0 flex flex-col">
+        <main className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-5 flex-1 w-full space-y-5">
+          {(activeTab === 'practice' || activeTab === 'notes') && (
+            <div className="bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 px-3.5 py-2 rounded-xl flex items-center gap-3 no-print">
             <Search className="w-4 h-4 text-stone-400 shrink-0" />
             <input
               type="text"
@@ -767,7 +808,7 @@ export default function App() {
             }
             onDrillWeakTopics={(subj, targetTopics) => {
               setPresetDrill({ subject: subj, topics: targetTopics, nonce: Date.now() });
-              setActiveTab('generator');
+              handleSelectTab('generator');
               notify(
                 `Loaded ${targetTopics.length} topic${targetTopics.length === 1 ? '' : 's'} in Generator.`
               );
@@ -827,20 +868,73 @@ export default function App() {
             onLogout={resetToAuth}
             onNotify={notify}
           />
-        )}
-      </main>
+          )}
+        </main>
+      </div>
 
       <OnboardingTour
         open={authenticated && cacheLoaded && tourOpen}
         userName={account.name}
-        onSelectTab={setActiveTab}
+        onSelectTab={handleSelectTab}
         onComplete={handleCompleteOnboarding}
       />
+
+      {scrollState.hasOverflow && (
+        <div
+          aria-label="Page scroll controls"
+          className="fixed bottom-4 right-4 z-40 inline-flex items-center gap-1 bg-white/95 dark:bg-[#14171D]/95 backdrop-blur border border-stone-300 dark:border-stone-700 rounded-xl p-1 shadow-lg no-print"
+        >
+          <button
+            type="button"
+            disabled={!scrollState.canScrollUp}
+            onClick={() =>
+              window.scrollBy({
+                top: -Math.round(window.innerHeight * 0.78),
+                behavior: 'smooth',
+              })
+            }
+            aria-label="Scroll page up"
+            title="Page Up"
+            className="px-2.5 py-1.5 text-xs font-semibold rounded-lg text-stone-800 dark:text-stone-200 hover:bg-[#FAF8F4] dark:hover:bg-[#1B1F27] disabled:opacity-35 inline-flex items-center gap-1 whitespace-nowrap cursor-pointer disabled:cursor-default"
+          >
+            <ChevronUp className="w-3.5 h-3.5" />
+            <span>Up</span>
+          </button>
+          <button
+            type="button"
+            disabled={!scrollState.canScrollDown}
+            onClick={() =>
+              window.scrollBy({
+                top: Math.round(window.innerHeight * 0.78),
+                behavior: 'smooth',
+              })
+            }
+            aria-label="Scroll page down"
+            title="Page Down"
+            className="px-2.5 py-1.5 text-xs font-semibold rounded-lg text-stone-800 dark:text-stone-200 hover:bg-[#FAF8F4] dark:hover:bg-[#1B1F27] disabled:opacity-35 inline-flex items-center gap-1 whitespace-nowrap cursor-pointer disabled:cursor-default"
+          >
+            <span>Down</span>
+            <ChevronDown className="w-3.5 h-3.5" />
+          </button>
+          {scrollState.canScrollUp && (
+            <button
+              type="button"
+              onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+              aria-label="Jump to top"
+              title="Back to top"
+              className="px-2.5 py-1.5 text-xs font-semibold rounded-lg bg-[var(--accent-solid)] text-[var(--accent-fg)] inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
+            >
+              <ArrowUp className="w-3.5 h-3.5" />
+              <span>Top</span>
+            </button>
+          )}
+        </div>
+      )}
 
       {toast && (
         <div
           role="status"
-          className="fixed bottom-5 right-5 z-50 bg-stone-900 dark:bg-stone-100 text-stone-100 dark:text-stone-900 text-xs font-medium px-4 py-3 rounded-lg shadow-xl flex items-center gap-3 max-w-sm no-print"
+          className="fixed top-4 right-4 z-50 bg-stone-900 dark:bg-stone-100 text-stone-100 dark:text-stone-900 text-xs font-medium px-4 py-3 rounded-lg shadow-xl flex items-center gap-3 max-w-sm no-print"
         >
           <span className="flex-1">{toast}</span>
           <button

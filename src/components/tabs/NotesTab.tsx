@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { BookOpen, ExternalLink, FileText, Globe, Loader2, Search, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, BookOpen, ExternalLink, FileText, Globe, Loader2, Search, X } from 'lucide-react';
 import { SUBJECT_NAMES } from '../../data/gradeThresholds';
 import { RICH_NOTES } from '../../data/studyData';
 import type { RichNote } from '../../types/portal';
@@ -39,7 +39,9 @@ export const NotesTab: React.FC<NotesTabProps> = ({
   onReadNote,
   onOpenPdf,
 }) => {
+  const [notesView, setNotesView] = useState<'open' | 'guides'>('open');
   const [filter, setFilter] = useState<NoteFilter>('all');
+  const [chapterPage, setChapterPage] = useState(0);
 
   // Open-source community library state
   const [openSubject, setOpenSubject] = useState('9701');
@@ -171,6 +173,14 @@ export const NotesTab: React.FC<NotesTabProps> = ({
     return list.filter((c) => c.shortTitle.toLowerCase().includes(q));
   }, [activeLibrary, searchQuery]);
 
+  const CHAPTER_PAGE_SIZE = 9;
+  const totalChapterPages = Math.max(1, Math.ceil(filteredChapters.length / CHAPTER_PAGE_SIZE));
+  const safeChapterPage = Math.min(chapterPage, totalChapterPages - 1);
+  const pagedChapters = filteredChapters.slice(
+    safeChapterPage * CHAPTER_PAGE_SIZE,
+    (safeChapterPage + 1) * CHAPTER_PAGE_SIZE
+  );
+
   const filterLabels: Array<{ id: NoteFilter; label: string }> = [
     { id: 'all', label: 'All' },
     { id: 'chem', label: 'Chemistry' },
@@ -180,17 +190,46 @@ export const NotesTab: React.FC<NotesTabProps> = ({
   ];
 
   return (
-    <section className="space-y-8">
-      <div className="border-b border-stone-200 dark:border-stone-800 pb-4 flex flex-col sm:flex-row justify-between items-start sm:items-end gap-3">
+    <section className="space-y-5">
+      <div className="border-b border-stone-200 dark:border-stone-800 pb-3 flex flex-col sm:flex-row justify-between items-start sm:items-end gap-3">
         <div>
-          <p className="text-xs font-mono uppercase tracking-widest text-stone-500 dark:text-stone-400">
+          <p className="text-[11px] font-mono uppercase tracking-widest text-stone-500 dark:text-stone-400">
             Reference Library
           </p>
-          <h2 className="font-display text-2xl font-semibold text-stone-900 dark:text-stone-50 mt-0.5">
+          <h2 className="font-display text-xl sm:text-2xl font-semibold text-stone-900 dark:text-stone-50 mt-0.5">
             Syllabus Guides &amp; Open-Source Notes
           </h2>
         </div>
 
+        <div className="inline-flex bg-white dark:bg-[#14171D] p-1 rounded-lg border border-stone-200 dark:border-stone-800 gap-1 shrink-0">
+          <button
+            type="button"
+            onClick={() => setNotesView('open')}
+            className={`px-3 py-1.5 text-xs font-semibold rounded-md whitespace-nowrap cursor-pointer transition-colors ${
+              notesView === 'open'
+                ? 'bg-[var(--accent-solid)] text-[var(--accent-fg)]'
+                : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-white'
+            }`}
+          >
+            Open-Source Notes
+          </button>
+          <button
+            type="button"
+            onClick={() => setNotesView('guides')}
+            className={`px-3 py-1.5 text-xs font-semibold rounded-md whitespace-nowrap cursor-pointer transition-colors ${
+              notesView === 'guides'
+                ? 'bg-[var(--accent-solid)] text-[var(--accent-fg)]'
+                : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-white'
+            }`}
+          >
+            Syllabus Guides ({filteredNotes.length})
+          </button>
+        </div>
+      </div>
+
+      {/* Official Syllabus PDFs */}
+      {notesView === 'guides' && (
+      <div className="space-y-4">
         <div className="inline-flex bg-white dark:bg-[#14171D] p-1 rounded-lg border border-stone-200 dark:border-stone-800 gap-1 overflow-x-auto max-w-full">
           {filterLabels.map((item) => (
             <button
@@ -207,10 +246,8 @@ export const NotesTab: React.FC<NotesTabProps> = ({
             </button>
           ))}
         </div>
-      </div>
 
-      {/* Official Syllabus PDFs */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
         {filteredNotes.length === 0 ? (
           <div className="col-span-full p-8 text-center text-xs text-stone-500 dark:text-stone-400 bg-white dark:bg-[#14171D] rounded-xl border border-stone-200 dark:border-stone-800">
             No syllabus guides match your search.
@@ -271,9 +308,12 @@ export const NotesTab: React.FC<NotesTabProps> = ({
           ))
         )}
       </div>
+      </div>
+      )}
 
       {/* Open-Source Community Library (Wikibooks & Wikipedia · CC BY-SA 4.0) */}
-      <div className="bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 rounded-xl p-5 sm:p-6 space-y-5">
+      {notesView === 'open' && (
+      <div className="bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 rounded-xl p-5 space-y-4">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-stone-200 dark:border-stone-800 pb-4">
           <div className="space-y-1">
             <div className="flex items-center gap-2">
@@ -296,6 +336,7 @@ export const NotesTab: React.FC<NotesTabProps> = ({
                 onClick={() => {
                   setOpenSubject(code);
                   setOpenSearchResults(null);
+                  setChapterPage(0);
                 }}
                 className={`px-3 py-1.5 rounded-lg border text-xs font-semibold whitespace-nowrap cursor-pointer ${
                   openSubject === code
@@ -400,25 +441,56 @@ export const NotesTab: React.FC<NotesTabProps> = ({
             No Wikibooks chapters match your current filter.
           </div>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 max-h-[26rem] overflow-y-auto pr-1">
-            {filteredChapters.map((chap) => (
-              <button
-                key={chap.title}
-                type="button"
-                onClick={() => void handleOpenArticle(chap.title, 'wikibooks')}
-                className="p-3.5 bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-200 dark:border-stone-800 hover:border-[var(--accent-solid)] rounded-lg text-left flex flex-col justify-between gap-2 cursor-pointer transition-colors"
-              >
-                <p className="text-xs font-semibold text-stone-900 dark:text-stone-100 leading-snug">
-                  {chap.shortTitle}
-                </p>
-                <span className="text-[11px] font-mono text-[var(--accent-ink)]">
-                  {chap.source} · Read
+          <div className="space-y-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+              {pagedChapters.map((chap) => (
+                <button
+                  key={chap.title}
+                  type="button"
+                  onClick={() => void handleOpenArticle(chap.title, 'wikibooks')}
+                  className="p-3.5 bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-200 dark:border-stone-800 hover:border-[var(--accent-solid)] rounded-lg text-left flex flex-col justify-between gap-2 cursor-pointer transition-colors"
+                >
+                  <p className="text-xs font-semibold text-stone-900 dark:text-stone-100 leading-snug">
+                    {chap.shortTitle}
+                  </p>
+                  <span className="text-[11px] font-mono text-[var(--accent-ink)]">
+                    {chap.source} · Read
+                  </span>
+                </button>
+              ))}
+            </div>
+
+            {totalChapterPages > 1 && (
+              <div className="flex items-center justify-between pt-2 border-t border-stone-200 dark:border-stone-800 text-xs font-mono">
+                <span className="text-stone-500 dark:text-stone-400">
+                  Page {safeChapterPage + 1} of {totalChapterPages} · {filteredChapters.length} chapters
                 </span>
-              </button>
-            ))}
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={safeChapterPage <= 0}
+                    onClick={() => setChapterPage((p) => Math.max(0, p - 1))}
+                    className="px-2.5 py-1 bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-300 dark:border-stone-700 rounded-md inline-flex items-center gap-1 disabled:opacity-40 cursor-pointer disabled:cursor-default"
+                  >
+                    <ArrowLeft className="w-3 h-3" />
+                    <span>Prev</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={safeChapterPage >= totalChapterPages - 1}
+                    onClick={() => setChapterPage((p) => Math.min(totalChapterPages - 1, p + 1))}
+                    className="px-2.5 py-1 bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-300 dark:border-stone-700 rounded-md inline-flex items-center gap-1 disabled:opacity-40 cursor-pointer disabled:cursor-default"
+                  >
+                    <span>Next</span>
+                    <ArrowRight className="w-3 h-3" />
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         )}
       </div>
+      )}
 
       {/* Open-Source Reader Modal */}
       {readerOpen && (

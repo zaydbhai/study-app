@@ -16,6 +16,29 @@ export interface RawQuestionRecord {
 
 const QUESTION_IMAGE_EXTS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif']);
 const QUESTIONS_SCAN_CACHE_TTL_MS = 5 * 60 * 1000;
+const MEMORY_ROOTS_CACHE_TTL_MS = 30 * 1000;
+const MEMORY_RESOURCE_FILE_TTL_MS = 60 * 1000;
+
+let cachedQuestionsDataset: {
+  filePath: string | null;
+  mtimeMs: number;
+  size: number;
+  cachedAt: number;
+  sourceMode: 'dataset' | 'directory_scan' | 'sample' | 'none';
+  allQuestions: RawQuestionRecord[];
+} | null = null;
+
+let cachedResourceRoots: {
+  cwd: string;
+  roots: string[];
+  allowedRoots: string[];
+  expiresAt: number;
+} | null = null;
+
+const resolvedResourceCache = new Map<
+  string,
+  { filepath: string; mimeType: string; ext: string; expiresAt: number }
+>();
 
 export function isSampleOnlyQuestionsDataset(records: unknown[]): boolean {
   if (records.length === 0 || records.length > 20) return false;
@@ -74,16 +97,27 @@ export function filterQuestions(
   data: RawQuestionRecord[],
   subjectCode: string,
   component: string,
-  topic: string
+  topicOrTopics: string | string[]
 ): RawQuestionRecord[] {
+  const normalizedTopics = (
+    Array.isArray(topicOrTopics)
+      ? topicOrTopics
+      : topicOrTopics && topicOrTopics !== 'all'
+        ? [topicOrTopics]
+        : []
+  )
+    .map((t) => String(t).trim().toLowerCase())
+    .filter((t) => t && t !== 'all');
+  const topicSet = normalizedTopics.length > 0 ? new Set(normalizedTopics) : null;
+
   return data.filter((q) => {
     if (q.subject_code === undefined || String(q.subject_code) !== String(subjectCode)) {
       return false;
     }
 
-    if (topic !== 'all') {
+    if (topicSet) {
       const qTopic = String(q.topic ?? '').trim().toLowerCase();
-      if (qTopic !== topic.trim().toLowerCase()) {
+      if (!topicSet.has(qTopic)) {
         return false;
       }
     }
@@ -384,28 +418,67 @@ export function scanQuestionsFromResources(forceRefresh = false): {
   return { questions: cleanQuestions, scanned: cleanQuestions.length > 0 };
 }
 
-export function queryQuestionsDataset(params: {
-  subjectCode: string;
-  component: string;
-  topic: string;
-  refresh?: boolean;
-  summaryOnly?: boolean;
-}) {
+export function loadAllQuestionsDataset(refresh = false): {
+  allQuestions: RawQuestionRecord[];
+  sourceMode: 'dataset' | 'directory_scan' | 'sample' | 'none';
+} {
+  if (!refresh && cachedQuestionsDataset) {
+    if (cachedQuestionsDataset.filePath) {
+      try {
+        const stat = fs.statSync(cachedQuestionsDataset.filePath);
+        if (
+          stat.isFile() &&
+          stat.mtimeMs === cachedQuestionsDataset.mtimeMs &&
+          stat.size === cachedQuestionsDataset.size
+        ) {
+          return {
+            allQuestions: cachedQuestionsDataset.allQuestions,
+            sourceMode: cachedQuestionsDataset.sourceMode,
+          };
+        }
+      } catch {
+        cachedQuestionsDataset = null;
+      }
+    } else if (Date.now() - cachedQuestionsDataset.cachedAt < MEMORY_ROOTS_CACHE_TTL_MS) {
+      return {
+        allQuestions: cachedQuestionsDataset.allQuestions,
+        sourceMode: cachedQuestionsDataset.sourceMode,
+      };
+    }
+  }
+
   let allQuestions: RawQuestionRecord[] = [];
   let sourceMode: 'dataset' | 'directory_scan' | 'sample' | 'none' = 'none';
-  let sampleFallback: RawQuestionRecord[] | null = null;
+  let loadedFilePath: string | null = null;
+  let loadedStat: { mtimeMs: number; size: number } | null = null;
+  let sampleFallback: {
+    questions: RawQuestionRecord[];
+    filePath: string;
+    mtimeMs: number;
+    size: number;
+  } | null = null;
 
   for (const candidate of listCandidateQuestionJsonFiles()) {
     try {
-      if (!fs.existsSync(candidate) || !fs.statSync(candidate).isFile()) continue;
+      const stat = fs.statSync(candidate);
+      if (!stat.isFile()) continue;
       const parsed = JSON.parse(fs.readFileSync(candidate, 'utf8'));
       if (!Array.isArray(parsed)) continue;
       if (isSampleOnlyQuestionsDataset(parsed)) {
-        if (!sampleFallback) sampleFallback = parsed as RawQuestionRecord[];
+        if (!sampleFallback) {
+          sampleFallback = {
+            questions: parsed as RawQuestionRecord[],
+            filePath: candidate,
+            mtimeMs: stat.mtimeMs,
+            size: stat.size,
+          };
+        }
         continue;
       }
       allQuestions = parsed as RawQuestionRecord[];
       sourceMode = 'dataset';
+      loadedFilePath = candidate;
+      loadedStat = { mtimeMs: stat.mtimeMs, size: stat.size };
       break;
     } catch {
       // Ignore unreadable candidate
@@ -413,15 +486,51 @@ export function queryQuestionsDataset(params: {
   }
 
   if (sourceMode === 'none') {
-    const scanRes = scanQuestionsFromResources(Boolean(params.refresh));
+    const scanRes = scanQuestionsFromResources(Boolean(refresh));
     if (scanRes.scanned) {
       allQuestions = scanRes.questions;
       sourceMode = 'directory_scan';
     } else if (sampleFallback) {
-      allQuestions = sampleFallback;
+      allQuestions = sampleFallback.questions;
       sourceMode = 'sample';
+      loadedFilePath = sampleFallback.filePath;
+      loadedStat = { mtimeMs: sampleFallback.mtimeMs, size: sampleFallback.size };
     }
   }
+
+  cachedQuestionsDataset = {
+    filePath: loadedFilePath,
+    mtimeMs: loadedStat ? loadedStat.mtimeMs : 0,
+    size: loadedStat ? loadedStat.size : 0,
+    cachedAt: Date.now(),
+    sourceMode,
+    allQuestions,
+  };
+
+  return { allQuestions, sourceMode };
+}
+
+function shuffleArrayInPlace<T>(items: T[]): T[] {
+  for (let i = items.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [items[i], items[j]] = [items[j], items[i]];
+  }
+  return items;
+}
+
+export function queryQuestionsDataset(params: {
+  subjectCode: string;
+  component: string;
+  topic: string;
+  topics?: string[];
+  refresh?: boolean;
+  summaryOnly?: boolean;
+  includeIdMap?: boolean;
+  limit?: number;
+  selectionMode?: 'unseen' | 'random';
+  completedIds?: string[];
+}) {
+  const { allQuestions, sourceMode } = loadAllQuestionsDataset(Boolean(params.refresh));
 
   if (sourceMode === 'none') {
     return {
@@ -430,9 +539,12 @@ export function queryQuestionsDataset(params: {
       sourceMode,
       availableSubjects: [] as string[],
       availableTopics: [] as string[],
+      topicCounts: {} as Record<string, number>,
+      topicMsCounts: {} as Record<string, number>,
       totalForSubject: 0,
       totalMatched: 0,
       withMarkSchemeCount: 0,
+      ...(params.includeIdMap ? { idTopics: {} as Record<string, string> } : {}),
       message: 'No questions.json or question PNGs found in resources/Alevel/questions.',
     };
   }
@@ -443,34 +555,89 @@ export function queryQuestionsDataset(params: {
 
   const subjectQuestions = filterQuestions(allQuestions, params.subjectCode, 'all', 'all');
   const componentQuestions = filterQuestions(allQuestions, params.subjectCode, params.component, 'all');
-  const availableTopics = Array.from(
-    new Set(
-      componentQuestions
-        .map((q) => String(q.topic ?? '').trim())
-        .filter(Boolean)
-    )
-  ).sort((a, b) => {
+  const topicCounts: Record<string, number> = {};
+  const topicMsCounts: Record<string, number> = {};
+  for (const q of componentQuestions) {
+    const t = String(q.topic ?? '').trim();
+    if (t) {
+      topicCounts[t] = (topicCounts[t] || 0) + 1;
+      if (q.ms_image_path) {
+        topicMsCounts[t] = (topicMsCounts[t] || 0) + 1;
+      }
+    }
+  }
+
+  const availableTopics = Object.keys(topicCounts).sort((a, b) => {
     if (a.toLowerCase() === 'unclassified') return 1;
     if (b.toLowerCase() === 'unclassified') return -1;
     return a.localeCompare(b);
   });
 
-  const filtered = filterQuestions(allQuestions, params.subjectCode, params.component, params.topic);
+  const topicFilter =
+    params.topics && params.topics.length > 0 ? params.topics : params.topic;
+  const filtered = filterQuestions(allQuestions, params.subjectCode, params.component, topicFilter);
   const withMarkSchemeCount = filtered.filter((q) => Boolean(q.ms_image_path)).length;
 
+  let idTopics: Record<string, string> | undefined;
+  if (params.includeIdMap) {
+    idTopics = {};
+    for (const q of subjectQuestions) {
+      const t = String(q.topic ?? '').trim();
+      if (q.id && t) {
+        idTopics[String(q.id)] = t;
+      }
+    }
+  }
+
+  let outputQuestions: RawQuestionRecord[] = [];
+  if (!params.summaryOnly) {
+    const limit =
+      typeof params.limit === 'number' && Number.isFinite(params.limit) && params.limit > 0
+        ? Math.min(200, Math.floor(params.limit))
+        : 0;
+    if (limit > 0 && filtered.length > limit) {
+      if (params.selectionMode === 'unseen' && params.completedIds && params.completedIds.length > 0) {
+        const doneSet = new Set(params.completedIds.map(String));
+        const unseen = shuffleArrayInPlace(filtered.filter((q) => !doneSet.has(String(q.id))));
+        if (unseen.length >= limit) {
+          outputQuestions = unseen.slice(0, limit);
+        } else {
+          const seen = shuffleArrayInPlace(filtered.filter((q) => doneSet.has(String(q.id))));
+          outputQuestions = unseen.concat(seen).slice(0, limit);
+        }
+      } else {
+        outputQuestions = shuffleArrayInPlace([...filtered]).slice(0, limit);
+      }
+    } else {
+      outputQuestions = filtered;
+    }
+  }
+
   return {
-    questions: params.summaryOnly ? [] : filtered,
+    questions: outputQuestions,
     datasetAvailable: true,
     sourceMode,
     availableSubjects,
     availableTopics,
+    topicCounts,
+    topicMsCounts,
     totalForSubject: subjectQuestions.length,
     totalMatched: filtered.length,
     withMarkSchemeCount,
+    ...(idTopics ? { idTopics } : {}),
   };
 }
 
-export function getResourceAlevelRoots(): string[] {
+function getCachedResourceRoots(): {
+  cwd: string;
+  roots: string[];
+  allowedRoots: string[];
+} {
+  const now = Date.now();
+  if (cachedResourceRoots && cachedResourceRoots.expiresAt > now) {
+    return cachedResourceRoots;
+  }
+
   const cwd = fs.realpathSync(process.cwd());
   const candidates = [
     process.env.RESOURCES_DIR?.trim()
@@ -495,7 +662,34 @@ export function getResourceAlevelRoots(): string[] {
       // Ignore inaccessible candidate paths
     }
   }
-  return unique;
+
+  const allowedRoots = [
+    cwd,
+    path.resolve(cwd, 'resources'),
+    path.resolve(cwd, 'public'),
+    path.resolve(cwd, '../resources'),
+    ...unique,
+  ]
+    .filter((dir) => {
+      try {
+        return fs.existsSync(dir);
+      } catch {
+        return false;
+      }
+    })
+    .map((dir) => fs.realpathSync(dir));
+
+  cachedResourceRoots = {
+    cwd,
+    roots: unique,
+    allowedRoots: Array.from(new Set(allowedRoots)),
+    expiresAt: now + MEMORY_ROOTS_CACHE_TTL_MS,
+  };
+  return cachedResourceRoots;
+}
+
+export function getResourceAlevelRoots(): string[] {
+  return getCachedResourceRoots().roots;
 }
 
 const IMAGE_MIME_TYPES: Record<string, string> = {
@@ -520,24 +714,18 @@ export function resolveSafeResourceFile(
     return { error: 'Invalid file path.', status: 400 };
   }
 
-  const cwd = fs.realpathSync(process.cwd());
+  const now = Date.now();
+  const cached = resolvedResourceCache.get(sanitized);
+  if (cached && cached.expiresAt > now) {
+    if (!allowedExtensions.includes(cached.ext)) {
+      return { error: 'Unsupported file type.', status: 403 };
+    }
+    return { filepath: cached.filepath, mimeType: cached.mimeType };
+  }
+
+  const { cwd, roots: alevelRoots, allowedRoots } = getCachedResourceRoots();
   const strippedAlevel = sanitized.replace(/^resources\/Alevel\//, '').replace(/^Alevel\//, '');
   const strippedResources = sanitized.replace(/^resources\//, '');
-
-  const alevelRoots = getResourceAlevelRoots();
-  const allowedRoots = [
-    cwd,
-    path.resolve(cwd, 'resources'),
-    path.resolve(cwd, 'public'),
-    path.resolve(cwd, '../resources'),
-    ...alevelRoots,
-  ].filter((dir) => {
-    try {
-      return fs.existsSync(dir);
-    } catch {
-      return false;
-    }
-  }).map((dir) => fs.realpathSync(dir));
 
   const candidatePaths = [
     path.resolve(cwd, sanitized),
@@ -578,11 +766,22 @@ export function resolveSafeResourceFile(
   }
 
   const ext = path.extname(resolvedFile).toLowerCase();
-  if (!allowedExtensions.includes(ext) || !IMAGE_MIME_TYPES[ext]) {
+  const mimeType = IMAGE_MIME_TYPES[ext];
+  if (!allowedExtensions.includes(ext) || !mimeType) {
     return { error: 'Unsupported file type.', status: 403 };
   }
 
-  return { filepath: resolvedFile, mimeType: IMAGE_MIME_TYPES[ext] };
+  if (resolvedResourceCache.size >= 4000) {
+    resolvedResourceCache.clear();
+  }
+  resolvedResourceCache.set(sanitized, {
+    filepath: resolvedFile,
+    mimeType,
+    ext,
+    expiresAt: now + MEMORY_RESOURCE_FILE_TTL_MS,
+  });
+
+  return { filepath: resolvedFile, mimeType };
 }
 
 export interface ScannedPaperItem {

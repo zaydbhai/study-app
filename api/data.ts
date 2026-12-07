@@ -174,6 +174,77 @@ function sanitizePortalData(raw: Record<string, unknown>): PortalUserData {
     clean.peer_data = peerOut;
   }
 
+  if (
+    raw.mistake_tags &&
+    typeof raw.mistake_tags === 'object' &&
+    !Array.isArray(raw.mistake_tags)
+  ) {
+    const validTags = new Set([
+      'concept_gap',
+      'missing_keyword',
+      'calculation_slip',
+      'misread_question',
+    ]);
+    const tagsOut: NonNullable<PortalUserData['mistake_tags']> = {};
+    let tagCount = 0;
+    for (const [qId, val] of Object.entries(raw.mistake_tags as Record<string, unknown>)) {
+      if (qId === '__proto__' || qId === 'constructor' || qId === 'prototype') continue;
+      if (!val || typeof val !== 'object' || Array.isArray(val)) continue;
+      const rec = val as Record<string, unknown>;
+      const tag = typeof rec.tag === 'string' && validTags.has(rec.tag) ? rec.tag : null;
+      const subjectCode =
+        typeof rec.subject_code === 'string' || typeof rec.subject_code === 'number'
+          ? String(rec.subject_code).slice(0, 20)
+          : '';
+      if (!tag || !subjectCode) continue;
+      tagsOut[qId.slice(0, 120)] = {
+        tag: tag as 'concept_gap' | 'missing_keyword' | 'calculation_slip' | 'misread_question',
+        subject_code: subjectCode,
+        ...(typeof rec.topic === 'string' && rec.topic.trim()
+          ? { topic: rec.topic.trim().slice(0, 140) }
+          : {}),
+        updatedAt:
+          typeof rec.updatedAt === 'string'
+            ? rec.updatedAt.slice(0, 40)
+            : new Date().toISOString().slice(0, 10),
+      };
+      tagCount += 1;
+      if (tagCount >= 3000) break;
+    }
+    clean.mistake_tags = tagsOut;
+  }
+
+  if (
+    raw.flashcards_progress &&
+    typeof raw.flashcards_progress === 'object' &&
+    !Array.isArray(raw.flashcards_progress)
+  ) {
+    const fcOut: NonNullable<PortalUserData['flashcards_progress']> = {};
+    let fcCount = 0;
+    for (const [cardKey, val] of Object.entries(
+      raw.flashcards_progress as Record<string, unknown>
+    )) {
+      if (cardKey === '__proto__' || cardKey === 'constructor' || cardKey === 'prototype') continue;
+      if (!val || typeof val !== 'object' || Array.isArray(val)) continue;
+      const rec = val as Record<string, unknown>;
+      if (rec.status !== 'learning' && rec.status !== 'mastered') continue;
+      fcOut[cardKey.slice(0, 160)] = {
+        status: rec.status,
+        updatedAt:
+          typeof rec.updatedAt === 'string'
+            ? rec.updatedAt.slice(0, 40)
+            : new Date().toISOString().slice(0, 10),
+      };
+      fcCount += 1;
+      if (fcCount >= 2000) break;
+    }
+    clean.flashcards_progress = fcOut;
+  }
+
+  if (typeof raw.onboarding_completed === 'boolean') {
+    clean.onboarding_completed = raw.onboarding_completed;
+  }
+
   return clean;
 }
 

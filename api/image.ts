@@ -29,11 +29,28 @@ export default async function handler(
     return;
   }
 
-  const buffer = fs.readFileSync(resolved.filepath);
-  res.statusCode = 200;
-  res.setHeader('Content-Type', resolved.mimeType);
-  res.setHeader('Content-Length', String(buffer.length));
-  res.setHeader('Cache-Control', 'private, max-age=3600');
-  applySecurityHeaders(req, res);
-  res.end(buffer);
+  try {
+    const stat = await fs.promises.stat(resolved.filepath);
+    const etag = `W/"${stat.size}-${Math.floor(stat.mtimeMs)}"`;
+    const ifNoneMatch = req.headers['if-none-match'];
+
+    res.setHeader('ETag', etag);
+    res.setHeader('Last-Modified', stat.mtime.toUTCString());
+    res.setHeader('Cache-Control', 'private, max-age=86400');
+    applySecurityHeaders(req, res);
+
+    if (typeof ifNoneMatch === 'string' && ifNoneMatch.includes(etag)) {
+      res.statusCode = 304;
+      res.end();
+      return;
+    }
+
+    const buffer = await fs.promises.readFile(resolved.filepath);
+    res.statusCode = 200;
+    res.setHeader('Content-Type', resolved.mimeType);
+    res.setHeader('Content-Length', String(buffer.length));
+    res.end(buffer);
+  } catch {
+    sendJson(res, 404, { error: 'Resource file not found on server.' }, req);
+  }
 }

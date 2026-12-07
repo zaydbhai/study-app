@@ -206,6 +206,67 @@ function sanitize_portal_data(array $raw): array
         $clean['peer_data'] = $peerOut;
     }
 
+    if (isset($raw['mistake_tags']) && is_array($raw['mistake_tags'])) {
+        $validTags = ['concept_gap', 'missing_keyword', 'calculation_slip', 'misread_question'];
+        $tagsOut = [];
+        $tagCount = 0;
+        foreach ($raw['mistake_tags'] as $qId => $val) {
+            if (!is_string($qId) || in_array($qId, ['__proto__', 'constructor', 'prototype'], true) || !is_array($val)) {
+                continue;
+            }
+            $tag = isset($val['tag']) && is_string($val['tag']) && in_array($val['tag'], $validTags, true)
+                ? $val['tag']
+                : '';
+            $subCode = isset($val['subject_code']) && (is_string($val['subject_code']) || is_numeric($val['subject_code']))
+                ? substr((string) $val['subject_code'], 0, 20)
+                : '';
+            if ($tag === '' || $subCode === '') {
+                continue;
+            }
+            $entry = [
+                'tag' => $tag,
+                'subject_code' => $subCode,
+                'updatedAt' => isset($val['updatedAt']) && is_string($val['updatedAt']) ? substr($val['updatedAt'], 0, 40) : gmdate('Y-m-d'),
+            ];
+            if (isset($val['topic']) && is_string($val['topic']) && trim($val['topic']) !== '') {
+                $entry['topic'] = substr(trim($val['topic']), 0, 140);
+            }
+            $tagsOut[substr($qId, 0, 120)] = $entry;
+            $tagCount++;
+            if ($tagCount >= 3000) {
+                break;
+            }
+        }
+        $clean['mistake_tags'] = $tagsOut;
+    }
+
+    if (isset($raw['flashcards_progress']) && is_array($raw['flashcards_progress'])) {
+        $fcOut = [];
+        $fcCount = 0;
+        foreach ($raw['flashcards_progress'] as $cardKey => $val) {
+            if (!is_string($cardKey) || in_array($cardKey, ['__proto__', 'constructor', 'prototype'], true) || !is_array($val)) {
+                continue;
+            }
+            $status = isset($val['status']) && is_string($val['status']) ? $val['status'] : '';
+            if ($status !== 'learning' && $status !== 'mastered') {
+                continue;
+            }
+            $fcOut[substr($cardKey, 0, 160)] = [
+                'status' => $status,
+                'updatedAt' => isset($val['updatedAt']) && is_string($val['updatedAt']) ? substr($val['updatedAt'], 0, 40) : gmdate('Y-m-d'),
+            ];
+            $fcCount++;
+            if ($fcCount >= 2000) {
+                break;
+            }
+        }
+        $clean['flashcards_progress'] = $fcOut;
+    }
+
+    if (isset($raw['onboarding_completed']) && is_bool($raw['onboarding_completed'])) {
+        $clean['onboarding_completed'] = $raw['onboarding_completed'];
+    }
+
     return $clean;
 }
 

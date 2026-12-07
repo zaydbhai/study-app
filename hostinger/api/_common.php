@@ -182,6 +182,8 @@ function empty_store(): array
         'sessionsByHash' => [],
         'rateLimits' => [],
         'challenges' => [],
+        'arenaSubmissions' => [],
+        'studyCircles' => [],
     ];
 }
 
@@ -194,6 +196,8 @@ function normalize_store_shape(array $parsed): array
         'sessionsByHash' => isset($parsed['sessionsByHash']) && is_array($parsed['sessionsByHash']) ? $parsed['sessionsByHash'] : [],
         'rateLimits' => isset($parsed['rateLimits']) && is_array($parsed['rateLimits']) ? $parsed['rateLimits'] : [],
         'challenges' => isset($parsed['challenges']) && is_array($parsed['challenges']) ? $parsed['challenges'] : [],
+        'arenaSubmissions' => isset($parsed['arenaSubmissions']) && is_array($parsed['arenaSubmissions']) ? array_values($parsed['arenaSubmissions']) : [],
+        'studyCircles' => isset($parsed['studyCircles']) && is_array($parsed['studyCircles']) ? $parsed['studyCircles'] : [],
     ];
 }
 
@@ -232,9 +236,34 @@ function with_store_lock(callable $task)
 
 function read_store_readonly(): array
 {
-    return with_store_lock(static function (array $store) {
-        return $store;
-    });
+    static $cached = null;
+    if (is_array($cached)) {
+        return $cached;
+    }
+
+    $storeDir = get_store_dir();
+    $filePath = $storeDir . '/portal-store-v2.json';
+    if (!is_file($filePath)) {
+        return empty_store();
+    }
+
+    $fp = @fopen($filePath, 'rb');
+    if ($fp === false) {
+        return empty_store();
+    }
+
+    try {
+        if (!flock($fp, LOCK_SH)) {
+            return empty_store();
+        }
+        $raw = stream_get_contents($fp);
+        flock($fp, LOCK_UN);
+        $decoded = is_string($raw) && trim($raw) !== '' ? json_decode($raw, true) : null;
+        $cached = is_array($decoded) ? normalize_store_shape($decoded) : empty_store();
+        return $cached;
+    } finally {
+        fclose($fp);
+    }
 }
 
 function normalize_email($input): ?string

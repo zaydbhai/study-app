@@ -7,6 +7,7 @@ import {
   Moon,
   Palette,
   Save,
+  Sparkles,
   Sun,
   Trash2,
   UserCog,
@@ -38,6 +39,7 @@ interface AccountTabProps {
   onUpdateGoal: (goal: string) => void;
   onClearedData: () => void;
   onDeletedAccount: () => void;
+  onReplayTour?: () => void;
   onLogout: () => void;
   onNotify: (msg: string) => void;
 }
@@ -65,6 +67,7 @@ export const AccountTab: React.FC<AccountTabProps> = ({
   onUpdateGoal,
   onClearedData,
   onDeletedAccount,
+  onReplayTour,
   onLogout,
   onNotify,
 }) => {
@@ -589,6 +592,17 @@ export const AccountTab: React.FC<AccountTabProps> = ({
                 <Volume2 className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
                 <span>Test Notification Chime</span>
               </button>
+
+              {onReplayTour && (
+                <button
+                  type="button"
+                  onClick={onReplayTour}
+                  className="w-full py-1.5 px-3 bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-200 dark:border-stone-800 hover:border-[var(--accent-solid)] rounded-lg text-xs font-medium text-stone-700 dark:text-stone-300 inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <Sparkles className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
+                  <span>Replay Feature Walkthrough</span>
+                </button>
+              )}
             </div>
           </div>
         </div>

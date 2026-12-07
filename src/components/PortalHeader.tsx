@@ -23,6 +23,7 @@ const NAV_ITEMS: Array<{ id: PortalTab; label: string }> = [
   { id: 'practice', label: 'Practice' },
   { id: 'checklist', label: 'Topics' },
   { id: 'notes', label: 'Notes' },
+  { id: 'flashcards', label: 'Flashcards' },
   { id: 'tracker', label: 'Stats' },
   { id: 'timetable', label: 'Timetable' },
   { id: 'generator', label: 'Generator' },

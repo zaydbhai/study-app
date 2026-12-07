@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   BookMarked,
@@ -6,11 +6,14 @@ import {
   Copy,
   Download,
   FileInput,
+  Flame,
+  Grid2x2,
   Pencil,
   Plus,
   Star,
   Trash2,
   Upload,
+  Zap,
 } from 'lucide-react';
 import {
   CartesianGrid,
@@ -28,7 +31,15 @@ import {
   SUBJECT_NAMES,
 } from '../../data/gradeThresholds';
 import { getLetterGrade } from '../../data/studyData';
-import type { FlaggedPaper, PaperLog, TopicConfidence, UserPortalCache } from '../../types/portal';
+import type {
+  FlaggedPaper,
+  MistakeTag,
+  PaperLog,
+  TopicConfidence,
+  UserPortalCache,
+} from '../../types/portal';
+import { apiFetch } from '../../utils/api';
+import { ArenaPanel } from '../ArenaPanel';
 import { PromptModal } from '../Modals';
 
 interface StatsTabProps {
@@ -40,8 +51,16 @@ interface StatsTabProps {
   onToggleFlag: (code: string, name: string) => void;
   onImportPeer: (peerUser: string, peerLogs: PaperLog[]) => void;
   onRestoreBackup: (data: UserPortalCache) => void;
-  onNotify: (msg: string) => void;
+  onDrillWeakTopics?: (subjectCode: string, topics: string[]) => void;
+  onNotify: (msg: string, soundKind?: 'success' | 'timer') => void;
 }
+
+const MISTAKE_LABELS: Record<MistakeTag, string> = {
+  concept_gap: 'Concept Gap',
+  missing_keyword: 'Missing MS Keyword',
+  calculation_slip: 'Calculation Slip',
+  misread_question: 'Misread Question',
+};
 
 function toLocalDateKey(date: Date): string {
   const y = date.getFullYear();
@@ -83,12 +102,58 @@ export const StatsTab: React.FC<StatsTabProps> = ({
   onToggleFlag,
   onImportPeer,
   onRestoreBackup,
+  onDrillWeakTopics,
   onNotify,
 }) => {
   const [goalModalOpen, setGoalModalOpen] = useState(false);
   const [snippetModalOpen, setSnippetModalOpen] = useState(false);
   const [logMinutes, setLogMinutes] = useState('45');
   const [logDateKey, setLogDateKey] = useState(() => toLocalDateKey(new Date()));
+  const [heatSubject, setHeatSubject] = useState('9701');
+  const [heatMaps, setHeatMaps] = useState<
+    Record<
+      string,
+      {
+        topicCounts: Record<string, number>;
+        idTopics: Record<string, string>;
+        availableSubjects: string[];
+      }
+    >
+  >({});
+
+  useEffect(() => {
+    if (heatMaps[heatSubject]) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await apiFetch(
+          `/api/questions?subject_code=${encodeURIComponent(
+            heatSubject
+          )}&component=all&topic=all&summary=1&include_id_map=1`
+        );
+        if (!res.ok || cancelled) return;
+        const data = (await res.json()) as {
+          topicCounts?: Record<string, number>;
+          idTopics?: Record<string, string>;
+          availableSubjects?: string[];
+        };
+        if (cancelled) return;
+        setHeatMaps((prev) => ({
+          ...prev,
+          [heatSubject]: {
+            topicCounts: data.topicCounts || {},
+            idTopics: data.idTopics || {},
+            availableSubjects: data.availableSubjects || [],
+          },
+        }));
+      } catch {
+        // Ignore network error for optional heatmap
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [heatMaps, heatSubject]);
 
   const logs: PaperLog[] = cache.logs || [];
   const flagged: FlaggedPaper[] = cache.flagged || [];
@@ -97,6 +162,12 @@ export const StatsTab: React.FC<StatsTabProps> = ({
   const streak = cache.streak || 0;
   const peerData = cache.peer_data || {};
   const studyMinutesMap = cache.study_minutes || {};
+  const completedSet = useMemo(
+    () => new Set((cache.completed_questions || []).map(String)),
+    [cache.completed_questions]
+  );
+  const reviewQuestions = cache.review_questions || [];
+  const mistakeTags = cache.mistake_tags || {};
 
   const last7Days = useMemo(() => {
     const out: Array<{
@@ -211,6 +282,71 @@ export const StatsTab: React.FC<StatsTabProps> = ({
   });
 
   const logsWithNotes = logs.filter((l) => l.notes && l.notes.trim() !== '');
+
+  const heatmapRows = useMemo(() => {
+    const subMap = heatMaps[heatSubject];
+    if (!subMap) return [];
+    const solvedByTopic: Record<string, number> = {};
+    for (const qId of completedSet) {
+      const t = subMap.idTopics[qId];
+      if (t) {
+        solvedByTopic[t] = (solvedByTopic[t] || 0) + 1;
+      }
+    }
+    const reviewByTopic: Record<string, number> = {};
+    for (const rq of reviewQuestions) {
+      if (String(rq.subject_code) === heatSubject && rq.topic) {
+        reviewByTopic[rq.topic] = (reviewByTopic[rq.topic] || 0) + 1;
+      }
+    }
+    return Object.entries(subMap.topicCounts)
+      .filter(([topic]) => topic.toLowerCase() !== 'unclassified')
+      .map(([topic, total]) => {
+        const solved = Math.min(total, solvedByTopic[topic] || 0);
+        const flaggedCount = reviewByTopic[topic] || 0;
+        const pct = total > 0 ? Math.round((solved / total) * 100) : 0;
+        return { topic, total, solved, flaggedCount, pct };
+      })
+      .sort((a, b) => a.topic.localeCompare(b.topic));
+  }, [completedSet, heatMaps, heatSubject, reviewQuestions]);
+
+  const weakestHeatmapTopics = useMemo(() => {
+    if (heatmapRows.length === 0) return [];
+    return [...heatmapRows]
+      .filter((r) => r.total > 0)
+      .sort((a, b) => {
+        if (b.flaggedCount !== a.flaggedCount) return b.flaggedCount - a.flaggedCount;
+        if (a.pct !== b.pct) return a.pct - b.pct;
+        return b.total - a.total;
+      })
+      .slice(0, 4)
+      .map((r) => r.topic);
+  }, [heatmapRows]);
+
+  const mistakeBreakdown = useMemo(() => {
+    const counts: Record<MistakeTag, number> = {
+      concept_gap: 0,
+      missing_keyword: 0,
+      calculation_slip: 0,
+      misread_question: 0,
+    };
+    let totalTagged = 0;
+    for (const entry of Object.values(mistakeTags)) {
+      if (entry && counts[entry.tag] !== undefined) {
+        counts[entry.tag] += 1;
+        totalTagged += 1;
+      }
+    }
+    return {
+      totalTagged,
+      items: (Object.keys(MISTAKE_LABELS) as MistakeTag[]).map((id) => ({
+        id,
+        label: MISTAKE_LABELS[id],
+        count: counts[id],
+        pct: totalTagged > 0 ? Math.round((counts[id] / totalTagged) * 100) : 0,
+      })),
+    };
+  }, [mistakeTags]);
 
   const handleLogDurationSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -343,6 +479,135 @@ export const StatsTab: React.FC<StatsTabProps> = ({
           <p className="text-2xl font-bold font-mono tabular-nums text-amber-700 dark:text-amber-400 mt-1">
             {streak} {streak === 1 ? 'Day' : 'Days'}
           </p>
+        </div>
+      </div>
+
+      {/* Verified Daily MCQ Sprints & Study Circles */}
+      <ArenaPanel onNotify={onNotify} />
+
+      {/* Topic Mastery Heatmap & Mistake Pattern Breakdown */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <div className="lg:col-span-8 bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 rounded-xl p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-stone-200 dark:border-stone-800 pb-3">
+            <div>
+              <h3 className="text-sm font-semibold text-stone-900 dark:text-stone-100 flex items-center gap-2">
+                <Grid2x2 className="w-4 h-4 text-[var(--accent-ink)]" />
+                <span>Topic Mastery Heatmap</span>
+              </h3>
+              <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5">
+                Live question bank coverage across syllabus topics · solved vs. flagged for review.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                value={heatSubject}
+                onChange={(e) => setHeatSubject(e.target.value)}
+                aria-label="Heatmap subject"
+                className="bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-300 dark:border-stone-700 text-xs rounded-lg px-2.5 py-1.5 text-stone-900 dark:text-stone-100 focus:outline-none focus:border-[var(--accent-solid)]"
+              >
+                {['9701', '9702', '9709', '9608', '9618'].map((code) => (
+                  <option key={code} value={code}>
+                    {code} · {SUBJECT_NAMES[code] || code}
+                  </option>
+                ))}
+              </select>
+              {onDrillWeakTopics && weakestHeatmapTopics.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => onDrillWeakTopics(heatSubject, weakestHeatmapTopics)}
+                  className="px-3 py-1.5 bg-[var(--accent-solid)] text-[var(--accent-fg)] text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                >
+                  <Zap className="w-3.5 h-3.5" />
+                  <span>Drill Weakest Topics</span>
+                </button>
+              )}
+            </div>
+          </div>
+
+          {heatmapRows.length === 0 ? (
+            <div className="p-6 text-center text-xs text-stone-500 dark:text-stone-400">
+              Loading {heatSubject} topic coverage...
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5 max-h-80 overflow-y-auto pr-1">
+              {heatmapRows.map((row) => {
+                let heatSurface =
+                  'bg-[#FAF8F4] dark:bg-[#0D1015] border-stone-200 dark:border-stone-800';
+                if (row.pct >= 75) {
+                  heatSurface =
+                    'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800/60';
+                } else if (row.pct >= 30) {
+                  heatSurface =
+                    'bg-amber-50 dark:bg-amber-950/25 border-amber-200 dark:border-amber-800/50';
+                } else if (row.flaggedCount > 0) {
+                  heatSurface =
+                    'bg-rose-50 dark:bg-rose-950/25 border-rose-200 dark:border-rose-800/50';
+                }
+                return (
+                  <button
+                    key={row.topic}
+                    type="button"
+                    onClick={() => onDrillWeakTopics?.(heatSubject, [row.topic])}
+                    title={`Drill ${row.topic} in Generator`}
+                    className={`p-3 rounded-lg border text-left space-y-1.5 hover:border-[var(--accent-solid)] transition-colors cursor-pointer ${heatSurface}`}
+                  >
+                    <p className="text-xs font-medium text-stone-900 dark:text-stone-100 line-clamp-2 leading-snug">
+                      {row.topic}
+                    </p>
+                    <div className="flex items-center justify-between text-[11px] font-mono tabular-nums text-stone-500 dark:text-stone-400">
+                      <span>
+                        {row.solved}/{row.total} ({row.pct}%)
+                      </span>
+                      {row.flaggedCount > 0 && (
+                        <span className="text-amber-700 dark:text-amber-400">
+                          {row.flaggedCount} review
+                        </span>
+                      )}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        <div className="lg:col-span-4 bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 rounded-xl p-5 space-y-4">
+          <div className="border-b border-stone-200 dark:border-stone-800 pb-3">
+            <h3 className="text-sm font-semibold text-stone-900 dark:text-stone-100 flex items-center gap-2">
+              <Flame className="w-4 h-4 text-rose-600 dark:text-rose-400" />
+              <span>Mistake Pattern Breakdown</span>
+            </h3>
+            <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5 tabular-nums">
+              {mistakeBreakdown.totalTagged} tagged question{mistakeBreakdown.totalTagged === 1 ? '' : 's'} across drills
+            </p>
+          </div>
+
+          {mistakeBreakdown.totalTagged === 0 ? (
+            <p className="text-xs text-stone-500 dark:text-stone-400 leading-relaxed">
+              Reveal a mark scheme or miss an MCQ in the Generator to tag errors as Concept Gap, Missing MS Keyword, Calculation Slip, or Misread Question.
+            </p>
+          ) : (
+            <div className="space-y-3">
+              {mistakeBreakdown.items.map((item) => (
+                <div key={item.id} className="space-y-1">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="text-stone-800 dark:text-stone-200 font-medium">
+                      {item.label}
+                    </span>
+                    <span className="font-mono tabular-nums text-stone-500 dark:text-stone-400">
+                      {item.count} ({item.pct}%)
+                    </span>
+                  </div>
+                  <div className="h-2 rounded-sm bg-stone-200 dark:bg-stone-800 overflow-hidden">
+                    <div
+                      className="h-full bg-rose-600 dark:bg-rose-500 transition-[width] duration-300"
+                      style={{ width: `${item.pct}%` }}
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       </div>
 

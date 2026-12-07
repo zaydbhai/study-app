@@ -6,12 +6,30 @@ export type PortalTab =
   | 'practice'
   | 'checklist'
   | 'notes'
+  | 'flashcards'
   | 'tracker'
   | 'timetable'
   | 'generator'
   | 'account';
 
 export type TopicConfidence = 'weak' | 'mid' | 'strong' | 'none';
+export type MistakeTag =
+  | 'concept_gap'
+  | 'missing_keyword'
+  | 'calculation_slip'
+  | 'misread_question';
+
+export interface MistakeTagEntry {
+  tag: MistakeTag;
+  subject_code: string;
+  topic?: string;
+  updatedAt: string;
+}
+
+export interface FlashcardProgressEntry {
+  status: 'learning' | 'mastered';
+  updatedAt: string;
+}
 
 export interface AccountPreferences {
   colorMode: ColorMode;
@@ -81,6 +99,9 @@ export interface UserPortalCache {
   recent_papers?: RecentPaper[];
   completed_questions?: string[];
   review_questions?: ReviewQuestionItem[];
+  mistake_tags?: Record<string, MistakeTagEntry>;
+  flashcards_progress?: Record<string, FlashcardProgressEntry>;
+  onboarding_completed?: boolean;
   goal?: string;
   streak?: number;
   last_active?: string;

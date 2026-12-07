@@ -33,6 +33,23 @@ export interface PortalUserData {
   streak?: number;
   last_active?: string;
   study_minutes?: Record<string, number>;
+  mistake_tags?: Record<
+    string,
+    {
+      tag: 'concept_gap' | 'missing_keyword' | 'calculation_slip' | 'misread_question';
+      subject_code: string;
+      topic?: string;
+      updatedAt: string;
+    }
+  >;
+  flashcards_progress?: Record<
+    string,
+    {
+      status: 'learning' | 'mastered';
+      updatedAt: string;
+    }
+  >;
+  onboarding_completed?: boolean;
   peer_data?: Record<
     string,
     Array<{
@@ -102,6 +119,28 @@ export interface StepUpChallengeRecord {
   exp: number;
 }
 
+export interface ArenaSubmissionRecord {
+  id: string;
+  dateKey: string;
+  subjectCode: string;
+  userId: string;
+  correct: number;
+  total: number;
+  elapsedSec: number;
+  questionIds: string[];
+  answers: Record<string, string>;
+  submittedAt: string;
+}
+
+export interface StudyCircleRecord {
+  id: string;
+  name: string;
+  code: string;
+  ownerId: string;
+  memberIds: string[];
+  createdAt: string;
+}
+
 export interface StorePayload {
   accountsById: Record<string, UserAccountRecord>;
   emailToId: Record<string, string>;
@@ -109,6 +148,8 @@ export interface StorePayload {
   sessionsByHash?: Record<string, SessionRecord>;
   rateLimits?: Record<string, RateLimitBucket>;
   challenges?: Record<string, StepUpChallengeRecord>;
+  arenaSubmissions?: ArenaSubmissionRecord[];
+  studyCircles?: Record<string, StudyCircleRecord>;
 }
 
 export const DEFAULT_PREFERENCES: UserPreferences = {
@@ -158,6 +199,8 @@ function emptyStore(): StorePayload {
     sessionsByHash: {},
     rateLimits: {},
     challenges: {},
+    arenaSubmissions: [],
+    studyCircles: {},
   };
 }
 
@@ -176,6 +219,9 @@ function normalizeStore(parsed: Partial<StorePayload> | null | undefined): Store
       parsed.rateLimits && typeof parsed.rateLimits === 'object' ? parsed.rateLimits : {},
     challenges:
       parsed.challenges && typeof parsed.challenges === 'object' ? parsed.challenges : {},
+    arenaSubmissions: Array.isArray(parsed.arenaSubmissions) ? parsed.arenaSubmissions : [],
+    studyCircles:
+      parsed.studyCircles && typeof parsed.studyCircles === 'object' ? parsed.studyCircles : {},
   };
 }
 
@@ -215,16 +261,38 @@ async function kvSet(payload: StorePayload): Promise<boolean> {
   }
 }
 
+let cachedLocalStore: {
+  filePath: string;
+  mtimeMs: number;
+  size: number;
+  payload: StorePayload;
+} | null = null;
+
 export async function readStore(): Promise<StorePayload> {
   const fromKv = await kvGet();
   if (fromKv) return fromKv;
 
   const filePath = getLocalStorePath();
   try {
-    if (!fs.existsSync(filePath)) return emptyStore();
+    const stat = fs.statSync(filePath);
+    if (
+      cachedLocalStore &&
+      cachedLocalStore.filePath === filePath &&
+      cachedLocalStore.mtimeMs === stat.mtimeMs &&
+      cachedLocalStore.size === stat.size
+    ) {
+      return cachedLocalStore.payload;
+    }
     const raw = fs.readFileSync(filePath, 'utf8');
     const parsed = JSON.parse(raw) as Partial<StorePayload>;
-    return normalizeStore(parsed);
+    const normalized = normalizeStore(parsed);
+    cachedLocalStore = {
+      filePath,
+      mtimeMs: stat.mtimeMs,
+      size: stat.size,
+      payload: normalized,
+    };
+    return normalized;
   } catch {
     return emptyStore();
   }
@@ -236,6 +304,17 @@ export async function writeStore(payload: StorePayload): Promise<void> {
 
   const filePath = getLocalStorePath();
   fs.writeFileSync(filePath, JSON.stringify(payload, null, 2), 'utf8');
+  try {
+    const stat = fs.statSync(filePath);
+    cachedLocalStore = {
+      filePath,
+      mtimeMs: stat.mtimeMs,
+      size: stat.size,
+      payload,
+    };
+  } catch {
+    cachedLocalStore = null;
+  }
 }
 
 export async function getUserData(userId: string): Promise<PortalUserData> {

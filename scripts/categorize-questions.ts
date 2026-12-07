@@ -758,7 +758,16 @@ async function main(): Promise<void> {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey) {
     console.error(
-      '\nMissing GEMINI_API_KEY environment variable. Set GEMINI_API_KEY in .env or your shell before running.'
+      '\nMissing GEMINI_API_KEY environment variable. Set GEMINI_API_KEY (all caps) in .env or your shell before running.'
+    );
+    process.exit(1);
+  }
+  if (apiKey.endsWith('.apps.googleusercontent.com') || apiKey.startsWith('{')) {
+    console.error(
+      '\nThat looks like a Google OAuth Client ID (for Sign in with Google), not a Gemini API key.'
+    );
+    console.error(
+      'Create or copy a Gemini API key from https://aistudio.google.com/apikey (starts with "AIza...") and set GEMINI_API_KEY=... in .env.'
     );
     process.exit(1);
   }

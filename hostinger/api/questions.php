@@ -14,8 +14,29 @@ if ($session === null) {
 $subjectCode = isset($_GET['subject_code']) && is_string($_GET['subject_code']) ? $_GET['subject_code'] : '9701';
 $component = isset($_GET['component']) && is_string($_GET['component']) ? $_GET['component'] : 'all';
 $topic = isset($_GET['topic']) && is_string($_GET['topic']) ? $_GET['topic'] : 'all';
+$topicsFilter = [];
+if (isset($_GET['topics']) && is_string($_GET['topics']) && $_GET['topics'] !== '') {
+    $decodedTopics = json_decode($_GET['topics'], true);
+    if (is_array($decodedTopics)) {
+        foreach (array_slice($decodedTopics, 0, 50) as $tItem) {
+            if (is_string($tItem)) {
+                $trimmedT = strtolower(trim(substr($tItem, 0, 140)));
+                if ($trimmedT !== '' && $trimmedT !== 'all') {
+                    $topicsFilter[$trimmedT] = true;
+                }
+            }
+        }
+    }
+} elseif ($topic !== 'all' && trim($topic) !== '') {
+    $topicsFilter[strtolower(trim($topic))] = true;
+}
 $refresh = isset($_GET['refresh']) && $_GET['refresh'] === '1';
 $summaryOnly = isset($_GET['summary']) && $_GET['summary'] === '1';
+$includeIdMap = isset($_GET['include_id_map']) && $_GET['include_id_map'] === '1';
+$limitRaw = isset($_GET['limit']) ? (int) $_GET['limit'] : 0;
+$limit = $limitRaw > 0 ? min(200, $limitRaw) : 0;
+$selectionModeRaw = isset($_GET['selection_mode']) && is_string($_GET['selection_mode']) ? $_GET['selection_mode'] : '';
+$selectionMode = ($selectionModeRaw === 'unseen' || $selectionModeRaw === 'random') ? $selectionModeRaw : '';
 
 function is_sample_only_questions_dataset(array $records): bool
 {
@@ -409,16 +430,17 @@ function scan_questions_from_resources_php(bool $forceRefresh = false): array
     return ['questions' => $clean, 'scanned' => count($clean) > 0];
 }
 
-function filter_questions_php(array $data, string $subjectCode, string $component, string $topic): array
+function filter_questions_php(array $data, string $subjectCode, string $component, array $topicsFilter): array
 {
-    return array_values(array_filter($data, static function ($q) use ($subjectCode, $component, $topic): bool {
+    $hasTopicFilter = count($topicsFilter) > 0;
+    return array_values(array_filter($data, static function ($q) use ($subjectCode, $component, $topicsFilter, $hasTopicFilter): bool {
         if (!is_array($q) || !isset($q['subject_code']) || (string) $q['subject_code'] !== (string) $subjectCode) {
             return false;
         }
 
-        if ($topic !== 'all') {
-            $qTopic = trim((string) ($q['topic'] ?? ''));
-            if (strcasecmp($qTopic, trim($topic)) !== 0) {
+        if ($hasTopicFilter) {
+            $qTopic = strtolower(trim((string) ($q['topic'] ?? '')));
+            if (!isset($topicsFilter[$qTopic])) {
                 return false;
             }
         }
@@ -483,6 +505,7 @@ if ($sourceMode === 'none') {
         'sourceMode' => 'none',
         'availableSubjects' => [],
         'availableTopics' => [],
+        'topicCounts' => new stdClass(),
         'totalForSubject' => 0,
         'totalMatched' => 0,
         'withMarkSchemeCount' => 0,
@@ -499,20 +522,24 @@ foreach ($allQuestions as $q) {
 $availableSubjects = array_keys($subjectSet);
 sort($availableSubjects, SORT_STRING);
 
-$subjectQuestions = filter_questions_php($allQuestions, $subjectCode, 'all', 'all');
-$componentQuestions = filter_questions_php($allQuestions, $subjectCode, $component, 'all');
+$subjectQuestions = filter_questions_php($allQuestions, $subjectCode, 'all', []);
+$componentQuestions = filter_questions_php($allQuestions, $subjectCode, $component, []);
 
-$topicSet = [];
+$topicCounts = [];
+$topicMsCounts = [];
 foreach ($componentQuestions as $q) {
     if (!is_array($q)) {
         continue;
     }
     $t = trim((string) ($q['topic'] ?? ''));
     if ($t !== '') {
-        $topicSet[$t] = true;
+        $topicCounts[$t] = ($topicCounts[$t] ?? 0) + 1;
+        if (!empty($q['ms_image_path'])) {
+            $topicMsCounts[$t] = ($topicMsCounts[$t] ?? 0) + 1;
+        }
     }
 }
-$availableTopics = array_keys($topicSet);
+$availableTopics = array_keys($topicCounts);
 usort($availableTopics, static function (string $a, string $b): int {
     $aUn = strcasecmp($a, 'Unclassified') === 0;
     $bUn = strcasecmp($b, 'Unclassified') === 0;
@@ -522,7 +549,7 @@ usort($availableTopics, static function (string $a, string $b): int {
     return strcasecmp($a, $b);
 });
 
-$filtered = filter_questions_php($allQuestions, $subjectCode, $component, $topic);
+$filtered = filter_questions_php($allQuestions, $subjectCode, $component, $topicsFilter);
 $withMsCount = 0;
 foreach ($filtered as $q) {
     if (is_array($q) && !empty($q['ms_image_path'])) {
@@ -530,13 +557,71 @@ foreach ($filtered as $q) {
     }
 }
 
-send_json(200, [
-    'questions' => $summaryOnly ? [] : $filtered,
+$outputQuestions = [];
+if (!$summaryOnly) {
+    if ($limit > 0 && count($filtered) > $limit) {
+        if ($selectionMode === 'unseen') {
+            $store = read_store_readonly();
+            $uData = $store['userData'][$session['userId']] ?? [];
+            $completedList = isset($uData['completed_questions']) && is_array($uData['completed_questions'])
+                ? $uData['completed_questions']
+                : [];
+            $doneMap = [];
+            foreach ($completedList as $cid) {
+                $doneMap[(string) $cid] = true;
+            }
+            $unseen = [];
+            $seen = [];
+            foreach ($filtered as $q) {
+                $qid = isset($q['id']) ? (string) $q['id'] : '';
+                if ($qid !== '' && isset($doneMap[$qid])) {
+                    $seen[] = $q;
+                } else {
+                    $unseen[] = $q;
+                }
+            }
+            shuffle($unseen);
+            if (count($unseen) >= $limit) {
+                $outputQuestions = array_slice($unseen, 0, $limit);
+            } else {
+                shuffle($seen);
+                $outputQuestions = array_slice(array_merge($unseen, $seen), 0, $limit);
+            }
+        } else {
+            $pool = $filtered;
+            shuffle($pool);
+            $outputQuestions = array_slice($pool, 0, $limit);
+        }
+    } else {
+        $outputQuestions = $filtered;
+    }
+}
+
+$payloadOut = [
+    'questions' => $outputQuestions,
     'datasetAvailable' => true,
     'sourceMode' => $sourceMode,
     'availableSubjects' => $availableSubjects,
     'availableTopics' => $availableTopics,
+    'topicCounts' => count($topicCounts) > 0 ? $topicCounts : new stdClass(),
+    'topicMsCounts' => count($topicMsCounts) > 0 ? $topicMsCounts : new stdClass(),
     'totalForSubject' => count($subjectQuestions),
     'totalMatched' => count($filtered),
     'withMarkSchemeCount' => $withMsCount,
-]);
+];
+
+if ($includeIdMap) {
+    $idTopics = [];
+    foreach ($subjectQuestions as $q) {
+        if (!is_array($q) || empty($q['id'])) {
+            continue;
+        }
+        $t = trim((string) ($q['topic'] ?? ''));
+        if ($t !== '') {
+            $idTopics[(string) $q['id']] = $t;
+        }
+    }
+    $payloadOut['idTopics'] = count($idTopics) > 0 ? $idTopics : new stdClass();
+}
+
+send_json(200, $payloadOut);

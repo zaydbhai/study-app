@@ -10,10 +10,12 @@ import {
   PdfViewerModal,
   type LogScoreMetadata,
 } from './components/Modals';
+import { OnboardingTour } from './components/OnboardingTour';
 import { PortalHeader } from './components/PortalHeader';
 import { SplitSolverModal } from './components/SplitSolverModal';
 import { AccountTab } from './components/tabs/AccountTab';
-import { GeneratorTab } from './components/tabs/GeneratorTab';
+import { FlashcardsTab } from './components/tabs/FlashcardsTab';
+import { GeneratorTab, type GeneratorPresetDrill } from './components/tabs/GeneratorTab';
 import { NotesTab } from './components/tabs/NotesTab';
 import { PracticeTab } from './components/tabs/PracticeTab';
 import { StatsTab } from './components/tabs/StatsTab';
@@ -24,6 +26,7 @@ import type {
   AccountProfile,
   ColorMode,
   GroupedPaperItem,
+  MistakeTag,
   PaperLog,
   PortalTab,
   QuestionItem,
@@ -88,6 +91,9 @@ export default function App() {
   const [searchQuery, setSearchQuery] = useState('');
 
   const [cache, setCache] = useState<UserPortalCache>({});
+  const [cacheLoaded, setCacheLoaded] = useState(false);
+  const [tourOpen, setTourOpen] = useState(false);
+  const [presetDrill, setPresetDrill] = useState<GeneratorPresetDrill | null>(null);
   const cacheRef = useRef<UserPortalCache>({});
   const elapsedStudySecRef = useRef(0);
   const didBootstrapRef = useRef(false);
@@ -198,12 +204,20 @@ export default function App() {
           const merged: UserPortalCache =
             Object.keys(serverData).length > 0 ? serverData : localData;
           applyDailyStreak(merged, profile.id);
+          setCacheLoaded(true);
+          if (!merged.onboarding_completed) {
+            setTourOpen(true);
+          }
           return;
         }
       } catch {
         // Fallback to local mirror
       }
       applyDailyStreak(localData, profile.id);
+      setCacheLoaded(true);
+      if (!localData.onboarding_completed) {
+        setTourOpen(true);
+      }
     },
     [applyDailyStreak]
   );
@@ -319,6 +333,8 @@ export default function App() {
     setAuthenticated(false);
     setAccount(null);
     setCache({});
+    setCacheLoaded(false);
+    setTourOpen(false);
     setTimerRunning(false);
     setTimerSeconds(0);
     setActiveTab('practice');
@@ -461,6 +477,16 @@ export default function App() {
     [persistCache]
   );
 
+  const handleMarkQuestionCompleted = useCallback(
+    (questionId: string) => {
+      const current = cacheRef.current;
+      const existing = current.completed_questions || [];
+      if (existing.includes(questionId)) return;
+      persistCache({ ...current, completed_questions: [questionId, ...existing] });
+    },
+    [persistCache]
+  );
+
   const handleToggleQuestionReview = useCallback(
     (q: QuestionItem) => {
       const current = cacheRef.current;
@@ -487,6 +513,71 @@ export default function App() {
     },
     [persistCache]
   );
+
+  const handleAddQuestionReview = useCallback(
+    (q: QuestionItem) => {
+      const current = cacheRef.current;
+      const existing = current.review_questions || [];
+      const qId = String(q.id);
+      if (existing.some((item) => item.id === qId)) return;
+      const next = [
+        {
+          id: qId,
+          subject_code: String(q.subject_code),
+          ...(q.paper !== undefined ? { paper: String(q.paper) } : {}),
+          ...(q.paper_code ? { paper_code: q.paper_code } : {}),
+          ...(q.topic ? { topic: q.topic } : {}),
+          ...(q.q_image_path ? { q_image_path: q.q_image_path } : {}),
+          ...(q.ms_image_path ? { ms_image_path: q.ms_image_path } : {}),
+          ...(q.answer ? { answer: q.answer } : {}),
+          addedAt: new Date().toISOString().slice(0, 10),
+        },
+        ...existing,
+      ];
+      persistCache({ ...current, review_questions: next });
+    },
+    [persistCache]
+  );
+
+  const handleSetMistakeTag = useCallback(
+    (questionId: string, tag: MistakeTag | null, subjectCode: string, topic?: string) => {
+      const current = cacheRef.current;
+      const prevTags = { ...(current.mistake_tags || {}) };
+      if (!tag) {
+        delete prevTags[questionId];
+      } else {
+        prevTags[questionId] = {
+          tag,
+          subject_code: subjectCode,
+          ...(topic ? { topic } : {}),
+          updatedAt: new Date().toISOString().slice(0, 10),
+        };
+      }
+      persistCache({ ...current, mistake_tags: prevTags });
+    },
+    [persistCache]
+  );
+
+  const handleSetFlashcardProgress = useCallback(
+    (cardId: string, status: 'learning' | 'mastered') => {
+      const current = cacheRef.current;
+      const prevMap = { ...(current.flashcards_progress || {}) };
+      prevMap[cardId] = {
+        status,
+        updatedAt: new Date().toISOString().slice(0, 10),
+      };
+      persistCache({ ...current, flashcards_progress: prevMap });
+    },
+    [persistCache]
+  );
+
+  const handleCompleteOnboarding = useCallback(() => {
+    setTourOpen(false);
+    const current = cacheRef.current;
+    if (!current.onboarding_completed) {
+      persistCache({ ...current, onboarding_completed: true });
+    }
+  }, [persistCache]);
 
   const handleSetTopicConfidence = (
     subject: string,
@@ -629,6 +720,15 @@ export default function App() {
           />
         )}
 
+        {activeTab === 'flashcards' && (
+          <FlashcardsTab
+            defaultSubjectCode={defaultSubject}
+            progressMap={cache.flashcards_progress || {}}
+            onSetProgress={handleSetFlashcardProgress}
+            onNotify={notify}
+          />
+        )}
+
         {activeTab === 'tracker' && (
           <StatsTab
             currentUserName={account.name}
@@ -660,9 +760,18 @@ export default function App() {
                 study_minutes: restored.study_minutes || cache.study_minutes || {},
                 completed_questions: restored.completed_questions || cache.completed_questions || [],
                 review_questions: restored.review_questions || cache.review_questions || [],
+                mistake_tags: restored.mistake_tags || cache.mistake_tags || {},
+                flashcards_progress: restored.flashcards_progress || cache.flashcards_progress || {},
                 goal: restored.goal || cache.goal || '5',
               })
             }
+            onDrillWeakTopics={(subj, targetTopics) => {
+              setPresetDrill({ subject: subj, topics: targetTopics, nonce: Date.now() });
+              setActiveTab('generator');
+              notify(
+                `Loaded ${targetTopics.length} topic${targetTopics.length === 1 ? '' : 's'} in Generator.`
+              );
+            }}
             onNotify={notify}
           />
         )}
@@ -672,10 +781,15 @@ export default function App() {
         {activeTab === 'generator' && (
           <GeneratorTab
             defaultSubjectCode={defaultSubject}
+            presetDrill={presetDrill}
             completedQuestionIds={cache.completed_questions || []}
             reviewQuestions={cache.review_questions || []}
+            mistakeTags={cache.mistake_tags || {}}
             onToggleCompleted={handleToggleQuestionCompleted}
+            onMarkCompleted={handleMarkQuestionCompleted}
             onToggleReview={handleToggleQuestionReview}
+            onAddReview={handleAddQuestionReview}
+            onSetMistakeTag={handleSetMistakeTag}
             onMergeLocalCompleted={(localIds) => {
               const merged = Array.from(
                 new Set([...(cacheRef.current.completed_questions || []), ...localIds])
@@ -709,11 +823,19 @@ export default function App() {
               resetToAuth();
               notify('Your account has been permanently deleted.');
             }}
+            onReplayTour={() => setTourOpen(true)}
             onLogout={resetToAuth}
             onNotify={notify}
           />
         )}
       </main>
+
+      <OnboardingTour
+        open={authenticated && cacheLoaded && tourOpen}
+        userName={account.name}
+        onSelectTab={setActiveTab}
+        onComplete={handleCompleteOnboarding}
+      />
 
       {toast && (
         <div

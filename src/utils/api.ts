@@ -9,13 +9,21 @@ export function clearCsrfToken(): void {
   inMemoryCsrfToken = '';
 }
 
-function toPhpUrl(inputUrl: string): string {
+export function toPhpUrl(inputUrl: string): string {
   const match = /^\/?api\/([a-z0-9_-]+)(.*)$/i.exec(inputUrl);
   if (!match) return inputUrl;
   const endpoint = match[1];
   const rest = match[2] || '';
   if (rest.startsWith('.php')) return inputUrl;
   return `api/${endpoint}.php${rest}`;
+}
+
+export function resolveApiUrl(inputUrl: string): string {
+  return phpEndpointMode ? toPhpUrl(inputUrl) : inputUrl;
+}
+
+export function markPhpEndpointMode(): void {
+  phpEndpointMode = true;
 }
 
 export async function apiFetch(inputUrl: string, init: RequestInit = {}): Promise<Response> {

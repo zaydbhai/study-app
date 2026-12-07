@@ -1,12 +1,35 @@
-import React, { useMemo, useState } from 'react';
-import { BookOpen, FileText } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { BookOpen, ExternalLink, FileText, Globe, Loader2, Search, X } from 'lucide-react';
+import { SUBJECT_NAMES } from '../../data/gradeThresholds';
 import { RICH_NOTES } from '../../data/studyData';
 import type { RichNote } from '../../types/portal';
+import { apiFetch } from '../../utils/api';
 
 interface NotesTabProps {
   searchQuery: string;
   onReadNote: (note: RichNote) => void;
   onOpenPdf: (path: string, title: string) => void;
+}
+
+interface OpenNoteChapter {
+  title: string;
+  shortTitle: string;
+  url: string;
+  source: string;
+}
+
+interface OpenNoteContent {
+  title: string;
+  url: string;
+  sourceLabel: string;
+  license: string;
+  sections: Array<{ heading: string; body: string }>;
+}
+
+interface OpenSearchResult {
+  title: string;
+  url: string;
+  source: string;
 }
 
 type NoteFilter = 'all' | 'chem' | 'phys' | 'math' | 'cs';
@@ -17,6 +40,112 @@ export const NotesTab: React.FC<NotesTabProps> = ({
   onOpenPdf,
 }) => {
   const [filter, setFilter] = useState<NoteFilter>('all');
+
+  // Open-source community library state
+  const [openSubject, setOpenSubject] = useState('9701');
+  const [chaptersBySubject, setChaptersBySubject] = useState<
+    Record<string, { sourceLabel: string; chapters: OpenNoteChapter[] }>
+  >({});
+  const [loadingIndex, setLoadingIndex] = useState(false);
+  const [indexError, setIndexError] = useState('');
+
+  const [openSearchQuery, setOpenSearchQuery] = useState('');
+  const [openSearchSource, setOpenSearchSource] = useState<'wikibooks' | 'wikipedia'>('wikibooks');
+  const [searchingOpen, setSearchingOpen] = useState(false);
+  const [openSearchResults, setOpenSearchResults] = useState<OpenSearchResult[] | null>(null);
+
+  const [readerOpen, setReaderOpen] = useState(false);
+  const [readerLoading, setReaderLoading] = useState(false);
+  const [readerError, setReaderError] = useState('');
+  const [readerContent, setReaderContent] = useState<OpenNoteContent | null>(null);
+
+  useEffect(() => {
+    if (chaptersBySubject[openSubject]) return;
+    let cancelled = false;
+    setLoadingIndex(true);
+    setIndexError('');
+    (async () => {
+      try {
+        const res = await apiFetch(
+          `/api/open-study?action=notes_index&subject=${encodeURIComponent(openSubject)}`
+        );
+        if (!res.ok) {
+          if (!cancelled) setIndexError('Could not load open-source chapters right now.');
+          return;
+        }
+        const data = (await res.json()) as {
+          sourceLabel: string;
+          chapters: OpenNoteChapter[];
+        };
+        if (!cancelled) {
+          setChaptersBySubject((prev) => ({
+            ...prev,
+            [openSubject]: {
+              sourceLabel: data.sourceLabel || 'Wikibooks',
+              chapters: data.chapters || [],
+            },
+          }));
+        }
+      } catch {
+        if (!cancelled) setIndexError('Network error loading Wikibooks library.');
+      } finally {
+        if (!cancelled) setLoadingIndex(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [chaptersBySubject, openSubject]);
+
+  const handleOpenArticle = async (
+    title: string,
+    source: 'wikibooks' | 'wikipedia' = 'wikibooks'
+  ) => {
+    setReaderOpen(true);
+    setReaderLoading(true);
+    setReaderError('');
+    setReaderContent(null);
+    try {
+      const res = await apiFetch(
+        `/api/open-study?action=note_content&source=${source}&title=${encodeURIComponent(title)}`
+      );
+      const data = (await res.json().catch(() => ({}))) as OpenNoteContent & { error?: string };
+      if (!res.ok || !data.sections) {
+        setReaderError(data.error || 'Could not extract article text.');
+        return;
+      }
+      setReaderContent(data);
+    } catch {
+      setReaderError('Network error reading open-source chapter.');
+    } finally {
+      setReaderLoading(false);
+    }
+  };
+
+  const handleSearchOpenLibrary = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const q = openSearchQuery.trim();
+    if (q.length < 2) {
+      setOpenSearchResults(null);
+      return;
+    }
+    setSearchingOpen(true);
+    try {
+      const res = await apiFetch(
+        `/api/open-study?action=search_notes&source=${openSearchSource}&q=${encodeURIComponent(q)}`
+      );
+      if (!res.ok) {
+        setOpenSearchResults([]);
+        return;
+      }
+      const data = (await res.json()) as { results?: OpenSearchResult[] };
+      setOpenSearchResults(data.results || []);
+    } catch {
+      setOpenSearchResults([]);
+    } finally {
+      setSearchingOpen(false);
+    }
+  };
 
   const filteredNotes = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -34,6 +163,14 @@ export const NotesTab: React.FC<NotesTabProps> = ({
     });
   }, [filter, searchQuery]);
 
+  const activeLibrary = chaptersBySubject[openSubject];
+  const filteredChapters = useMemo(() => {
+    const list = activeLibrary?.chapters || [];
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return list;
+    return list.filter((c) => c.shortTitle.toLowerCase().includes(q));
+  }, [activeLibrary, searchQuery]);
+
   const filterLabels: Array<{ id: NoteFilter; label: string }> = [
     { id: 'all', label: 'All' },
     { id: 'chem', label: 'Chemistry' },
@@ -43,14 +180,14 @@ export const NotesTab: React.FC<NotesTabProps> = ({
   ];
 
   return (
-    <section className="space-y-6">
+    <section className="space-y-8">
       <div className="border-b border-stone-200 dark:border-stone-800 pb-4 flex flex-col sm:flex-row justify-between items-start sm:items-end gap-3">
         <div>
           <p className="text-xs font-mono uppercase tracking-widest text-stone-500 dark:text-stone-400">
             Reference Library
           </p>
           <h2 className="font-display text-2xl font-semibold text-stone-900 dark:text-stone-50 mt-0.5">
-            Syllabus Guides &amp; Notes
+            Syllabus Guides &amp; Open-Source Notes
           </h2>
         </div>
 
@@ -72,10 +209,11 @@ export const NotesTab: React.FC<NotesTabProps> = ({
         </div>
       </div>
 
+      {/* Official Syllabus PDFs */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
         {filteredNotes.length === 0 ? (
           <div className="col-span-full p-8 text-center text-xs text-stone-500 dark:text-stone-400 bg-white dark:bg-[#14171D] rounded-xl border border-stone-200 dark:border-stone-800">
-            No reference notes match your search.
+            No syllabus guides match your search.
           </div>
         ) : (
           filteredNotes.map((note) => (
@@ -133,6 +271,224 @@ export const NotesTab: React.FC<NotesTabProps> = ({
           ))
         )}
       </div>
+
+      {/* Open-Source Community Library (Wikibooks & Wikipedia · CC BY-SA 4.0) */}
+      <div className="bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 rounded-xl p-5 sm:p-6 space-y-5">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-stone-200 dark:border-stone-800 pb-4">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2">
+              <Globe className="w-4 h-4 text-[var(--accent-ink)]" />
+              <h3 className="text-base font-display font-semibold text-stone-900 dark:text-stone-100">
+                Open-Source Textbook Notes (Wikibooks &amp; Wikipedia)
+              </h3>
+            </div>
+            <p className="text-xs text-stone-500 dark:text-stone-400">
+              Free-use chapters fetched live from Wikimedia open educational resources under{' '}
+              <span className="font-mono">CC BY-SA 4.0</span>.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(['9701', '9702', '9709', '9608', '9618'] as const).map((code) => (
+              <button
+                key={code}
+                type="button"
+                onClick={() => {
+                  setOpenSubject(code);
+                  setOpenSearchResults(null);
+                }}
+                className={`px-3 py-1.5 rounded-lg border text-xs font-semibold whitespace-nowrap cursor-pointer ${
+                  openSubject === code
+                    ? 'bg-[var(--accent-solid)] text-[var(--accent-fg)] border-transparent'
+                    : 'bg-[#FAF8F4] dark:bg-[#0D1015] border-stone-200 dark:border-stone-800 text-stone-700 dark:text-stone-300'
+                }`}
+              >
+                {code} · {SUBJECT_NAMES[code] || code}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Live Search across Wikibooks / Wikipedia */}
+        <form onSubmit={handleSearchOpenLibrary} className="flex flex-wrap items-center gap-2">
+          <select
+            value={openSearchSource}
+            onChange={(e) =>
+              setOpenSearchSource(e.target.value === 'wikipedia' ? 'wikipedia' : 'wikibooks')
+            }
+            aria-label="Open-source search provider"
+            className="bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-300 dark:border-stone-700 rounded-lg px-2.5 py-2 text-xs text-stone-900 dark:text-stone-100 focus:outline-none focus:border-[var(--accent-solid)]"
+          >
+            <option value="wikibooks">Wikibooks</option>
+            <option value="wikipedia">Wikipedia</option>
+          </select>
+          <div className="flex-1 min-w-[200px] relative">
+            <input
+              type="text"
+              value={openSearchQuery}
+              onChange={(e) => {
+                setOpenSearchQuery(e.target.value);
+                if (!e.target.value.trim()) setOpenSearchResults(null);
+              }}
+              placeholder="Search any A-Level concept across open-source wikis (e.g. Born-Haber, photoelectric)..."
+              className="w-full bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-300 dark:border-stone-700 rounded-lg px-3 py-2 text-xs text-stone-900 dark:text-stone-100 placeholder-stone-400 focus:outline-none focus:border-[var(--accent-solid)]"
+            />
+          </div>
+          <button
+            type="submit"
+            disabled={searchingOpen}
+            className="px-3.5 py-2 bg-[var(--accent-solid)] text-[var(--accent-fg)] text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-60"
+          >
+            <Search className="w-3.5 h-3.5" />
+            <span>{searchingOpen ? 'Searching...' : 'Search Library'}</span>
+          </button>
+          {openSearchResults !== null && (
+            <button
+              type="button"
+              onClick={() => {
+                setOpenSearchQuery('');
+                setOpenSearchResults(null);
+              }}
+              className="px-2.5 py-2 text-xs text-stone-500 hover:text-stone-900 dark:hover:text-white cursor-pointer"
+            >
+              Reset
+            </button>
+          )}
+        </form>
+
+        {openSearchResults !== null ? (
+          <div className="space-y-2">
+            <p className="text-xs font-mono text-stone-500 dark:text-stone-400">
+              Search results from {openSearchSource === 'wikipedia' ? 'Wikipedia' : 'Wikibooks'} (
+              {openSearchResults.length})
+            </p>
+            {openSearchResults.length === 0 ? (
+              <div className="p-6 text-center text-xs text-stone-500 bg-[#FAF8F4] dark:bg-[#0D1015] rounded-lg border border-stone-200 dark:border-stone-800">
+                No open-source articles found for &ldquo;{openSearchQuery}&rdquo;.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                {openSearchResults.map((resItem) => (
+                  <button
+                    key={resItem.title}
+                    type="button"
+                    onClick={() => void handleOpenArticle(resItem.title, openSearchSource)}
+                    className="p-3.5 bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-200 dark:border-stone-800 hover:border-[var(--accent-solid)] rounded-lg text-left space-y-1 cursor-pointer transition-colors"
+                  >
+                    <p className="text-xs font-semibold text-stone-900 dark:text-stone-100 line-clamp-2">
+                      {resItem.title}
+                    </p>
+                    <p className="text-[11px] font-mono text-[var(--accent-ink)]">
+                      {resItem.source} · Read notes →
+                    </p>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        ) : loadingIndex && !activeLibrary ? (
+          <div className="p-8 text-center text-xs text-stone-500 inline-flex items-center justify-center gap-2 w-full">
+            <Loader2 className="w-4 h-4 animate-spin text-[var(--accent-ink)]" />
+            <span>Loading {openSubject} chapters from Wikibooks...</span>
+          </div>
+        ) : indexError && !activeLibrary ? (
+          <div className="p-6 text-center text-xs text-rose-600 dark:text-rose-400 bg-[#FAF8F4] dark:bg-[#0D1015] rounded-lg border border-stone-200 dark:border-stone-800">
+            {indexError}
+          </div>
+        ) : filteredChapters.length === 0 ? (
+          <div className="p-6 text-center text-xs text-stone-500 dark:text-stone-400 bg-[#FAF8F4] dark:bg-[#0D1015] rounded-lg border border-stone-200 dark:border-stone-800">
+            No Wikibooks chapters match your current filter.
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 max-h-[26rem] overflow-y-auto pr-1">
+            {filteredChapters.map((chap) => (
+              <button
+                key={chap.title}
+                type="button"
+                onClick={() => void handleOpenArticle(chap.title, 'wikibooks')}
+                className="p-3.5 bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-200 dark:border-stone-800 hover:border-[var(--accent-solid)] rounded-lg text-left flex flex-col justify-between gap-2 cursor-pointer transition-colors"
+              >
+                <p className="text-xs font-semibold text-stone-900 dark:text-stone-100 leading-snug">
+                  {chap.shortTitle}
+                </p>
+                <span className="text-[11px] font-mono text-[var(--accent-ink)]">
+                  {chap.source} · Read
+                </span>
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Open-Source Reader Modal */}
+      {readerOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Open-source notes reader"
+        >
+          <div className="bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 rounded-xl w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden shadow-2xl">
+            <div className="px-5 py-3.5 border-b border-stone-200 dark:border-stone-800 flex items-center justify-between gap-4 shrink-0">
+              <div className="min-w-0">
+                <p className="text-[11px] font-mono uppercase tracking-wider text-[var(--accent-ink)]">
+                  {readerContent
+                    ? `${readerContent.sourceLabel} · ${readerContent.license}`
+                    : 'Open-Source Library'}
+                </p>
+                <h3 className="font-display text-base sm:text-lg font-semibold text-stone-900 dark:text-stone-100 truncate">
+                  {readerContent?.title || 'Loading article...'}
+                </h3>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                {readerContent?.url && (
+                  <a
+                    href={readerContent.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-3 py-1.5 bg-[#FAF8F4] dark:bg-[#1B1F27] border border-stone-300 dark:border-stone-700 text-xs font-semibold rounded-lg text-stone-800 dark:text-stone-200 hover:border-[var(--accent-solid)] inline-flex items-center gap-1.5"
+                  >
+                    <span>Source</span>
+                    <ExternalLink className="w-3 h-3" />
+                  </a>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setReaderOpen(false)}
+                  aria-label="Close reader"
+                  className="p-1.5 text-stone-500 hover:text-stone-900 dark:hover:text-white cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-6 space-y-5">
+              {readerLoading ? (
+                <div className="py-12 text-center text-xs text-stone-500 inline-flex items-center justify-center gap-2 w-full">
+                  <Loader2 className="w-4 h-4 animate-spin text-[var(--accent-ink)]" />
+                  <span>Fetching live open-source content...</span>
+                </div>
+              ) : readerError ? (
+                <div className="p-4 text-xs text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/20 rounded-lg border border-rose-200 dark:border-rose-800/50">
+                  {readerError}
+                </div>
+              ) : readerContent ? (
+                readerContent.sections.map((sec, i) => (
+                  <section key={`${sec.heading}-${i}`} className="space-y-2">
+                    <h4 className="font-display text-base font-semibold text-stone-900 dark:text-stone-100 border-b border-stone-200 dark:border-stone-800 pb-1.5">
+                      {sec.heading}
+                    </h4>
+                    <div className="text-sm text-stone-700 dark:text-stone-300 leading-relaxed whitespace-pre-line">
+                      {sec.body}
+                    </div>
+                  </section>
+                ))
+              ) : null}
+            </div>
+          </div>
+        </div>
+      )}
     </section>
   );
 };

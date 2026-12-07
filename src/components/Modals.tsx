@@ -8,7 +8,7 @@ import {
 } from '../data/gradeThresholds';
 import { MCQ_DATABASE } from '../data/mcqDatabase';
 import type { RichNote } from '../types/portal';
-import { apiFetch } from '../utils/api';
+import { apiFetch, markPhpEndpointMode, resolveApiUrl, toPhpUrl } from '../utils/api';
 
 /* ==================== AUTHENTICATED IMAGE ==================== */
 interface AuthenticatedImageProps {
@@ -16,6 +16,7 @@ interface AuthenticatedImageProps {
   alt: string;
   className?: string;
   zoomable?: boolean;
+  priority?: boolean;
 }
 
 export const AuthenticatedImage: React.FC<AuthenticatedImageProps> = ({
@@ -23,43 +24,26 @@ export const AuthenticatedImage: React.FC<AuthenticatedImageProps> = ({
   alt,
   className = '',
   zoomable = false,
+  priority = false,
 }) => {
-  const [blobUrl, setBlobUrl] = useState<string | null>(null);
-  const [error, setError] = useState(false);
+  const primarySrc = filePath ? resolveApiUrl(`/api/image?file=${encodeURIComponent(filePath)}`) : '';
+  const [srcUrl, setSrcUrl] = useState(primarySrc);
+  const [triedPhpFallback, setTriedPhpFallback] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+  const [error, setError] = useState(!filePath);
   const [zoomed, setZoomed] = useState(false);
 
   useEffect(() => {
-    let active = true;
-    let currentUrl: string | null = null;
-    setError(false);
-    setBlobUrl(null);
-
-    if (!filePath) {
-      setError(true);
-      return;
-    }
-
-    apiFetch(`/api/image?file=${encodeURIComponent(filePath)}`)
-      .then((res) => {
-        if (!res.ok) throw new Error('Not found');
-        return res.blob();
-      })
-      .then((blob) => {
-        if (!active) return;
-        currentUrl = URL.createObjectURL(blob);
-        setBlobUrl(currentUrl);
-      })
-      .catch(() => {
-        if (active) setError(true);
-      });
-
-    return () => {
-      active = false;
-      if (currentUrl) URL.revokeObjectURL(currentUrl);
-    };
+    const nextPrimary = filePath
+      ? resolveApiUrl(`/api/image?file=${encodeURIComponent(filePath)}`)
+      : '';
+    setSrcUrl(nextPrimary);
+    setTriedPhpFallback(false);
+    setLoaded(false);
+    setError(!filePath);
   }, [filePath]);
 
-  if (error) {
+  if (error || !srcUrl) {
     return (
       <div className="text-xs text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-700/40 rounded-lg px-4 py-3 text-center flex items-center justify-center gap-2">
         <TriangleAlert className="w-4 h-4 shrink-0" />
@@ -70,29 +54,52 @@ export const AuthenticatedImage: React.FC<AuthenticatedImageProps> = ({
     );
   }
 
-  if (!blobUrl) {
-    return (
-      <div className="w-full h-36 bg-stone-100 dark:bg-stone-900 border border-stone-200 dark:border-stone-800 rounded-lg flex items-center justify-center text-xs text-stone-500">
-        Loading image...
-      </div>
-    );
-  }
-
   return (
-    <img
-      src={blobUrl}
-      alt={alt}
-      referrerPolicy="no-referrer"
-      onClick={() => zoomable && setZoomed((z) => !z)}
-      title={zoomable ? 'Click to toggle full-width zoom' : undefined}
-      className={`h-auto rounded border border-stone-200 dark:border-stone-800 bg-white p-2 text-stone-900 transition-all ${
-        zoomable
-          ? zoomed
-            ? 'w-full max-w-full cursor-zoom-out'
-            : 'w-full max-w-2xl cursor-zoom-in'
-          : ''
-      } ${className}`}
-    />
+    <div
+      className={`relative flex justify-center ${
+        !loaded ? 'w-full min-h-28 bg-stone-100 dark:bg-stone-900 rounded-lg' : ''
+      }`}
+    >
+      {!loaded && (
+        <div className="absolute inset-0 flex items-center justify-center text-xs text-stone-500 pointer-events-none">
+          Loading image...
+        </div>
+      )}
+      <img
+        src={srcUrl}
+        alt={alt}
+        loading={priority ? 'eager' : 'lazy'}
+        decoding="async"
+        fetchPriority={priority ? 'high' : 'auto'}
+        referrerPolicy="no-referrer"
+        onLoad={() => {
+          setLoaded(true);
+          if (triedPhpFallback) {
+            markPhpEndpointMode();
+          }
+        }}
+        onError={() => {
+          const phpFallback = toPhpUrl(`/api/image?file=${encodeURIComponent(filePath)}`);
+          if (!triedPhpFallback && srcUrl !== phpFallback) {
+            setTriedPhpFallback(true);
+            setSrcUrl(phpFallback);
+            return;
+          }
+          setError(true);
+        }}
+        onClick={() => zoomable && setZoomed((z) => !z)}
+        title={zoomable ? 'Click to toggle full-width zoom' : undefined}
+        className={`h-auto rounded border border-stone-200 dark:border-stone-800 bg-white p-2 text-stone-900 transition-opacity duration-150 ${
+          loaded ? 'opacity-100' : 'opacity-0'
+        } ${
+          zoomable
+            ? zoomed
+              ? 'w-full max-w-full cursor-zoom-out'
+              : 'w-full max-w-2xl cursor-zoom-in'
+            : ''
+        } ${className}`}
+      />
+    </div>
   );
 };
 

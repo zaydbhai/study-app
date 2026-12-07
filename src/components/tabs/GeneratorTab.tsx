@@ -5,6 +5,7 @@ import {
   Bookmark,
   Check,
   CheckCircle2,
+  ChevronDown,
   ClipboardCheck,
   Eye,
   Printer,
@@ -14,19 +15,47 @@ import {
   Zap,
 } from 'lucide-react';
 import { GENERATOR_TOPICS, PAPER_COMPONENTS } from '../../data/studyData';
-import type { QuestionItem, ReviewQuestionItem } from '../../types/portal';
+import type {
+  MistakeTag,
+  MistakeTagEntry,
+  QuestionItem,
+  ReviewQuestionItem,
+} from '../../types/portal';
 import { apiFetch } from '../../utils/api';
 import { AuthenticatedImage } from '../Modals';
 
+export interface GeneratorPresetDrill {
+  subject: string;
+  topics: string[];
+  nonce: number;
+}
+
+const MISTAKE_TAG_OPTIONS: Array<{ id: MistakeTag; label: string }> = [
+  { id: 'concept_gap', label: 'Concept Gap' },
+  { id: 'missing_keyword', label: 'Missing MS Keyword' },
+  { id: 'calculation_slip', label: 'Calculation Slip' },
+  { id: 'misread_question', label: 'Misread Question' },
+];
+
 interface GeneratorTabProps {
   defaultSubjectCode?: string;
+  presetDrill?: GeneratorPresetDrill | null;
   completedQuestionIds: string[];
   reviewQuestions: ReviewQuestionItem[];
+  mistakeTags: Record<string, MistakeTagEntry>;
   onToggleCompleted: (questionId: string) => void;
+  onMarkCompleted: (questionId: string) => void;
   onToggleReview: (question: QuestionItem) => void;
+  onAddReview: (question: QuestionItem) => void;
+  onSetMistakeTag: (
+    questionId: string,
+    tag: MistakeTag | null,
+    subjectCode: string,
+    topic?: string
+  ) => void;
   onMergeLocalCompleted: (localIds: string[]) => void;
   onLogWorksheet: (marks: number, total: number, paperName: string, subjectCode: string) => void;
-  onNotify: (msg: string) => void;
+  onNotify: (msg: string, soundKind?: 'success' | 'timer') => void;
 }
 
 interface QuestionsResponsePayload {
@@ -35,20 +64,40 @@ interface QuestionsResponsePayload {
   sourceMode?: 'dataset' | 'directory_scan' | 'sample' | 'none';
   availableSubjects?: string[];
   availableTopics?: string[];
+  topicCounts?: Record<string, number>;
+  topicMsCounts?: Record<string, number>;
   totalForSubject?: number;
   totalMatched?: number;
   withMarkSchemeCount?: number;
   message?: string;
 }
 
+interface ServerMetaState {
+  loaded: boolean;
+  datasetAvailable: boolean;
+  sourceMode: 'dataset' | 'directory_scan' | 'sample' | 'none';
+  availableSubjects: string[];
+  availableTopics: string[];
+  topicCounts: Record<string, number>;
+  topicMsCounts: Record<string, number>;
+  totalForSubject: number;
+  totalMatched: number;
+  withMarkSchemeCount: number;
+}
+
 const COMPLETED_IDS_STORAGE_KEY = 'portal_completed_ids';
 
 export const GeneratorTab: React.FC<GeneratorTabProps> = ({
   defaultSubjectCode,
+  presetDrill,
   completedQuestionIds,
   reviewQuestions,
+  mistakeTags,
   onToggleCompleted,
+  onMarkCompleted,
   onToggleReview,
+  onAddReview,
+  onSetMistakeTag,
   onMergeLocalCompleted,
   onLogWorksheet,
   onNotify,
@@ -58,7 +107,10 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
 
   const [subject, setSubject] = useState(initialSubject);
   const [component, setComponent] = useState('all');
-  const [topic, setTopic] = useState('all');
+  const [selectedTopics, setSelectedTopics] = useState<string[]>([]);
+  const [topicPickerOpen, setTopicPickerOpen] = useState(false);
+  const [topicSearch, setTopicSearch] = useState('');
+  const topicPickerRef = useRef<HTMLDivElement>(null);
   const [mode, setMode] = useState<'unseen' | 'random' | 'review'>('unseen');
   const [count, setCount] = useState('10');
 
@@ -67,21 +119,15 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
   const [generating, setGenerating] = useState(false);
   const [rescanning, setRescanning] = useState(false);
 
-  const [serverMeta, setServerMeta] = useState<{
-    loaded: boolean;
-    datasetAvailable: boolean;
-    sourceMode: 'dataset' | 'directory_scan' | 'sample' | 'none';
-    availableSubjects: string[];
-    availableTopics: string[];
-    totalForSubject: number;
-    totalMatched: number;
-    withMarkSchemeCount: number;
-  }>({
+  const summaryCacheRef = useRef<Map<string, ServerMetaState>>(new Map());
+  const [serverMeta, setServerMeta] = useState<ServerMetaState>({
     loaded: false,
     datasetAvailable: false,
     sourceMode: 'none',
     availableSubjects: [],
     availableTopics: [],
+    topicCounts: {},
+    topicMsCounts: {},
     totalForSubject: 0,
     totalMatched: 0,
     withMarkSchemeCount: 0,
@@ -90,8 +136,42 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
   const [generatedQuestions, setGeneratedQuestions] = useState<QuestionItem[]>([]);
   const [currentQ, setCurrentQ] = useState(1);
   const [revealedMs, setRevealedMs] = useState<Record<string, boolean>>({});
+  const [mcqChoices, setMcqChoices] = useState<Record<string, string>>({});
   const [worksheetScore, setWorksheetScore] = useState('');
   const [worksheetLogged, setWorksheetLogged] = useState(false);
+  const [printArmed, setPrintArmed] = useState(false);
+
+  const lastPresetNonceRef = useRef<number>(0);
+  useEffect(() => {
+    if (!presetDrill || presetDrill.nonce === lastPresetNonceRef.current) return;
+    lastPresetNonceRef.current = presetDrill.nonce;
+    setSubject(presetDrill.subject || '9701');
+    setComponent('all');
+    setSelectedTopics(presetDrill.topics || []);
+    setMode('unseen');
+    setTopicSearch('');
+    setTopicPickerOpen(false);
+  }, [presetDrill]);
+
+  useEffect(() => {
+    if (!topicPickerOpen) return;
+    const handleOutsideClick = (event: MouseEvent) => {
+      if (topicPickerRef.current && !topicPickerRef.current.contains(event.target as Node)) {
+        setTopicPickerOpen(false);
+      }
+    };
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setTopicPickerOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutsideClick);
+    document.addEventListener('keydown', handleEscape);
+    return () => {
+      document.removeEventListener('mousedown', handleOutsideClick);
+      document.removeEventListener('keydown', handleEscape);
+    };
+  }, [topicPickerOpen]);
 
   const migratedLocalRef = useRef(false);
   useEffect(() => {
@@ -135,53 +215,74 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
     return reviewQuestions.filter((r) => String(r.subject_code) === String(subject));
   }, [reviewQuestions, subject]);
 
+  const selectedTopicSet = useMemo(
+    () => new Set(selectedTopics.map((t) => t.trim().toLowerCase())),
+    [selectedTopics]
+  );
+
   const filteredReviewDeck = useMemo(() => {
     return subjectReviewDeck.filter((r) => {
       if (!filterMatchesComponent(r, component)) return false;
-      if (topic !== 'all') {
-        if (String(r.topic ?? '').trim().toLowerCase() !== topic.trim().toLowerCase()) {
+      if (selectedTopicSet.size > 0) {
+        const qTopic = String(r.topic ?? '').trim().toLowerCase();
+        if (!selectedTopicSet.has(qTopic)) {
           return false;
         }
       }
       return true;
     });
-  }, [component, filterMatchesComponent, subjectReviewDeck, topic]);
+  }, [component, filterMatchesComponent, selectedTopicSet, subjectReviewDeck]);
 
   const localStats = useMemo(() => {
     if (!localDataset) return null;
     const forSubject = localDataset.filter((q) => String(q.subject_code) === String(subject));
     const forComponent = forSubject.filter((q) => filterMatchesComponent(q, component));
-    const topicSet = new Set(
-      forComponent.map((q) => String(q.topic ?? '').trim()).filter(Boolean)
-    );
-    const availableTopics = Array.from(topicSet).sort((a, b) => {
+    const topicCounts: Record<string, number> = {};
+    for (const q of forComponent) {
+      const t = String(q.topic ?? '').trim();
+      if (t) {
+        topicCounts[t] = (topicCounts[t] ?? 0) + 1;
+      }
+    }
+    const availableTopics = Object.keys(topicCounts).sort((a, b) => {
       if (a.toLowerCase() === 'unclassified') return 1;
       if (b.toLowerCase() === 'unclassified') return -1;
       return a.localeCompare(b);
     });
     const matched = forComponent.filter((q) => {
-      if (topic === 'all') return true;
-      return String(q.topic ?? '').trim().toLowerCase() === topic.trim().toLowerCase();
+      if (selectedTopicSet.size === 0) return true;
+      return selectedTopicSet.has(String(q.topic ?? '').trim().toLowerCase());
     });
     return {
       totalForSubject: forSubject.length,
       totalMatched: matched.length,
       withMarkSchemeCount: matched.filter((q) => Boolean(q.ms_image_path)).length,
       availableTopics,
+      topicCounts,
     };
-  }, [component, filterMatchesComponent, localDataset, subject, topic]);
+  }, [component, filterMatchesComponent, localDataset, selectedTopicSet, subject]);
 
   const fetchServerSummary = useCallback(
     async (forceRefresh = false) => {
       if (localDataset) return;
-      if (forceRefresh) {
+      const cacheKey = `${subject}|${component}`;
+      if (!forceRefresh) {
+        const cached = summaryCacheRef.current.get(cacheKey);
+        if (cached) {
+          setMissingServerDataset(!cached.datasetAvailable);
+          setServerMeta(cached);
+          return;
+        }
+      } else {
+        summaryCacheRef.current.clear();
         setRescanning(true);
       }
+
       try {
         const params = new URLSearchParams({
           subject_code: subject,
           component,
-          topic,
+          topic: 'all',
           summary: '1',
         });
         if (forceRefresh) {
@@ -191,17 +292,21 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
         if (!response.ok) return;
         const payload = (await response.json()) as QuestionsResponsePayload;
         const nextAvailable = payload.datasetAvailable !== false;
-        setMissingServerDataset(!nextAvailable);
-        setServerMeta({
+        const nextMeta: ServerMetaState = {
           loaded: true,
           datasetAvailable: nextAvailable,
           sourceMode: payload.sourceMode ?? (nextAvailable ? 'dataset' : 'none'),
           availableSubjects: payload.availableSubjects ?? [],
           availableTopics: payload.availableTopics ?? [],
+          topicCounts: payload.topicCounts ?? {},
+          topicMsCounts: payload.topicMsCounts ?? {},
           totalForSubject: payload.totalForSubject ?? 0,
           totalMatched: payload.totalMatched ?? 0,
           withMarkSchemeCount: payload.withMarkSchemeCount ?? 0,
-        });
+        };
+        summaryCacheRef.current.set(cacheKey, nextMeta);
+        setMissingServerDataset(!nextAvailable);
+        setServerMeta(nextMeta);
         if (forceRefresh) {
           if (nextAvailable) {
             onNotify(
@@ -221,12 +326,23 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
         }
       }
     },
-    [component, localDataset, onNotify, subject, topic]
+    [component, localDataset, onNotify, subject]
   );
 
   useEffect(() => {
     void fetchServerSummary(false);
   }, [fetchServerSummary]);
+
+  useEffect(() => {
+    const onBeforePrint = () => setPrintArmed(true);
+    const onAfterPrint = () => setPrintArmed(false);
+    window.addEventListener('beforeprint', onBeforePrint);
+    window.addEventListener('afterprint', onAfterPrint);
+    return () => {
+      window.removeEventListener('beforeprint', onBeforePrint);
+      window.removeEventListener('afterprint', onAfterPrint);
+    };
+  }, []);
 
   const activeTopics = useMemo(() => {
     if (localStats) {
@@ -240,6 +356,12 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
     return GENERATOR_TOPICS[subject] || [];
   }, [localStats, serverMeta, subject]);
 
+  const activeTopicCounts = useMemo(() => {
+    if (localStats) return localStats.topicCounts;
+    if (serverMeta.loaded && serverMeta.datasetAvailable) return serverMeta.topicCounts;
+    return {};
+  }, [localStats, serverMeta]);
+
   const isFlatUnclassified =
     activeTopics.length === 1 && activeTopics[0].toLowerCase() === 'unclassified';
 
@@ -248,16 +370,40 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
     return activeTopics;
   }, [activeTopics, isFlatUnclassified]);
 
+  const filteredTopicOptions = useMemo(() => {
+    const query = topicSearch.trim().toLowerCase();
+    if (!query) return selectableTopics;
+    return selectableTopics.filter((t) => t.toLowerCase().includes(query));
+  }, [selectableTopics, topicSearch]);
+
   useEffect(() => {
-    if (topic !== 'all' && !selectableTopics.some((t) => t.toLowerCase() === topic.toLowerCase())) {
-      setTopic('all');
-    }
-  }, [selectableTopics, topic]);
+    setSelectedTopics((prev) => {
+      if (prev.length === 0) return prev;
+      const selectableMap = new Map(selectableTopics.map((t) => [t.toLowerCase(), t]));
+      const next = prev
+        .map((t) => selectableMap.get(t.toLowerCase()))
+        .filter((t): t is string => Boolean(t));
+      return next.length === prev.length ? prev : next;
+    });
+  }, [selectableTopics]);
 
   const handleSubjectChange = (newSub: string) => {
     setSubject(newSub);
     setComponent('all');
-    setTopic('all');
+    setSelectedTopics([]);
+    setTopicSearch('');
+    setTopicPickerOpen(false);
+  };
+
+  const toggleTopicSelection = (topicName: string) => {
+    const targetLower = topicName.trim().toLowerCase();
+    setSelectedTopics((prev) => {
+      const exists = prev.some((t) => t.trim().toLowerCase() === targetLower);
+      if (exists) {
+        return prev.filter((t) => t.trim().toLowerCase() !== targetLower);
+      }
+      return [...prev, topicName];
+    });
   };
 
   const selectQuestionsFromPool = (
@@ -284,6 +430,7 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
     setGeneratedQuestions(selected);
     setCurrentQ(1);
     setRevealedMs({});
+    setMcqChoices({});
     setWorksheetScore('');
     setWorksheetLogged(false);
   };
@@ -291,8 +438,8 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
   const filterLocalDataset = (data: QuestionItem[]): QuestionItem[] => {
     return data.filter((q) => {
       if (String(q.subject_code) !== String(subject)) return false;
-      if (topic !== 'all') {
-        if (String(q.topic ?? '').trim().toLowerCase() !== topic.trim().toLowerCase()) {
+      if (selectedTopicSet.size > 0) {
+        if (!selectedTopicSet.has(String(q.topic ?? '').trim().toLowerCase())) {
           return false;
         }
       }
@@ -340,9 +487,19 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
         return;
       }
 
-      const url = `/api/questions?subject_code=${encodeURIComponent(subject)}&component=${encodeURIComponent(
-        component
-      )}&topic=${encodeURIComponent(topic)}`;
+      const targetCount = parseInt(count, 10) || 10;
+      const serverLimit = Math.min(200, Math.max(targetCount + 15, targetCount * 2));
+      const params = new URLSearchParams({
+        subject_code: subject,
+        component,
+        topic: selectedTopics.length === 1 ? selectedTopics[0] : 'all',
+        limit: String(serverLimit),
+        selection_mode: mode === 'unseen' ? 'unseen' : 'random',
+      });
+      if (selectedTopics.length > 0) {
+        params.set('topics', JSON.stringify(selectedTopics));
+      }
+      const url = `/api/questions?${params.toString()}`;
 
       const response = await apiFetch(url);
 
@@ -359,16 +516,32 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
         return;
       }
 
-      setServerMeta({
-        loaded: true,
-        datasetAvailable: true,
-        sourceMode: payload.sourceMode ?? 'dataset',
-        availableSubjects: payload.availableSubjects ?? [],
-        availableTopics: payload.availableTopics ?? [],
-        totalForSubject: payload.totalForSubject ?? (payload.questions?.length ?? 0),
-        totalMatched: payload.totalMatched ?? (payload.questions?.length ?? 0),
-        withMarkSchemeCount: payload.withMarkSchemeCount ?? 0,
-      });
+      if (!serverMeta.loaded || selectedTopics.length === 0) {
+        const nextTopicCounts = payload.topicCounts ?? serverMeta.topicCounts;
+        const nextTopicMsCounts = payload.topicMsCounts ?? serverMeta.topicMsCounts;
+        const componentTotal =
+          selectedTopics.length === 0
+            ? (payload.totalMatched ?? (payload.questions?.length ?? 0))
+            : Object.values(nextTopicCounts).reduce((sum, n) => sum + n, 0);
+        const componentMsTotal =
+          selectedTopics.length === 0
+            ? (payload.withMarkSchemeCount ?? 0)
+            : Object.values(nextTopicMsCounts).reduce((sum, n) => sum + n, 0);
+        const updatedMeta: ServerMetaState = {
+          loaded: true,
+          datasetAvailable: true,
+          sourceMode: payload.sourceMode ?? 'dataset',
+          availableSubjects: payload.availableSubjects ?? [],
+          availableTopics: payload.availableTopics ?? [],
+          topicCounts: nextTopicCounts,
+          topicMsCounts: nextTopicMsCounts,
+          totalForSubject: payload.totalForSubject ?? componentTotal,
+          totalMatched: componentTotal,
+          withMarkSchemeCount: componentMsTotal,
+        };
+        summaryCacheRef.current.set(`${subject}|${component}`, updatedMeta);
+        setServerMeta(updatedMeta);
+      }
 
       const questions = payload.questions || [];
       if (questions.length === 0) {
@@ -376,6 +549,7 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
         return;
       }
 
+      setPrintArmed(false);
       selectQuestionsFromPool(questions, mode);
     } catch {
       onNotify('Error fetching questions dataset.');
@@ -423,7 +597,12 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
       return;
     }
     const modeLabel = mode === 'review' ? 'Review Deck' : 'Topical Drill';
-    const topicLabel = topic !== 'all' ? ` · ${topic}` : '';
+    const topicLabel =
+      selectedTopics.length === 1
+        ? ` · ${selectedTopics[0]}`
+        : selectedTopics.length > 1
+          ? ` · ${selectedTopics.length} topics`
+          : '';
     const compLabel = component !== 'all' ? ` P${component}` : '';
     const drillTitle = `${modeLabel}: ${subject}${compLabel}${topicLabel} (${totalQuestions} Qs)`;
     onLogWorksheet(marksVal, totalQuestions, drillTitle, subject);
@@ -433,8 +612,26 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
   const selectClass =
     'w-full bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-300 dark:border-stone-700 text-xs rounded-lg px-2.5 py-2 text-stone-900 dark:text-stone-100 focus:outline-none focus:border-[var(--accent-solid)]';
 
-  const activeMatchedCount = localStats ? localStats.totalMatched : serverMeta.totalMatched;
-  const activeMsCount = localStats ? localStats.withMarkSchemeCount : serverMeta.withMarkSchemeCount;
+  const serverFilteredStats = useMemo(() => {
+    if (selectedTopicSet.size === 0) {
+      return {
+        matched: serverMeta.totalMatched,
+        ms: serverMeta.withMarkSchemeCount,
+      };
+    }
+    let matched = 0;
+    let ms = 0;
+    for (const [topicName, topicTotal] of Object.entries(serverMeta.topicCounts)) {
+      if (selectedTopicSet.has(topicName.trim().toLowerCase())) {
+        matched += topicTotal;
+        ms += serverMeta.topicMsCounts[topicName] ?? 0;
+      }
+    }
+    return { matched, ms };
+  }, [selectedTopicSet, serverMeta]);
+
+  const activeMatchedCount = localStats ? localStats.totalMatched : serverFilteredStats.matched;
+  const activeMsCount = localStats ? localStats.withMarkSchemeCount : serverFilteredStats.ms;
   const sourceLabel = localDataset
     ? 'Local questions.json override'
     : serverMeta.sourceMode === 'directory_scan'
@@ -534,24 +731,140 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
           </select>
         </div>
 
-        <div>
+        <div className="relative" ref={topicPickerRef}>
           <label className="block text-[11px] font-medium text-stone-500 dark:text-stone-400 mb-1">
-            Topic
+            Topics {selectedTopics.length > 0 ? `(${selectedTopics.length} selected)` : ''}
           </label>
-          <select
-            value={topic}
-            onChange={(e) => setTopic(e.target.value)}
-            className={selectClass}
+          <button
+            type="button"
+            disabled={isFlatUnclassified}
+            onClick={() => setTopicPickerOpen((prev) => !prev)}
+            className={`${selectClass} flex items-center justify-between gap-2 text-left cursor-pointer disabled:opacity-60`}
           >
-            <option value="all">
-              {isFlatUnclassified ? 'All Topics (All Scanned PNGs)' : 'All Topics'}
-            </option>
-            {selectableTopics.map((t) => (
-              <option key={t} value={t}>
-                {t}
-              </option>
-            ))}
-          </select>
+            <span className="truncate">
+              {selectedTopics.length === 0
+                ? isFlatUnclassified
+                  ? 'All Topics (All Scanned PNGs)'
+                  : 'All Topics'
+                : selectedTopics.length === 1
+                  ? selectedTopics[0]
+                  : `${selectedTopics.length} topics selected`}
+            </span>
+            <ChevronDown
+              className={`w-3.5 h-3.5 shrink-0 text-stone-400 transition-transform ${
+                topicPickerOpen ? 'rotate-180' : ''
+              }`}
+            />
+          </button>
+
+          {topicPickerOpen && (
+            <div className="absolute left-0 sm:w-80 top-full mt-1.5 z-40 bg-white dark:bg-[#14171D] border border-stone-300 dark:border-stone-700 rounded-xl shadow-lg overflow-hidden">
+              <div className="p-2.5 border-b border-stone-200 dark:border-stone-800 space-y-2">
+                <input
+                  type="text"
+                  value={topicSearch}
+                  onChange={(e) => setTopicSearch(e.target.value)}
+                  placeholder="Filter topics..."
+                  className="w-full bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-300 dark:border-stone-700 text-xs rounded-lg px-2.5 py-1.5 text-stone-900 dark:text-stone-100 focus:outline-none focus:border-[var(--accent-solid)]"
+                />
+                <div className="flex items-center justify-between gap-2 text-[11px]">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedTopics([])}
+                    className="px-2 py-1 rounded-md border border-stone-200 dark:border-stone-700 text-stone-700 dark:text-stone-300 hover:border-[var(--accent-solid)] cursor-pointer"
+                  >
+                    All Topics (Clear)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = Array.from(
+                        new Set([...selectedTopics, ...filteredTopicOptions])
+                      );
+                      setSelectedTopics(next);
+                    }}
+                    className="px-2 py-1 rounded-md border border-stone-200 dark:border-stone-700 text-[var(--accent-ink)] hover:border-[var(--accent-solid)] cursor-pointer"
+                  >
+                    Select {topicSearch.trim() ? 'Filtered' : 'All'} ({filteredTopicOptions.length})
+                  </button>
+                </div>
+              </div>
+
+              <div className="max-h-64 overflow-y-auto divide-y divide-stone-100 dark:divide-stone-800/70">
+                {!topicSearch.trim() && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedTopics([]);
+                      setTopicPickerOpen(false);
+                    }}
+                    className={`w-full px-3 py-2 text-left text-xs flex items-center justify-between gap-2 hover:bg-[#FAF8F4] dark:hover:bg-[#1B1F27] cursor-pointer ${
+                      selectedTopics.length === 0
+                        ? 'font-semibold text-[var(--accent-ink)] bg-[#FAF8F4] dark:bg-[#1B1F27]'
+                        : 'text-stone-700 dark:text-stone-300'
+                    }`}
+                  >
+                    <span>All Topics</span>
+                    {selectedTopics.length === 0 && <Check className="w-3.5 h-3.5 shrink-0" />}
+                  </button>
+                )}
+
+                {filteredTopicOptions.length === 0 ? (
+                  <div className="px-3 py-4 text-xs text-stone-500 text-center">
+                    No topics match &ldquo;{topicSearch}&rdquo;
+                  </div>
+                ) : (
+                  filteredTopicOptions.map((t) => {
+                    const isChecked = selectedTopicSet.has(t.trim().toLowerCase());
+                    const topicCount = activeTopicCounts[t];
+                    return (
+                      <button
+                        key={t}
+                        type="button"
+                        onClick={() => toggleTopicSelection(t)}
+                        className={`w-full px-3 py-2 text-left text-xs flex items-center gap-2.5 hover:bg-[#FAF8F4] dark:hover:bg-[#1B1F27] cursor-pointer ${
+                          isChecked
+                            ? 'bg-[#FAF8F4]/70 dark:bg-[#1B1F27]/70 text-stone-900 dark:text-stone-100 font-medium'
+                            : 'text-stone-700 dark:text-stone-300'
+                        }`}
+                      >
+                        <span
+                          className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 ${
+                            isChecked
+                              ? 'bg-[var(--accent-solid)] border-[var(--accent-solid)] text-[var(--accent-fg)]'
+                              : 'border-stone-300 dark:border-stone-600 bg-white dark:bg-[#0D1015]'
+                          }`}
+                        >
+                          {isChecked && <Check className="w-3 h-3" />}
+                        </span>
+                        <span className="flex-1 leading-snug">{t}</span>
+                        {topicCount !== undefined && (
+                          <span className="text-[11px] font-mono tabular-nums text-stone-400 shrink-0">
+                            {topicCount}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+
+              <div className="px-3 py-2 border-t border-stone-200 dark:border-stone-800 bg-[#FAF8F4] dark:bg-[#0D1015] flex items-center justify-between text-[11px] text-stone-500 dark:text-stone-400">
+                <span>
+                  {selectedTopics.length === 0
+                    ? 'Including all topics'
+                    : `${selectedTopics.length} topic${selectedTopics.length === 1 ? '' : 's'} active`}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setTopicPickerOpen(false)}
+                  className="px-2.5 py-1 rounded-md bg-[var(--accent-solid)] text-[var(--accent-fg)] font-semibold cursor-pointer"
+                >
+                  Done
+                </button>
+              </div>
+            </div>
+          )}
         </div>
 
         <div>
@@ -586,6 +899,37 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
             <option value="40">40 Questions (Full Paper Style)</option>
           </select>
         </div>
+
+        {selectedTopics.length > 0 && (
+          <div className="sm:col-span-2 lg:col-span-5 flex flex-wrap items-center gap-1.5 pt-1">
+            {selectedTopics.map((t) => {
+              const topicCount = activeTopicCounts[t];
+              return (
+                <button
+                  key={t}
+                  type="button"
+                  onClick={() => toggleTopicSelection(t)}
+                  className="px-2.5 py-1 bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-300 dark:border-stone-700 hover:border-rose-400 text-stone-800 dark:text-stone-200 text-[11px] font-medium rounded-lg inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <span>{t}</span>
+                  {topicCount !== undefined && (
+                    <span className="font-mono text-[10px] text-stone-400">({topicCount})</span>
+                  )}
+                  <X className="w-3 h-3 text-stone-400" />
+                </button>
+              );
+            })}
+            {selectedTopics.length > 1 && (
+              <button
+                type="button"
+                onClick={() => setSelectedTopics([])}
+                className="px-2 py-1 text-[11px] font-medium text-stone-500 hover:text-stone-900 dark:hover:text-stone-200 cursor-pointer"
+              >
+                Clear all
+              </button>
+            )}
+          </div>
+        )}
 
         <div className="sm:col-span-2 lg:col-span-5 flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-stone-200 dark:border-stone-800">
           <div className="text-xs text-stone-500 dark:text-stone-400 flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -667,16 +1011,30 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
         </div>
       </div>
 
-      {generatedQuestions.length > 0 && (
+      {generatedQuestions.length > 0 && (() => {
+        const mcqItems = generatedQuestions.filter((q) =>
+          Boolean(q.answer && /^[A-D]$/i.test(q.answer.trim()))
+        );
+        const mcqAttempted = mcqItems.filter((q) => Boolean(mcqChoices[String(q.id)]));
+        const mcqCorrectCount = mcqAttempted.filter(
+          (q) => mcqChoices[String(q.id)] === String(q.answer).trim().toUpperCase()
+        ).length;
+
+        return (
         <div className="space-y-5">
           <div className="sticky top-16 z-30 flex flex-wrap justify-between items-center gap-3 bg-white/95 dark:bg-[#14171D]/95 backdrop-blur border border-stone-200 dark:border-stone-800 px-4 py-2.5 rounded-xl shadow-sm no-print">
-            <div className="flex items-center gap-3 text-xs">
+            <div className="flex flex-wrap items-center gap-3 text-xs">
               <span className="font-semibold text-stone-900 dark:text-stone-100">
                 {mode === 'review' ? 'Review Deck' : 'Worksheet'} ({generatedQuestions.length} Questions)
               </span>
               <span className="font-mono tabular-nums text-[var(--accent-ink)]">
                 Q{currentQ} / {generatedQuestions.length}
               </span>
+              {mcqAttempted.length > 0 && (
+                <span className="font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
+                  · Auto-MCQ: {mcqCorrectCount}/{mcqAttempted.length}
+                </span>
+              )}
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
@@ -726,7 +1084,10 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => window.print()}
+                onClick={() => {
+                  setPrintArmed(true);
+                  window.setTimeout(() => window.print(), 250);
+                }}
                 className="px-3 py-1.5 bg-[#FAF8F4] dark:bg-[#1B1F27] border border-stone-300 dark:border-stone-700 text-stone-800 dark:text-stone-200 text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
               >
                 <Printer className="w-3.5 h-3.5" />
@@ -743,6 +1104,14 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
               const isInReview = reviewSet.has(qKey);
               const isRevealed = Boolean(revealedMs[qKey]);
               const isLast = qNum === generatedQuestions.length;
+              const verifiedMcqAnswer =
+                typeof q.answer === 'string' && /^[A-D]$/i.test(q.answer.trim())
+                  ? q.answer.trim().toUpperCase()
+                  : '';
+              const chosenMcq = mcqChoices[qKey];
+              const mcqRight = Boolean(verifiedMcqAnswer && chosenMcq === verifiedMcqAnswer);
+              const mcqWrong = Boolean(verifiedMcqAnswer && chosenMcq && chosenMcq !== verifiedMcqAnswer);
+              const activeTag = mistakeTags[qKey]?.tag;
 
               return (
                 <div
@@ -790,8 +1159,69 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
                       filePath={q.q_image_path || ''}
                       alt={`Question ${qNum}`}
                       zoomable
+                      priority={qNum <= 3}
                     />
                   </div>
+
+                  {verifiedMcqAnswer && (
+                    <div className="no-print flex flex-wrap items-center justify-between gap-3 pt-1">
+                      <div className="flex items-center gap-2">
+                        <span className="text-[11px] font-mono uppercase tracking-wider text-stone-500 dark:text-stone-400">
+                          MCQ Answer:
+                        </span>
+                        {(['A', 'B', 'C', 'D'] as const).map((letter) => {
+                          const pickedThis = chosenMcq === letter;
+                          const isKey = verifiedMcqAnswer === letter;
+                          let cls =
+                            'bg-[#FAF8F4] dark:bg-[#0D1015] border-stone-300 dark:border-stone-700 text-stone-800 dark:text-stone-200 hover:border-[var(--accent-solid)]';
+                          if (chosenMcq) {
+                            if (isKey) {
+                              cls = 'bg-emerald-600 border-emerald-600 text-white';
+                            } else if (pickedThis) {
+                              cls = 'bg-rose-600 border-rose-600 text-white';
+                            }
+                          }
+                          return (
+                            <button
+                              key={letter}
+                              type="button"
+                              disabled={Boolean(chosenMcq)}
+                              onClick={() => {
+                                setMcqChoices((prev) => ({ ...prev, [qKey]: letter }));
+                                if (letter === verifiedMcqAnswer) {
+                                  onMarkCompleted(qKey);
+                                  onNotify(`Q${qNum}: Correct (${letter}) — marked solved.`, 'success');
+                                } else {
+                                  onAddReview(q);
+                                  setRevealedMs((prev) => ({ ...prev, [qKey]: true }));
+                                  onNotify(
+                                    `Q${qNum}: Correct answer is ${verifiedMcqAnswer} — added to Review Deck.`
+                                  );
+                                }
+                              }}
+                              className={`w-10 h-9 rounded-lg border font-mono text-xs font-bold transition-colors cursor-pointer disabled:cursor-default ${cls}`}
+                            >
+                              {letter}
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      {chosenMcq && (
+                        <span
+                          className={`text-xs font-mono font-semibold ${
+                            mcqRight
+                              ? 'text-emerald-700 dark:text-emerald-400'
+                              : 'text-rose-700 dark:text-rose-400'
+                          }`}
+                        >
+                          {mcqRight
+                            ? `Verified Correct (${verifiedMcqAnswer}) · Synced Solved`
+                            : `Incorrect (Picked ${chosenMcq}, Key ${verifiedMcqAnswer}) · Added to Review Deck`}
+                        </span>
+                      )}
+                    </div>
+                  )}
 
                   {isRevealed && (
                     <div className="no-print space-y-2 pt-2 border-t border-stone-200 dark:border-stone-800">
@@ -804,6 +1234,7 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
                             filePath={q.ms_image_path}
                             alt={`Mark Scheme ${qNum}`}
                             zoomable
+                            priority
                           />
                         </div>
                       ) : q.answer ? (
@@ -827,6 +1258,38 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
                           No mark scheme or answer recorded for this question yet.
                         </div>
                       )}
+                    </div>
+                  )}
+
+                  {(isRevealed || isInReview || mcqWrong) && (
+                    <div className="no-print flex flex-wrap items-center gap-1.5 pt-2 border-t border-stone-200 dark:border-stone-800">
+                      <span className="text-[11px] font-mono text-stone-500 dark:text-stone-400 mr-1">
+                        Error Tag:
+                      </span>
+                      {MISTAKE_TAG_OPTIONS.map((opt) => {
+                        const active = activeTag === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() =>
+                              onSetMistakeTag(
+                                qKey,
+                                active ? null : opt.id,
+                                String(q.subject_code),
+                                q.topic
+                              )
+                            }
+                            className={`px-2.5 py-1 rounded-md border text-[11px] font-medium whitespace-nowrap cursor-pointer transition-colors ${
+                              active
+                                ? 'bg-rose-600 border-rose-600 text-white font-semibold'
+                                : 'bg-[#FAF8F4] dark:bg-[#0D1015] border-stone-300 dark:border-stone-700 text-stone-700 dark:text-stone-300 hover:border-rose-400'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        );
+                      })}
                     </div>
                   )}
 
@@ -891,40 +1354,44 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
             })}
           </div>
 
-          <div className="print-only print-page-break max-w-4xl mx-auto space-y-4 pt-4">
-            <div className="border-b-2 border-stone-300 pb-2 mb-4">
-              <h2 className="text-lg font-bold text-black">
-                Mark Schemes &amp; Verified Answers
-              </h2>
-            </div>
-            <div className="space-y-4">
-              {generatedQuestions.map((q, idx) => (
-                <div
-                  key={`print-ms-${q.id}-${idx}`}
-                  className="question-card p-3 rounded-lg border border-stone-300 space-y-2"
-                >
-                  <div className="text-xs font-mono font-bold text-black border-b border-stone-200 pb-1">
-                    Q{idx + 1} · {q.paper_code || 'A-Level'}
+          {printArmed && (
+            <div className="print-only print-page-break max-w-4xl mx-auto space-y-4 pt-4">
+              <div className="border-b-2 border-stone-300 pb-2 mb-4">
+                <h2 className="text-lg font-bold text-black">
+                  Mark Schemes &amp; Verified Answers
+                </h2>
+              </div>
+              <div className="space-y-4">
+                {generatedQuestions.map((q, idx) => (
+                  <div
+                    key={`print-ms-${q.id}-${idx}`}
+                    className="question-card p-3 rounded-lg border border-stone-300 space-y-2"
+                  >
+                    <div className="text-xs font-mono font-bold text-black border-b border-stone-200 pb-1">
+                      Q{idx + 1} · {q.paper_code || 'A-Level'}
+                    </div>
+                    {q.ms_image_path ? (
+                      <AuthenticatedImage
+                        filePath={q.ms_image_path}
+                        alt={`Mark Scheme ${idx + 1}`}
+                        className="max-w-2xl mx-auto"
+                        priority
+                      />
+                    ) : q.answer ? (
+                      <p className="text-sm font-mono font-bold text-black">
+                        Answer: {q.answer}
+                      </p>
+                    ) : (
+                      <p className="text-xs text-stone-600">No mark scheme available.</p>
+                    )}
                   </div>
-                  {q.ms_image_path ? (
-                    <AuthenticatedImage
-                      filePath={q.ms_image_path}
-                      alt={`Mark Scheme ${idx + 1}`}
-                      className="max-w-2xl mx-auto"
-                    />
-                  ) : q.answer ? (
-                    <p className="text-sm font-mono font-bold text-black">
-                      Answer: {q.answer}
-                    </p>
-                  ) : (
-                    <p className="text-xs text-stone-600">No mark scheme available.</p>
-                  )}
-                </div>
-              ))}
+                ))}
+              </div>
             </div>
-          </div>
+          )}
         </div>
-      )}
+        );
+      })()}
     </section>
   );
 };

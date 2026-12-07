@@ -1,8 +1,10 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import accountHandler from './account';
+import arenaHandler from './arena';
 import authHandler from './auth';
 import dataHandler from './data';
 import imageHandler from './image';
+import openStudyHandler from './open-study';
 import papersHandler from './papers';
 import pdfHandler from './pdf';
 import questionsHandler from './questions';
@@ -26,6 +28,12 @@ export default async function handler(
       return;
     case 'data':
       await dataHandler(req, res);
+      return;
+    case 'arena':
+      await arenaHandler(req, res);
+      return;
+    case 'open-study':
+      await openStudyHandler(req, res);
       return;
     case 'questions':
       await questionsHandler(req, res);

@@ -335,7 +335,7 @@ export const FlashcardsTab: React.FC<FlashcardsTabProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-4">
-            {subject === '9709' && (
+            {subject === '9709' && studyLevel !== 'A2' && (
               <label className="inline-flex items-center gap-1.5 text-xs text-stone-700 dark:text-stone-300 cursor-pointer">
                 <input
                   type="checkbox"

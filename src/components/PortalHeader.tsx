@@ -17,7 +17,7 @@ import {
   User,
   Zap,
 } from 'lucide-react';
-import type { ColorMode, PortalTab } from '../types/portal';
+import type { ColorMode, PortalTab, StudyLevel } from '../types/portal';
 import { BrandMark } from './BrandMark';
 
 interface PortalHeaderProps {
@@ -35,6 +35,8 @@ interface PortalHeaderProps {
   onResetTimer: () => void;
   colorMode: ColorMode;
   onToggleColorMode: () => void;
+  studyLevel?: StudyLevel;
+  onChangeStudyLevel?: (level: StudyLevel) => void;
 }
 
 const NAV_ITEMS: Array<{
@@ -73,6 +75,8 @@ export const PortalHeader: React.FC<PortalHeaderProps> = ({
   onResetTimer,
   colorMode,
   onToggleColorMode,
+  studyLevel = 'ALL',
+  onChangeStudyLevel,
 }) => {
   return (
     <>
@@ -128,6 +132,44 @@ export const PortalHeader: React.FC<PortalHeaderProps> = ({
         </nav>
 
         <div className="p-3 border-t border-stone-200 dark:border-stone-800 space-y-2.5 bg-[#FAF8F4]/60 dark:bg-[#0D1015]/60">
+          {onChangeStudyLevel && (
+            <div className="bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 rounded-lg p-2 space-y-1.5">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-mono uppercase tracking-wider text-stone-500 dark:text-stone-400">
+                  Curriculum
+                </span>
+                <span className="text-[10px] font-mono font-semibold text-[var(--accent-ink)]">
+                  {studyLevel === 'AS' ? 'AS Level' : studyLevel === 'A2' ? 'A2 Level' : 'AS + A2'}
+                </span>
+              </div>
+              <div className="grid grid-cols-3 gap-1">
+                {(
+                  [
+                    { id: 'AS', label: 'AS' },
+                    { id: 'A2', label: 'A2' },
+                    { id: 'ALL', label: 'AS + A2' },
+                  ] as Array<{ id: StudyLevel; label: string }>
+                ).map((opt) => {
+                  const active = studyLevel === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => onChangeStudyLevel(opt.id)}
+                      className={`py-1 px-1.5 rounded text-[11px] font-semibold whitespace-nowrap cursor-pointer transition-colors ${
+                        active
+                          ? 'bg-[var(--accent-solid)] text-[var(--accent-fg)]'
+                          : 'bg-[#FAF8F4] dark:bg-[#0D1015] text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-100'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           {/* Docked Study Timer */}
           <div className="bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 rounded-lg p-2.5 space-y-2">
             <div className="flex items-center justify-between gap-2">
@@ -224,7 +266,35 @@ export const PortalHeader: React.FC<PortalHeaderProps> = ({
             <span>A-Level Desk</span>
           </a>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            {onChangeStudyLevel && (
+              <div
+                className="inline-flex items-center bg-[#FAF8F4] dark:bg-[#181C24] border border-stone-300 dark:border-stone-700 rounded-lg p-0.5"
+                role="group"
+                aria-label="Curriculum track"
+              >
+                {(
+                  [
+                    { id: 'AS', label: 'AS' },
+                    { id: 'A2', label: 'A2' },
+                    { id: 'ALL', label: 'All' },
+                  ] as Array<{ id: StudyLevel; label: string }>
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => onChangeStudyLevel(opt.id)}
+                    className={`px-1.5 py-0.5 text-[10px] font-semibold rounded cursor-pointer transition-colors ${
+                      studyLevel === opt.id
+                        ? 'bg-[var(--accent-solid)] text-[var(--accent-fg)]'
+                        : 'text-stone-600 dark:text-stone-400'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            )}
             <span className="text-[11px] font-mono tabular-nums text-stone-600 dark:text-stone-400 hidden sm:inline-flex items-center gap-1">
               <Clock className="w-3 h-3 text-[var(--accent-ink)]" />
               {formatTimer(timerSeconds)}

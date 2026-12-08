@@ -336,6 +336,9 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
   const fetchServerSummary = useCallback(
     async (forceRefresh = false) => {
       if (localDataset) return;
+      if (component !== 'all' && !componentOptions.some((opt) => opt.val === component)) {
+        return;
+      }
       const cacheKey = `${subject}|${component}|${studyLevel}|${includeMathMechanics ? '1' : '0'}`;
       if (!forceRefresh) {
         const cached = summaryCacheRef.current.get(cacheKey);
@@ -400,7 +403,7 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
         }
       }
     },
-    [allowedComponents, component, includeMathMechanics, localDataset, onNotify, studyLevel, subject]
+    [allowedComponents, component, componentOptions, includeMathMechanics, localDataset, onNotify, studyLevel, subject]
   );
 
   useEffect(() => {
@@ -425,7 +428,9 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
         : GENERATOR_TOPICS[subject] || [];
     }
     if (serverMeta.loaded && serverMeta.datasetAvailable) {
-      return serverMeta.availableTopics;
+      return serverMeta.availableTopics.length > 0
+        ? serverMeta.availableTopics
+        : GENERATOR_TOPICS[subject] || [];
     }
     return GENERATOR_TOPICS[subject] || [];
   }, [localStats, serverMeta, subject]);
@@ -468,6 +473,11 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
   const allowedCurriculumTopics = useMemo(
     () => groupedSections.flatMap((sec) => sec.topics),
     [groupedSections]
+  );
+
+  const allowedCurriculumTopicSet = useMemo(
+    () => new Set(allowedCurriculumTopics.map((t) => t.trim().toLowerCase())),
+    [allowedCurriculumTopics]
   );
 
   const filteredTopicOptions = useMemo(
@@ -539,8 +549,13 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
   const filterLocalDataset = (data: QuestionItem[]): QuestionItem[] => {
     return data.filter((q) => {
       if (String(q.subject_code) !== String(subject)) return false;
+      const qTopicLower = String(q.topic ?? '').trim().toLowerCase();
       if (selectedTopicSet.size > 0) {
-        if (!selectedTopicSet.has(String(q.topic ?? '').trim().toLowerCase())) {
+        if (!selectedTopicSet.has(qTopicLower)) {
+          return false;
+        }
+      } else if (!isFlatUnclassified && allowedCurriculumTopicSet.size > 0) {
+        if (qTopicLower && !allowedCurriculumTopicSet.has(qTopicLower)) {
           return false;
         }
       }
@@ -588,20 +603,38 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
         return;
       }
 
+      const effectiveTopicsFilter =
+        selectedTopics.length > 0
+          ? selectedTopics
+          : !isFlatUnclassified &&
+              (studyLevel !== 'ALL' || (subject === '9709' && !includeMathMechanics))
+            ? allowedCurriculumTopics
+            : [];
+
+      if (
+        selectedTopics.length === 0 &&
+        !isFlatUnclassified &&
+        studyLevel !== 'ALL' &&
+        allowedCurriculumTopics.length === 0
+      ) {
+        onNotify(`No ${studyLevel} topics/questions are indexed for ${subject} yet.`);
+        return;
+      }
+
       const targetCount = parseInt(count, 10) || 10;
       const serverLimit = Math.min(200, Math.max(targetCount + 15, targetCount * 2));
       const params = new URLSearchParams({
         subject_code: subject,
         component,
-        topic: selectedTopics.length === 1 ? selectedTopics[0] : 'all',
+        topic: effectiveTopicsFilter.length === 1 ? effectiveTopicsFilter[0] : 'all',
         limit: String(serverLimit),
         selection_mode: mode === 'unseen' ? 'unseen' : 'random',
       });
       if (allowedComponents && allowedComponents.length > 0) {
         params.set('components', allowedComponents.join(','));
       }
-      if (selectedTopics.length > 0) {
-        params.set('topics', JSON.stringify(selectedTopics));
+      if (effectiveTopicsFilter.length > 0) {
+        params.set('topics', JSON.stringify(effectiveTopicsFilter));
       }
       const url = `/api/questions?${params.toString()}`;
 
@@ -722,22 +755,33 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
     'w-full bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-300 dark:border-stone-700 text-xs rounded-lg px-2.5 py-2 text-stone-900 dark:text-stone-100 focus:outline-none focus:border-[var(--accent-solid)]';
 
   const serverFilteredStats = useMemo(() => {
-    if (selectedTopicSet.size === 0) {
+    const activeSet =
+      selectedTopicSet.size > 0
+        ? selectedTopicSet
+        : !isFlatUnclassified &&
+            (studyLevel !== 'ALL' || (subject === '9709' && !includeMathMechanics))
+          ? allowedCurriculumTopicSet
+          : null;
+
+    if (!activeSet) {
       return {
         matched: serverMeta.totalMatched,
         ms: serverMeta.withMarkSchemeCount,
       };
     }
+    if (activeSet.size === 0) {
+      return { matched: 0, ms: 0 };
+    }
     let matched = 0;
     let ms = 0;
     for (const [topicName, topicTotal] of Object.entries(serverMeta.topicCounts)) {
-      if (selectedTopicSet.has(topicName.trim().toLowerCase())) {
+      if (activeSet.has(topicName.trim().toLowerCase())) {
         matched += topicTotal;
         ms += serverMeta.topicMsCounts[topicName] ?? 0;
       }
     }
     return { matched, ms };
-  }, [selectedTopicSet, serverMeta]);
+  }, [allowedCurriculumTopicSet, includeMathMechanics, isFlatUnclassified, selectedTopicSet, serverMeta, studyLevel, subject]);
 
   const activeMatchedCount = localStats ? localStats.totalMatched : serverFilteredStats.matched;
   const activeMsCount = localStats ? localStats.withMarkSchemeCount : serverFilteredStats.ms;
@@ -887,7 +931,7 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
               </option>
             ))}
           </select>
-          {subject === '9709' && component === 'all' && (
+          {subject === '9709' && component === 'all' && studyLevel !== 'A2' && (
             <label className="mt-1.5 inline-flex items-center gap-1.5 text-[11px] text-stone-600 dark:text-stone-400 cursor-pointer">
               <input
                 type="checkbox"

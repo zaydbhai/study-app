@@ -53,6 +53,23 @@ function saveLocalMirror(userId: string, data: UserPortalCache) {
   }
 }
 
+function loadStudyLevelFallback(userId: string): StudyLevel | null {
+  try {
+    const raw = localStorage.getItem(`portal_study_level_${userId}`);
+    return raw === 'AS' || raw === 'A2' || raw === 'ALL' ? raw : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveStudyLevelFallback(userId: string, level: StudyLevel) {
+  try {
+    localStorage.setItem(`portal_study_level_${userId}`, level);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 function applyThemeToDocument(colorMode: ColorMode, accent: AccentId) {
   const root = document.documentElement;
   root.classList.toggle('dark', colorMode === 'dark');
@@ -238,10 +255,24 @@ export default function App() {
 
   const handleLoginSuccess = useCallback(
     async (profile: AccountProfile) => {
-      setAccount(profile);
+      const serverLevel = profile.preferences?.studyLevel;
+      const fallbackLevel = loadStudyLevelFallback(profile.id);
+      const effectiveLevel: StudyLevel =
+        serverLevel === 'AS' || serverLevel === 'A2' || serverLevel === 'ALL'
+          ? serverLevel
+          : fallbackLevel || 'ALL';
+      const hydratedProfile: AccountProfile = {
+        ...profile,
+        preferences: {
+          ...profile.preferences,
+          studyLevel: effectiveLevel,
+        },
+      };
+      saveStudyLevelFallback(hydratedProfile.id, effectiveLevel);
+      setAccount(hydratedProfile);
       setAuthenticated(true);
-      applyThemeToDocument(profile.preferences.colorMode, profile.preferences.accent);
-      const localData = loadLocalMirror(profile.id);
+      applyThemeToDocument(hydratedProfile.preferences.colorMode, hydratedProfile.preferences.accent);
+      const localData = loadLocalMirror(hydratedProfile.id);
 
       try {
         const res = await apiFetch('/api/data');
@@ -390,7 +421,10 @@ export default function App() {
   const handleChangeStudyLevel = async (nextLevel: StudyLevel) => {
     if (!account || !authenticated) return;
     const nextPrefs = { ...account.preferences, studyLevel: nextLevel };
-    setAccount({ ...account, preferences: nextPrefs });
+    saveStudyLevelFallback(account.id, nextLevel);
+    setAccount((prev) =>
+      prev ? { ...prev, preferences: { ...prev.preferences, studyLevel: nextLevel } } : prev
+    );
     try {
       const res = await apiFetch('/api/account', {
         method: 'PATCH',
@@ -399,10 +433,25 @@ export default function App() {
       });
       if (res.ok) {
         const data = (await res.json()) as { account?: AccountProfile };
-        if (data.account) setAccount(data.account);
+        if (data.account) {
+          const confirmedLevel = data.account.preferences?.studyLevel || nextLevel;
+          saveStudyLevelFallback(data.account.id, confirmedLevel);
+          setAccount((prev) => {
+            if (!prev) return data.account!;
+            const latestSelected = prev.preferences.studyLevel;
+            return {
+              ...data.account!,
+              preferences: {
+                ...data.account!.preferences,
+                studyLevel:
+                  latestSelected && latestSelected !== nextLevel ? latestSelected : confirmedLevel,
+              },
+            };
+          });
+        }
       }
     } catch {
-      // Local state already updated
+      // Local state and fallback storage already updated
     }
   };
 
@@ -727,6 +776,8 @@ export default function App() {
         }}
         colorMode={account.preferences.colorMode}
         onToggleColorMode={handleToggleColorMode}
+        studyLevel={studyLevel}
+        onChangeStudyLevel={(lvl) => void handleChangeStudyLevel(lvl)}
       />
 
       <div className="flex-1 min-w-0 flex flex-col">
@@ -758,6 +809,8 @@ export default function App() {
           <PracticeTab
             searchQuery={searchQuery}
             defaultSubjectCode={defaultSubject}
+            studyLevel={studyLevel}
+            onChangeStudyLevel={(lvl) => void handleChangeStudyLevel(lvl)}
             compact={isCompact}
             logs={cache.logs || []}
             flagged={cache.flagged || []}
@@ -887,7 +940,13 @@ export default function App() {
           <AccountTab
             account={account}
             cache={cache}
-            onAccountUpdated={(updated) => setAccount(updated)}
+            onAccountUpdated={(updated) => {
+              const lvl = updated.preferences?.studyLevel;
+              if (lvl === 'AS' || lvl === 'A2' || lvl === 'ALL') {
+                saveStudyLevelFallback(updated.id, lvl);
+              }
+              setAccount(updated);
+            }}
             onUpdateGoal={(goal) => persistCache({ ...cache, goal })}
             onClearedData={() => {
               setCache({});

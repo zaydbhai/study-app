@@ -179,27 +179,6 @@ export const CHECKLIST_STRUCTURED: Record<string, StructuredChecklistItem[]> = {
     { topic: 'Further Mechanics', level: 'BOTH', section: 'Applied · Mechanics & Statistics' },
     { topic: 'Further Probability & Statistics', level: 'BOTH', section: 'Applied · Mechanics & Statistics' },
   ],
-  '9990': [
-    { topic: 'Research Methods & Ethics', level: 'BOTH', section: 'AS Core Studies & Methods' },
-    { topic: 'Biological Approach', level: 'AS', section: 'AS Core Studies & Methods' },
-    { topic: 'Cognitive Approach', level: 'AS', section: 'AS Core Studies & Methods' },
-    { topic: 'Learning Approach', level: 'AS', section: 'AS Core Studies & Methods' },
-    { topic: 'Social Approach', level: 'AS', section: 'AS Core Studies & Methods' },
-    { topic: 'Abnormality & Clinical Psychology', level: 'A2', section: 'A2 Specialist Options' },
-    { topic: 'Consumer Psychology', level: 'A2', section: 'A2 Specialist Options' },
-    { topic: 'Health Psychology', level: 'A2', section: 'A2 Specialist Options' },
-    { topic: 'Organisational Psychology', level: 'A2', section: 'A2 Specialist Options' },
-  ],
-  '9093': [
-    { topic: 'Form, Structure & Language Analysis', level: 'AS', section: 'AS Reading & Writing (P1 & P2)' },
-    { topic: 'Directed & Reflective Writing', level: 'AS', section: 'AS Reading & Writing (P1 & P2)' },
-    { topic: 'Shorter Writing & Commentary', level: 'AS', section: 'AS Reading & Writing (P1 & P2)' },
-    { topic: 'Extended Discursive & Narrative Writing', level: 'AS', section: 'AS Reading & Writing (P1 & P2)' },
-    { topic: 'Language Change & History of English', level: 'A2', section: 'A2 Language Analysis & Topics (P3 & P4)' },
-    { topic: 'Child Language Acquisition', level: 'A2', section: 'A2 Language Analysis & Topics (P3 & P4)' },
-    { topic: 'English in the World', level: 'A2', section: 'A2 Language Analysis & Topics (P3 & P4)' },
-    { topic: 'Language & the Self', level: 'A2', section: 'A2 Language Analysis & Topics (P3 & P4)' },
-  ],
 };
 
 export const TOPICS_DATA: Record<string, string[]> = Object.fromEntries(
@@ -402,28 +381,6 @@ export const GENERATOR_TOPIC_META: Record<string, Record<string, GeneratorTopicS
     'Further probability and statistics': { level: 'BOTH', section: 'Further Mechanics & Statistics', papers: ['4'] },
     Unclassified: { level: 'BOTH', section: 'Other / Unclassified' },
   },
-  '9990': {
-    'Research methods and ethics': { level: 'BOTH', section: 'AS Core Studies & Methods' },
-    'Biological approach': { level: 'AS', section: 'AS Core Studies & Methods', papers: ['1', '2'] },
-    'Cognitive approach': { level: 'AS', section: 'AS Core Studies & Methods', papers: ['1', '2'] },
-    'Learning approach': { level: 'AS', section: 'AS Core Studies & Methods', papers: ['1', '2'] },
-    'Social approach': { level: 'AS', section: 'AS Core Studies & Methods', papers: ['1', '2'] },
-    'Clinical psychology': { level: 'A2', section: 'A2 Specialist Options', papers: ['3', '4'] },
-    'Consumer psychology': { level: 'A2', section: 'A2 Specialist Options', papers: ['3', '4'] },
-    'Health psychology': { level: 'A2', section: 'A2 Specialist Options', papers: ['3', '4'] },
-    'Organisational psychology': { level: 'A2', section: 'A2 Specialist Options', papers: ['3', '4'] },
-    Unclassified: { level: 'BOTH', section: 'Other / Unclassified' },
-  },
-  '9093': {
-    'Text analysis and commentary': { level: 'AS', section: 'AS Reading & Writing (P1 & P2)', papers: ['1', '2'] },
-    'Directed writing': { level: 'AS', section: 'AS Reading & Writing (P1 & P2)', papers: ['1', '2'] },
-    'Extended writing': { level: 'AS', section: 'AS Reading & Writing (P1 & P2)', papers: ['2'] },
-    'Language change': { level: 'A2', section: 'A2 Language Topics (P3 & P4)', papers: ['3', '4'] },
-    'Child language acquisition': { level: 'A2', section: 'A2 Language Topics (P3 & P4)', papers: ['3', '4'] },
-    'English in the world': { level: 'A2', section: 'A2 Language Topics (P3 & P4)', papers: ['3', '4'] },
-    'Language and the self': { level: 'A2', section: 'A2 Language Topics (P3 & P4)', papers: ['3', '4'] },
-    Unclassified: { level: 'BOTH', section: 'Other / Unclassified' },
-  },
 };
 
 export const GENERATOR_TOPICS: Record<string, string[]> = Object.fromEntries(
@@ -496,19 +453,28 @@ export const PAPER_COMPONENTS: Record<string, PaperComponentOption[]> = {
     { val: '3', label: 'Paper 3 (Advanced Theory)', level: 'A2' },
     { val: '4', label: 'Paper 4 (Practical)', level: 'A2' },
   ],
-  '9990': [
-    { val: '1', label: 'Paper 1 (Approaches, Issues & Debates)', level: 'AS' },
-    { val: '2', label: 'Paper 2 (Research Methods)', level: 'AS' },
-    { val: '3', label: 'Paper 3 (Specialist Options: Approaches, Issues & Debates)', level: 'A2' },
-    { val: '4', label: 'Paper 4 (Specialist Options: Application & Research Methods)', level: 'A2' },
-  ],
-  '9093': [
-    { val: '1', label: 'Paper 1 (Reading)', level: 'AS' },
-    { val: '2', label: 'Paper 2 (Writing)', level: 'AS' },
-    { val: '3', label: 'Paper 3 (Language Analysis)', level: 'A2' },
-    { val: '4', label: 'Paper 4 (Language Topics)', level: 'A2' },
-  ],
 };
+
+export function isPaperMatchingStudyLevel(
+  subjectCode: string,
+  paper: string,
+  studyLevel: StudyLevel = 'ALL'
+): boolean {
+  if (studyLevel === 'ALL') return true;
+  const cleanPaper = String(paper || '').trim();
+  if (!cleanPaper) return true;
+  const list = PAPER_COMPONENTS[subjectCode];
+  if (list && list.length > 0) {
+    const match = list.find((opt) => opt.val === cleanPaper);
+    if (match) {
+      return match.level === studyLevel;
+    }
+  }
+  if (studyLevel === 'AS') {
+    return cleanPaper === '1' || cleanPaper === '2' || cleanPaper === '3';
+  }
+  return cleanPaper === '4' || cleanPaper === '5' || cleanPaper === '6';
+}
 
 export function getComponentsForCurriculum(
   subjectCode: string,
@@ -569,8 +535,11 @@ export function groupAndFilterGeneratorTopics(
       return true;
     }
 
-    // For 9709 Maths: hide Paper 4 Mechanics unless user picked Paper 4 or opted in
+    // For 9709 Maths: hide Paper 4 Mechanics unless user picked Paper 4 or opted in (and not in A2-only mode)
     if (subjectCode === '9709' && spec.strand === 'Mechanics') {
+      if (opts.studyLevel === 'A2') {
+        return false;
+      }
       if (opts.component !== '4' && !opts.includeMathMechanics) {
         return false;
       }
@@ -583,30 +552,18 @@ export function groupAndFilterGeneratorTopics(
       }
     }
 
-    // Filter by AS vs A2 curriculum setting (when component === 'all')
-    if (opts.component === 'all') {
-      if (opts.studyLevel === 'AS' && spec.level === 'A2') {
-        return false;
-      }
-      if (opts.studyLevel === 'A2' && spec.level === 'AS') {
-        return false;
-      }
+    // Always filter by AS vs A2 curriculum setting so mis-tagged paper questions don't leak across tiers
+    if (opts.studyLevel === 'AS' && spec.level === 'A2') {
+      return false;
+    }
+    if (opts.studyLevel === 'A2' && spec.level === 'AS') {
+      return false;
     }
 
     return true;
   });
 
-  // Fallback to rawTopics (minus non-Mechanics if 9709 Pure/Stats) only if all filtered out unexpectedly
-  const effectiveTopics =
-    filtered.length > 0
-      ? filtered
-      : rawTopics.filter((t) => {
-          if (subjectCode === '9709' && opts.component !== '4' && !opts.includeMathMechanics) {
-            const spec = metaMap[t];
-            if (spec?.strand === 'Mechanics') return false;
-          }
-          return true;
-        });
+  const effectiveTopics = [...filtered];
 
   effectiveTopics.sort((a, b) => {
     const aUn = a.toLowerCase() === 'unclassified';

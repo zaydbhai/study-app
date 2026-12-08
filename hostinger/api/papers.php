@@ -41,7 +41,7 @@ function parse_paper_item_php(string $relFromAlevel, string $fileName): array
     $category = '';
     $typeLabel = '';
 
-    if (preg_match('/(9701|9702|9709|9608|9618)[_-]([smw])(\d{2})[_-]([a-z]{2})(?:[_-](\d)(\d))?/i', $fileName, $m) === 1) {
+    if (preg_match('/(9701|9702|9709|9608|9618|9700|9708|9609|9706|9231)[_-]([smw])(\d{2})[_-]([a-z]{2})(?:[_-](\d)(\d))?/i', $fileName, $m) === 1) {
         $subject = $m[1];
         $sessChar = strtolower($m[2]);
         $sess = $sessionMap[$sessChar] ?? '';
@@ -62,16 +62,28 @@ function parse_paper_item_php(string $relFromAlevel, string $fileName): array
     }
 
     if ($subject === '') {
-        if (preg_match('/\b(9701|9702|9709|9608|9618)\b/', $relSlash, $sm) === 1) {
+        if (preg_match('/\b(9701|9702|9709|9608|9618|9700|9708|9609|9706|9231)\b/', $relSlash, $sm) === 1) {
             $subject = $sm[1];
         } elseif (strpos($lowerPath, 'chem') !== false) {
             $subject = '9701';
         } elseif (strpos($lowerPath, 'phys') !== false) {
             $subject = '9702';
+        } elseif (strpos($lowerPath, 'further') !== false || strpos($lowerPath, '9231') !== false) {
+            $subject = '9231';
         } elseif (strpos($lowerPath, 'math') !== false) {
             $subject = '9709';
+        } elseif (strpos($lowerPath, '9618') !== false) {
+            $subject = '9618';
         } elseif (strpos($lowerPath, 'computer') !== false || strpos($lowerPath, '9608') !== false) {
             $subject = '9608';
+        } elseif (strpos($lowerPath, 'bio') !== false) {
+            $subject = '9700';
+        } elseif (strpos($lowerPath, 'econ') !== false) {
+            $subject = '9708';
+        } elseif (strpos($lowerPath, 'bus') !== false) {
+            $subject = '9609';
+        } elseif (strpos($lowerPath, 'acc') !== false) {
+            $subject = '9706';
         } else {
             $subject = 'other';
         }
@@ -265,6 +277,8 @@ $year = isset($_GET['year']) && is_string($_GET['year']) ? $_GET['year'] : 'all'
 $sessFilter = isset($_GET['session']) && is_string($_GET['session']) ? $_GET['session'] : 'all';
 $variant = isset($_GET['variant']) && is_string($_GET['variant']) ? $_GET['variant'] : 'all';
 $category = isset($_GET['category']) && is_string($_GET['category']) ? $_GET['category'] : 'all';
+$studyLevelRaw = strtoupper(trim((string) ($_GET['study_level'] ?? 'ALL')));
+$studyLevel = ($studyLevelRaw === 'AS' || $studyLevelRaw === 'A2') ? $studyLevelRaw : 'ALL';
 $q = isset($_GET['q']) && is_string($_GET['q']) ? strtolower(trim($_GET['q'])) : '';
 $refresh = ($_GET['refresh'] ?? '') === '1';
 $random = ($_GET['random'] ?? '') === '1';
@@ -272,13 +286,44 @@ $grouped = ($_GET['grouped'] ?? '') === '1';
 $offset = max(0, (int) ($_GET['offset'] ?? 0));
 $limit = min(200, max(1, (int) ($_GET['limit'] ?? 60)));
 
-function build_grouped_papers_php(array $allPapers, string $subject, string $year, string $sessFilter, string $variant, string $category, string $q): array
+function is_paper_matching_study_level_php(string $subjectCode, string $paper, string $studyLevel): bool
 {
-    $pool = array_values(array_filter($allPapers, static function (array $p) use ($subject, $year, $sessFilter, $variant, $q): bool {
+    if ($studyLevel === 'ALL') {
+        return true;
+    }
+    $cleanPaper = trim($paper);
+    if ($cleanPaper === '') {
+        return true;
+    }
+    static $map = [
+        '9701' => ['1' => 'AS', '2' => 'AS', '3' => 'AS', '4' => 'A2', '5' => 'A2'],
+        '9702' => ['1' => 'AS', '2' => 'AS', '3' => 'AS', '4' => 'A2', '5' => 'A2'],
+        '9700' => ['1' => 'AS', '2' => 'AS', '3' => 'AS', '4' => 'A2', '5' => 'A2'],
+        '9709' => ['1' => 'AS', '2' => 'AS', '3' => 'A2', '4' => 'AS', '5' => 'AS', '6' => 'A2'],
+        '9231' => ['1' => 'AS', '2' => 'A2', '3' => 'A2', '4' => 'A2'],
+        '9708' => ['1' => 'AS', '2' => 'AS', '3' => 'A2', '4' => 'A2'],
+        '9609' => ['1' => 'AS', '2' => 'AS', '3' => 'A2', '4' => 'A2'],
+        '9706' => ['1' => 'AS', '2' => 'AS', '3' => 'A2', '4' => 'A2'],
+        '9608' => ['1' => 'AS', '2' => 'AS', '3' => 'A2', '4' => 'A2'],
+        '9618' => ['1' => 'AS', '2' => 'AS', '3' => 'A2', '4' => 'A2'],
+    ];
+    if (isset($map[$subjectCode][$cleanPaper])) {
+        return $map[$subjectCode][$cleanPaper] === $studyLevel;
+    }
+    if ($studyLevel === 'AS') {
+        return in_array($cleanPaper, ['1', '2', '3'], true);
+    }
+    return in_array($cleanPaper, ['4', '5', '6'], true);
+}
+
+function build_grouped_papers_php(array $allPapers, string $subject, string $year, string $sessFilter, string $variant, string $category, string $q, string $studyLevel = 'ALL'): array
+{
+    $pool = array_values(array_filter($allPapers, static function (array $p) use ($subject, $year, $sessFilter, $variant, $q, $studyLevel): bool {
         if ($subject !== 'all' && $p['subject'] !== $subject) return false;
         if ($year !== 'all' && $p['year'] !== $year) return false;
         if ($sessFilter !== 'all' && $p['session'] !== $sessFilter) return false;
         if ($variant !== 'all' && $p['variant'] !== $variant) return false;
+        if (!is_paper_matching_study_level_php((string) $p['subject'], (string) $p['paper'], $studyLevel)) return false;
         if ($q !== '') {
             $haystack = strtolower($p['name'] . ' ' . $p['code'] . ' ' . $p['fullPath']);
             if (strpos($haystack, $q) === false) return false;
@@ -483,7 +528,7 @@ $facets = [
 ];
 
 if ($grouped) {
-    $groupedAll = build_grouped_papers_php($allPapers, $subject, $year, $sessFilter, $variant, $category, $q);
+    $groupedAll = build_grouped_papers_php($allPapers, $subject, $year, $sessFilter, $variant, $category, $q, $studyLevel);
     if ($random) {
         $qpOnly = array_values(array_filter($groupedAll, static function (array $g): bool {
             return $g['qp'] !== null;
@@ -511,12 +556,13 @@ if ($grouped) {
     ]);
 }
 
-$matched = array_values(array_filter($allPapers, static function (array $p) use ($subject, $year, $sessFilter, $variant, $category, $q): bool {
+$matched = array_values(array_filter($allPapers, static function (array $p) use ($subject, $year, $sessFilter, $variant, $category, $q, $studyLevel): bool {
     if ($subject !== 'all' && $p['subject'] !== $subject) return false;
     if ($year !== 'all' && $p['year'] !== $year) return false;
     if ($sessFilter !== 'all' && $p['session'] !== $sessFilter) return false;
     if ($variant !== 'all' && $p['variant'] !== $variant) return false;
     if ($category !== 'all' && $p['category'] !== $category) return false;
+    if (!is_paper_matching_study_level_php((string) $p['subject'], (string) $p['paper'], $studyLevel)) return false;
     if ($q !== '') {
         $haystack = strtolower($p['name'] . ' ' . $p['code'] . ' ' . $p['fullPath']);
         if (strpos($haystack, $q) === false) return false;

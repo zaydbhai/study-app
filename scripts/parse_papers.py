@@ -185,6 +185,9 @@ def parse_pdf_filename(path: Path) -> Optional[dict[str, Any]]:
     }
 
 
+EXCLUDED_SUBJECTS = {"9990", "9093"}
+
+
 def discover_paper_pairs(
     input_dir: Path, subjects_filter: Optional[set[str]] = None
 ) -> dict[str, PaperPair]:
@@ -197,6 +200,10 @@ def discover_paper_pairs(
             fpath = Path(root) / fname
             meta = parse_pdf_filename(fpath)
             if not meta:
+                continue
+            if meta["subject_code"] in EXCLUDED_SUBJECTS and (
+                not subjects_filter or meta["subject_code"] not in subjects_filter
+            ):
                 continue
             if subjects_filter and meta["subject_code"] not in subjects_filter:
                 continue

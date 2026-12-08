@@ -24,6 +24,9 @@ export default async function handler(
   const variant = url.searchParams.get('variant') || 'all';
   const category = url.searchParams.get('category') || 'all';
   const q = url.searchParams.get('q') || '';
+  const studyLevelRaw = url.searchParams.get('study_level');
+  const studyLevel =
+    studyLevelRaw === 'AS' || studyLevelRaw === 'A2' ? studyLevelRaw : 'ALL';
   const refresh = url.searchParams.get('refresh') === '1';
   const random = url.searchParams.get('random') === '1';
   const grouped = url.searchParams.get('grouped') === '1';
@@ -36,6 +39,7 @@ export default async function handler(
     session,
     variant,
     category,
+    studyLevel,
     q,
     refresh,
     random,

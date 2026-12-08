@@ -64,8 +64,6 @@ const SUBJECT_NAMES: Record<string, string> = {
   '9609': 'Cambridge International AS & A Level Business (9609)',
   '9706': 'Cambridge International AS & A Level Accounting (9706)',
   '9231': 'Cambridge International AS & A Level Further Mathematics (9231)',
-  '9990': 'Cambridge International AS & A Level Psychology (9990)',
-  '9093': 'Cambridge International AS & A Level English Language (9093)',
 };
 
 function printHelp(): void {

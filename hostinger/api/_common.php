@@ -26,6 +26,7 @@ const DEFAULT_PREFERENCES = [
     'defaultTimerMinutes' => 75,
     'timerAlert' => true,
     'soundEnabled' => true,
+    'studyLevel' => 'ALL',
 ];
 
 function load_portal_config(): array
@@ -389,7 +390,7 @@ function sanitize_account_public(array $account): array
         'examSessionLabel' => $account['examSessionLabel'] ?? 'May/June 2027',
         'examTargetDate' => $account['examTargetDate'] ?? '2027-05-01',
         'targetSubjects' => $account['targetSubjects'] ?? ['9701', '9702', '9709', '9608'],
-        'preferences' => $account['preferences'] ?? DEFAULT_PREFERENCES,
+        'preferences' => array_merge(DEFAULT_PREFERENCES, is_array($account['preferences'] ?? null) ? $account['preferences'] : []),
         'hasPassword' => !empty($account['passwordHash']),
         'googleConnected' => !empty($account['googleSub']),
     ];
@@ -431,6 +432,11 @@ function sanitize_preferences($input, array $current): array
         ? $input['soundEnabled']
         : (bool) ($current['soundEnabled'] ?? true);
 
+    $allowedStudyLevels = ['AS', 'A2', 'ALL'];
+    $studyLevel = in_array($input['studyLevel'] ?? '', $allowedStudyLevels, true)
+        ? $input['studyLevel']
+        : (in_array($current['studyLevel'] ?? '', $allowedStudyLevels, true) ? $current['studyLevel'] : 'ALL');
+
     return [
         'colorMode' => $colorMode,
         'accent' => $accent,
@@ -438,6 +444,7 @@ function sanitize_preferences($input, array $current): array
         'defaultTimerMinutes' => $defaultTimerMinutes,
         'timerAlert' => $timerAlert,
         'soundEnabled' => $soundEnabled,
+        'studyLevel' => $studyLevel,
     ];
 }
 

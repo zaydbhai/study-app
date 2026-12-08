@@ -17,8 +17,6 @@ export const SUBJECT_CATALOG: SubjectSpec[] = [
   { code: '9618', name: 'Computer Science', label: 'Computer Science (9618)', shortLabel: 'CS 9618', mcqPapers: [] },
   { code: '9608', name: 'Computer Science (Legacy)', label: 'Computer Science (9608)', shortLabel: 'CS 9608', mcqPapers: [] },
   { code: '9231', name: 'Further Mathematics', label: 'Further Mathematics (9231)', shortLabel: 'Further Math', mcqPapers: [] },
-  { code: '9990', name: 'Psychology', label: 'Psychology (9990)', shortLabel: 'Psych', mcqPapers: [] },
-  { code: '9093', name: 'English Language', label: 'English Language (9093)', shortLabel: 'English', mcqPapers: [] },
 ];
 
 export const ALL_SUBJECT_CODES: string[] = SUBJECT_CATALOG.map((s) => s.code);

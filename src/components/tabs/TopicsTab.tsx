@@ -96,7 +96,7 @@ export const TopicsTab: React.FC<TopicsTabProps> = ({
             </div>
           )}
 
-          {subject === '9709' && (
+          {subject === '9709' && studyLevel !== 'A2' && (
             <label className="px-3 py-1.5 bg-white dark:bg-[#14171D] border border-stone-300 dark:border-stone-700 rounded-lg inline-flex items-center gap-1.5 text-xs text-stone-700 dark:text-stone-300 cursor-pointer whitespace-nowrap">
               <input
                 type="checkbox"

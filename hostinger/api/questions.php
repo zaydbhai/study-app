@@ -13,6 +13,18 @@ if ($session === null) {
 
 $subjectCode = isset($_GET['subject_code']) && is_string($_GET['subject_code']) ? $_GET['subject_code'] : '9701';
 $component = isset($_GET['component']) && is_string($_GET['component']) ? $_GET['component'] : 'all';
+$allowedComponents = [];
+if (isset($_GET['components']) && is_string($_GET['components']) && trim($_GET['components']) !== '') {
+    foreach (explode(',', $_GET['components']) as $cItem) {
+        $trimmedC = trim($cItem);
+        if (preg_match('/^\d+$/', $trimmedC) === 1) {
+            $allowedComponents[] = $trimmedC;
+        }
+        if (count($allowedComponents) >= 10) {
+            break;
+        }
+    }
+}
 $topic = isset($_GET['topic']) && is_string($_GET['topic']) ? $_GET['topic'] : 'all';
 $topicsFilter = [];
 if (isset($_GET['topics']) && is_string($_GET['topics']) && $_GET['topics'] !== '') {
@@ -105,7 +117,7 @@ function parse_question_asset_meta_php(string $fileName, string $relPath): array
 {
     $stem = preg_replace('/\.[a-z0-9]+$/i', '', $fileName) ?? $fileName;
     $subject = '';
-    if (preg_match('/(9701|9702|9709|9608|9618)/', $stem . ' ' . $relPath, $subMatch) === 1) {
+    if (preg_match('/(9701|9702|9709|9608|9618|9700|9708|9609|9706|9231)/', $stem . ' ' . $relPath, $subMatch) === 1) {
         $subject = $subMatch[1];
     }
 
@@ -205,7 +217,7 @@ function infer_topic_from_subfolder_php(string $relPath): string
         if ($folder === '') {
             continue;
         }
-        if (preg_match('/^(questions|mark_schemes|mark schemes|alevel|resources|9701|9702|9709|9608|9618)$/i', $folder) === 1) {
+        if (preg_match('/^(questions|mark_schemes|mark schemes|alevel|resources|9701|9702|9709|9608|9618|9700|9708|9609|9706|9231)$/i', $folder) === 1) {
             continue;
         }
         if (preg_match('/^(20\d{2}|paper\s*\d+|p\d+)$/i', $folder) === 1) {
@@ -430,10 +442,29 @@ function scan_questions_from_resources_php(bool $forceRefresh = false): array
     return ['questions' => $clean, 'scanned' => count($clean) > 0];
 }
 
-function filter_questions_php(array $data, string $subjectCode, string $component, array $topicsFilter): array
+function extract_question_paper_number_php(array $q): string
+{
+    if (isset($q['paper']) && trim((string) $q['paper']) !== '') {
+        return trim((string) $q['paper']);
+    }
+    if (isset($q['paper_no']) && trim((string) $q['paper_no']) !== '') {
+        return trim((string) $q['paper_no']);
+    }
+    $pCode = (string) ($q['paper_code'] ?? '');
+    if (preg_match('/_(\d)\d?$/', $pCode, $matches) === 1) {
+        return $matches[1];
+    }
+    return '';
+}
+
+function filter_questions_php(array $data, string $subjectCode, string $component, array $topicsFilter, array $allowedComponents = []): array
 {
     $hasTopicFilter = count($topicsFilter) > 0;
-    return array_values(array_filter($data, static function ($q) use ($subjectCode, $component, $topicsFilter, $hasTopicFilter): bool {
+    $allowedCompSet = ($component === 'all' && count($allowedComponents) > 0)
+        ? array_flip($allowedComponents)
+        : null;
+
+    return array_values(array_filter($data, static function ($q) use ($subjectCode, $component, $topicsFilter, $hasTopicFilter, $allowedCompSet): bool {
         if (!is_array($q) || !isset($q['subject_code']) || (string) $q['subject_code'] !== (string) $subjectCode) {
             return false;
         }
@@ -446,17 +477,14 @@ function filter_questions_php(array $data, string $subjectCode, string $componen
         }
 
         if ($component !== 'all') {
-            if (isset($q['paper']) && (string) $q['paper'] === (string) $component) {
-                return true;
+            return extract_question_paper_number_php($q) === (string) $component;
+        }
+
+        if ($allowedCompSet !== null) {
+            $paperNum = extract_question_paper_number_php($q);
+            if ($paperNum !== '' && !isset($allowedCompSet[$paperNum])) {
+                return false;
             }
-            if (isset($q['paper_no']) && (string) $q['paper_no'] === (string) $component) {
-                return true;
-            }
-            $pCode = (string) ($q['paper_code'] ?? '');
-            if (preg_match('/_(\d)\d$/', $pCode, $matches) === 1) {
-                return $matches[1] === (string) $component;
-            }
-            return false;
         }
 
         return true;
@@ -522,8 +550,8 @@ foreach ($allQuestions as $q) {
 $availableSubjects = array_keys($subjectSet);
 sort($availableSubjects, SORT_STRING);
 
-$subjectQuestions = filter_questions_php($allQuestions, $subjectCode, 'all', []);
-$componentQuestions = filter_questions_php($allQuestions, $subjectCode, $component, []);
+$subjectQuestions = filter_questions_php($allQuestions, $subjectCode, 'all', [], $allowedComponents);
+$componentQuestions = filter_questions_php($allQuestions, $subjectCode, $component, [], $allowedComponents);
 
 $topicCounts = [];
 $topicMsCounts = [];
@@ -549,7 +577,7 @@ usort($availableTopics, static function (string $a, string $b): int {
     return strcasecmp($a, $b);
 });
 
-$filtered = filter_questions_php($allQuestions, $subjectCode, $component, $topicsFilter);
+$filtered = filter_questions_php($allQuestions, $subjectCode, $component, $topicsFilter, $allowedComponents);
 $withMsCount = 0;
 foreach ($filtered as $q) {
     if (is_array($q) && !empty($q['ms_image_path'])) {

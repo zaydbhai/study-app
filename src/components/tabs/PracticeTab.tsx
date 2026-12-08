@@ -15,12 +15,14 @@ import {
 } from 'lucide-react';
 import { evaluateCambridgeGrade } from '../../data/gradeThresholds';
 import { SUBJECT_NAMES } from '../../data/subjects';
-import type { FlaggedPaper, GroupedPaperItem, PaperLog, RecentPaper } from '../../types/portal';
+import type { FlaggedPaper, GroupedPaperItem, PaperLog, RecentPaper, StudyLevel } from '../../types/portal';
 import { apiFetch } from '../../utils/api';
 
 interface PracticeTabProps {
   searchQuery: string;
   defaultSubjectCode?: string;
+  studyLevel?: StudyLevel;
+  onChangeStudyLevel?: (level: StudyLevel) => void;
   compact?: boolean;
   logs: PaperLog[];
   flagged: FlaggedPaper[];
@@ -87,6 +89,8 @@ const PAGE_SIZE = 12;
 export const PracticeTab: React.FC<PracticeTabProps> = ({
   searchQuery,
   defaultSubjectCode,
+  studyLevel = 'ALL',
+  onChangeStudyLevel,
   compact = false,
   logs,
   flagged,
@@ -150,6 +154,9 @@ export const PracticeTab: React.FC<PracticeTabProps> = ({
       qs.set('session', opts.sess ?? session);
       qs.set('variant', opts.varnt ?? variant);
       qs.set('category', opts.cat ?? category);
+      if (studyLevel !== 'ALL') {
+        qs.set('study_level', studyLevel);
+      }
       if ((opts.q ?? searchQuery).trim()) {
         qs.set('q', (opts.q ?? searchQuery).trim());
       }
@@ -160,7 +167,7 @@ export const PracticeTab: React.FC<PracticeTabProps> = ({
       if (opts.random) qs.set('random', '1');
       return `/api/papers?${qs.toString()}`;
     },
-    [subject, year, session, variant, category, searchQuery, viewMode]
+    [subject, year, session, variant, category, studyLevel, searchQuery, viewMode]
   );
 
   const fetchPapers = useCallback(
@@ -221,7 +228,7 @@ export const PracticeTab: React.FC<PracticeTabProps> = ({
 
   useEffect(() => {
     setPage(0);
-  }, [subject, year, session, variant, category, searchQuery, viewMode]);
+  }, [subject, year, session, variant, category, studyLevel, searchQuery, viewMode]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -322,6 +329,34 @@ export const PracticeTab: React.FC<PracticeTabProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {onChangeStudyLevel && (
+            <div
+              role="group"
+              aria-label="Curriculum track filter"
+              className="inline-flex bg-white dark:bg-[#14171D] p-0.5 rounded-lg border border-stone-300 dark:border-stone-700 gap-0.5"
+            >
+              {(
+                [
+                  { id: 'AS', label: 'AS' },
+                  { id: 'A2', label: 'A2' },
+                  { id: 'ALL', label: 'AS + A2' },
+                ] as Array<{ id: StudyLevel; label: string }>
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => onChangeStudyLevel(opt.id)}
+                  className={`px-2.5 py-1 rounded-md text-[11px] font-semibold whitespace-nowrap cursor-pointer transition-colors ${
+                    studyLevel === opt.id
+                      ? 'bg-[var(--accent-solid)] text-[var(--accent-fg)]'
+                      : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-white'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          )}
           <span className="text-xs font-mono tabular-nums text-stone-500 dark:text-stone-400">
             {totalMatched === 0
               ? '0 results'

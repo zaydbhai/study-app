@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { isMcqSubjectPaper } from '../../src/data/subjects';
+import { isPaperMatchingStudyLevel } from '../../src/data/studyData';
 
 export interface RawQuestionRecord {
   id: string;
@@ -170,7 +171,7 @@ export interface ParsedAssetMeta {
 
 export function parseQuestionAssetMeta(fileName: string, relPath: string): ParsedAssetMeta {
   const stem = fileName.replace(/\.[a-z0-9]+$/i, '');
-  const subMatch = /(9701|9702|9709|9608|9618|9700|9708|9609|9706|9231|9990|9093)/.exec(
+  const subMatch = /(9701|9702|9709|9608|9618|9700|9708|9609|9706|9231)/.exec(
     `${stem} ${relPath}`
   );
   const subject = subMatch ? subMatch[1] : '';
@@ -256,7 +257,7 @@ function inferTopicFromSubfolder(relPath: string): string {
     const folder = parts[i].trim();
     if (!folder) continue;
     if (
-      /^(questions|mark_schemes|mark schemes|alevel|resources|9701|9702|9709|9608|9618|9700|9708|9609|9706|9231|9990|9093)$/i.test(
+      /^(questions|mark_schemes|mark schemes|alevel|resources|9701|9702|9709|9608|9618|9700|9708|9609|9706|9231)$/i.test(
         folder
       )
     ) {
@@ -867,7 +868,7 @@ function parsePaperItem(relFromAlevel: string, fileName: string): ScannedPaperIt
   let typeLabel = '';
 
   const stdMatch =
-    /(9701|9702|9709|9608|9618|9700|9708|9609|9706|9231|9990|9093)[_-]([smwy])(\d{2})[_-]([a-z]{2})(?:[_-](\d)(\d)?)?/i.exec(
+    /(9701|9702|9709|9608|9618|9700|9708|9609|9706|9231)[_-]([smwy])(\d{2})[_-]([a-z]{2})(?:[_-](\d)(\d)?)?/i.exec(
       fileName
     );
 
@@ -895,7 +896,7 @@ function parsePaperItem(relFromAlevel: string, fileName: string): ScannedPaperIt
 
   if (!subject) {
     const subMatch =
-      /(?:^|\D)(9701|9702|9709|9608|9618|9700|9708|9609|9706|9231|9990|9093)(?!\d)/.exec(
+      /(?:^|\D)(9701|9702|9709|9608|9618|9700|9708|9609|9706|9231)(?!\d)/.exec(
         relSlash
       );
     if (subMatch) {
@@ -916,10 +917,6 @@ function parsePaperItem(relFromAlevel: string, fileName: string): ScannedPaperIt
       subject = '9609';
     } else if (lowerPath.includes('account')) {
       subject = '9706';
-    } else if (lowerPath.includes('psych')) {
-      subject = '9990';
-    } else if (lowerPath.includes('english')) {
-      subject = '9093';
     } else if (lowerPath.includes('9618')) {
       subject = '9618';
     } else if (lowerPath.includes('computer') || lowerPath.includes('9608')) {
@@ -1174,18 +1171,23 @@ function buildGroupedPapers(
     session?: string;
     variant?: string;
     category?: string;
+    studyLevel?: 'AS' | 'A2' | 'ALL';
     q?: string;
   }
 ): GroupedPaperItem[] {
   const qLower = (params.q || '').trim().toLowerCase();
+  const level = params.studyLevel || 'ALL';
 
-  // First narrow by structural filters (subject/year/session/variant/search),
+  // First narrow by structural filters (subject/year/session/variant/studyLevel/search),
   // keeping all categories so companion MS/ER/GT/IN/CI stay linked when filtering by category.
   const pool = allPapers.filter((p) => {
     if (params.subject && params.subject !== 'all' && p.subject !== params.subject) return false;
     if (params.year && params.year !== 'all' && p.year !== params.year) return false;
     if (params.session && params.session !== 'all' && p.session !== params.session) return false;
     if (params.variant && params.variant !== 'all' && p.variant !== params.variant) return false;
+    if (level !== 'ALL' && p.paper && !isPaperMatchingStudyLevel(p.subject, p.paper, level)) {
+      return false;
+    }
     if (qLower && !`${p.name} ${p.code} ${p.fullPath}`.toLowerCase().includes(qLower)) {
       return false;
     }
@@ -1377,6 +1379,7 @@ export function queryPastPapers(params: {
   session?: string;
   variant?: string;
   category?: string;
+  studyLevel?: 'AS' | 'A2' | 'ALL';
   q?: string;
   refresh?: boolean;
   random?: boolean;
@@ -1442,12 +1445,16 @@ export function queryPastPapers(params: {
   }
 
   const qLower = (params.q || '').trim().toLowerCase();
+  const level = params.studyLevel || 'ALL';
   const matched = allPapers.filter((p) => {
     if (params.subject && params.subject !== 'all' && p.subject !== params.subject) return false;
     if (params.year && params.year !== 'all' && p.year !== params.year) return false;
     if (params.session && params.session !== 'all' && p.session !== params.session) return false;
     if (params.variant && params.variant !== 'all' && p.variant !== params.variant) return false;
     if (params.category && params.category !== 'all' && p.category !== params.category) return false;
+    if (level !== 'ALL' && p.paper && !isPaperMatchingStudyLevel(p.subject, p.paper, level)) {
+      return false;
+    }
     if (qLower && !`${p.name} ${p.code} ${p.fullPath}`.toLowerCase().includes(qLower)) {
       return false;
     }

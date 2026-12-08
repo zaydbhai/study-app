@@ -153,7 +153,18 @@ export const AccountTab: React.FC<AccountTabProps> = ({
       return false;
     }
 
-    onAccountUpdated(data.account);
+    const requestedPrefs = payload.preferences as AccountPreferences | undefined;
+    const mergedAccount: AccountProfile = requestedPrefs
+      ? {
+          ...data.account,
+          preferences: {
+            ...data.account.preferences,
+            studyLevel: data.account.preferences?.studyLevel || requestedPrefs.studyLevel || 'ALL',
+          },
+        }
+      : data.account;
+
+    onAccountUpdated(mergedAccount);
     if (data.emailChangePending) {
       setPendingPreviewUrl(data.previewVerifyUrl || null);
       onNotify(
@@ -254,9 +265,13 @@ export const AccountTab: React.FC<AccountTabProps> = ({
     }
   };
 
-  const handleInstantPreference = (nextPrefs: AccountPreferences) => {
+  const handleInstantPreference = (
+    nextPrefs: AccountPreferences,
+    customMsg = 'Workspace appearance updated.'
+  ) => {
     setPrefs(nextPrefs);
-    void patchAccount({ preferences: nextPrefs }, 'Workspace appearance updated.');
+    onAccountUpdated({ ...account, preferences: nextPrefs });
+    void patchAccount({ preferences: nextPrefs }, customMsg);
   };
 
   const handleChangePassword = async (e: React.FormEvent) => {
@@ -444,7 +459,10 @@ export const AccountTab: React.FC<AccountTabProps> = ({
                       key={opt.id}
                       type="button"
                       onClick={() =>
-                        handleInstantPreference({ ...prefs, studyLevel: opt.id })
+                        handleInstantPreference(
+                          { ...prefs, studyLevel: opt.id },
+                          `Curriculum track set to ${opt.label}.`
+                        )
                       }
                       className={`py-2 px-2 rounded-lg border text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap ${
                         active
@@ -458,7 +476,7 @@ export const AccountTab: React.FC<AccountTabProps> = ({
                 })}
               </div>
               <p className="text-[11px] text-stone-500 dark:text-stone-400 leading-relaxed">
-                Filters syllabus checklist, topical generator &amp; flashcard decks so you only drill your active exam tier.
+                Filters past papers, syllabus checklist, topical generator &amp; flashcard decks so you only drill your active exam tier.
               </p>
             </div>
 

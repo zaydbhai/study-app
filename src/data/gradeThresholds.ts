@@ -80,18 +80,6 @@ export const COMPONENT_THRESHOLDS: Record<string, Record<string, ComponentThresh
     '3': { label: 'Paper 3 (Advanced Theory)', maxMarks: 75, A: 51, B: 43, C: 35, D: 27, E: 20 },
     '4': { label: 'Paper 4 (Practical)', maxMarks: 75, A: 50, B: 42, C: 34, D: 26, E: 19 },
   },
-  '9990': {
-    '1': { label: 'Paper 1 (Approaches & Issues)', maxMarks: 60, A: 42, B: 36, C: 30, D: 24, E: 18 },
-    '2': { label: 'Paper 2 (Research Methods)', maxMarks: 60, A: 40, B: 34, C: 28, D: 22, E: 17 },
-    '3': { label: 'Paper 3 (Specialist Options)', maxMarks: 60, A: 41, B: 35, C: 29, D: 23, E: 18 },
-    '4': { label: 'Paper 4 (Application & Research)', maxMarks: 60, A: 40, B: 34, C: 28, D: 22, E: 17 },
-  },
-  '9093': {
-    '1': { label: 'Paper 1 (Reading)', maxMarks: 50, A: 35, B: 30, C: 25, D: 20, E: 15 },
-    '2': { label: 'Paper 2 (Writing)', maxMarks: 50, A: 36, B: 31, C: 26, D: 21, E: 16 },
-    '3': { label: 'Paper 3 (Language Analysis)', maxMarks: 50, A: 35, B: 30, C: 25, D: 20, E: 15 },
-    '4': { label: 'Paper 4 (Language Topics)', maxMarks: 50, A: 35, B: 30, C: 25, D: 20, E: 15 },
-  },
 };
 
 export function getGradeColorClass(grade: string): string {
@@ -123,7 +111,7 @@ export function parsePaperIdentity(text: string): {
   let subject: string | undefined;
 
   const codeMatch =
-    /(?:^|\D)(9701|9702|9709|9608|9618|9700|9708|9609|9706|9231|9990|9093)(?!\d)/.exec(src);
+    /(?:^|\D)(9701|9702|9709|9608|9618|9700|9708|9609|9706|9231)(?!\d)/.exec(src);
   if (codeMatch) {
     subject = codeMatch[1];
   } else if (lower.includes('further math')) {
@@ -142,10 +130,6 @@ export function parsePaperIdentity(text: string): {
     subject = '9609';
   } else if (lower.includes('account')) {
     subject = '9706';
-  } else if (lower.includes('psych')) {
-    subject = '9990';
-  } else if (lower.includes('english')) {
-    subject = '9093';
   } else if (lower.includes('9618')) {
     subject = '9618';
   } else if (lower.includes('computer') || lower.includes('9608')) {

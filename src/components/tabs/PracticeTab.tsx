@@ -28,7 +28,7 @@ interface PracticeTabProps {
   onToggleFlag: (code: string, name: string) => void;
   onOpenPdf: (path: string, name: string, code: string) => void;
   onOpenSplit: (group: GroupedPaperItem) => void;
-  onOpenMcq: (vCode: string, name: string) => void;
+  onOpenMcq: (vCode: string, name: string, pdfPath?: string | null, msPath?: string | null) => void;
   onOpenLog: (name: string) => void;
   onNotify: (msg: string) => void;
 }
@@ -737,7 +737,14 @@ export const PracticeTab: React.FC<PracticeTabProps> = ({
                   {hasMcqSolver && (
                     <button
                       type="button"
-                      onClick={() => onOpenMcq(g.vCode, logTargetName)}
+                      onClick={() =>
+                        onOpenMcq(
+                          g.vCode,
+                          logTargetName,
+                          g.qp?.fullPath || null,
+                          g.ms?.fullPath || null
+                        )
+                      }
                       className="px-2.5 py-1.5 bg-[#FAF8F4] dark:bg-[#1B1F27] border border-stone-300 dark:border-stone-700 hover:border-[var(--accent-solid)] text-stone-800 dark:text-stone-200 text-xs font-semibold rounded-lg inline-flex items-center gap-1 cursor-pointer"
                     >
                       <Zap className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
@@ -841,7 +848,18 @@ export const PracticeTab: React.FC<PracticeTabProps> = ({
                   {hasMcqSolver && (
                     <button
                       type="button"
-                      onClick={() => onOpenMcq(p.vCode, p.name)}
+                      onClick={() => {
+                        const matchGroup = groupedPapers.find((g) => g.vCode === p.vCode);
+                        const qpPath =
+                          p.category === 'Question Papers'
+                            ? p.fullPath
+                            : matchGroup?.qp?.fullPath || null;
+                        const msPath =
+                          p.category === 'Mark Schemes'
+                            ? p.fullPath
+                            : matchGroup?.ms?.fullPath || null;
+                        onOpenMcq(p.vCode, p.name, qpPath, msPath);
+                      }}
                       className="px-3.5 py-1.5 bg-[#FAF8F4] dark:bg-[#1B1F27] border border-stone-300 dark:border-stone-700 hover:border-[var(--accent-solid)] text-stone-800 dark:text-stone-200 text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 cursor-pointer"
                     >
                       <Zap className="w-3.5 h-3.5 text-[var(--accent-ink)]" />

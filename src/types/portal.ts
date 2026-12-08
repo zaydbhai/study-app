@@ -31,6 +31,8 @@ export interface FlashcardProgressEntry {
   updatedAt: string;
 }
 
+export type StudyLevel = 'AS' | 'A2' | 'ALL';
+
 export interface AccountPreferences {
   colorMode: ColorMode;
   accent: AccentId;
@@ -38,6 +40,7 @@ export interface AccountPreferences {
   defaultTimerMinutes: number;
   timerAlert: boolean;
   soundEnabled?: boolean;
+  studyLevel?: StudyLevel;
 }
 
 export interface AccountProfile {

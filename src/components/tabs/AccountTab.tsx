@@ -22,6 +22,7 @@ import type {
   AccountProfile,
   ColorMode,
   DensityMode,
+  StudyLevel,
   UserPortalCache,
 } from '../../types/portal';
 
@@ -421,8 +422,44 @@ export const AccountTab: React.FC<AccountTabProps> = ({
             <div className="flex items-center gap-2 border-b border-stone-200 dark:border-stone-800 pb-3">
               <Palette className="w-4 h-4 text-[var(--accent-ink)]" />
               <h3 className="text-sm font-semibold text-stone-900 dark:text-stone-100">
-                Theme &amp; Appearance
+                Curriculum &amp; Workspace
               </h3>
+            </div>
+
+            <div className="space-y-2 pb-4 border-b border-stone-200 dark:border-stone-800">
+              <label className="block text-xs font-medium text-stone-600 dark:text-stone-400">
+                Curriculum Track
+              </label>
+              <div className="grid grid-cols-3 gap-1.5">
+                {(
+                  [
+                    { id: 'AS', label: 'AS Level' },
+                    { id: 'A2', label: 'A2 Level' },
+                    { id: 'ALL', label: 'AS + A2' },
+                  ] as Array<{ id: StudyLevel; label: string }>
+                ).map((opt) => {
+                  const active = (prefs.studyLevel || 'ALL') === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() =>
+                        handleInstantPreference({ ...prefs, studyLevel: opt.id })
+                      }
+                      className={`py-2 px-2 rounded-lg border text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap ${
+                        active
+                          ? 'bg-[var(--accent-solid)] text-[var(--accent-fg)] border-transparent'
+                          : 'bg-[#FAF8F4] dark:bg-[#0D1015] border-stone-200 dark:border-stone-800 text-stone-700 dark:text-stone-300 hover:border-[var(--accent-solid)]'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+              <p className="text-[11px] text-stone-500 dark:text-stone-400 leading-relaxed">
+                Filters syllabus checklist, topical generator &amp; flashcard decks so you only drill your active exam tier.
+              </p>
             </div>
 
             <div className="space-y-2">

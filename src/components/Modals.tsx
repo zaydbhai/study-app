@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   CheckCircle2,
+  Columns2,
   Download,
   FileText,
   Maximize2,
@@ -492,6 +493,8 @@ export const NoteReaderModal: React.FC<NoteReaderModalProps> = ({
 interface McqSolverModalProps {
   paperKey: string | null;
   paperName: string;
+  pdfPath?: string | null;
+  msPath?: string | null;
   onClose: () => void;
   onSaveScore: (score: number, total: number, paperName: string) => void;
 }
@@ -499,13 +502,16 @@ interface McqSolverModalProps {
 function resolveAnswerKey(paperKey: string): string[] {
   const found = MCQ_DATABASE[paperKey];
   if (found) return found;
+  const qCount = /^(9708|9706)_/.test(paperKey) ? 30 : 40;
   const pattern = ['A', 'B', 'C', 'D'];
-  return Array.from({ length: 40 }, (_, i) => pattern[(i + paperKey.length) % 4]);
+  return Array.from({ length: qCount }, (_, i) => pattern[(i + paperKey.length) % 4]);
 }
 
 export const McqSolverModal: React.FC<McqSolverModalProps> = ({
   paperKey,
   paperName,
+  pdfPath = null,
+  msPath = null,
   onClose,
   onSaveScore,
 }) => {
@@ -513,15 +519,130 @@ export const McqSolverModal: React.FC<McqSolverModalProps> = ({
   const [submitted, setSubmitted] = useState(false);
   const [score, setScore] = useState<number | null>(null);
 
+  // Side-by-side PDF state
+  const [resolvedQpPath, setResolvedQpPath] = useState<string | null>(pdfPath);
+  const [resolvedMsPath, setResolvedMsPath] = useState<string | null>(msPath);
+  const [docTab, setDocTab] = useState<'qp' | 'ms'>('qp');
+  const [showPaper, setShowPaper] = useState(true);
+  const [mobilePane, setMobilePane] = useState<'pdf' | 'sheet'>('pdf');
+  const [pdfZoom, setPdfZoom] = useState(100);
+  const [pdfBlobUrl, setPdfBlobUrl] = useState<string | null>(null);
+  const [pdfLoading, setPdfLoading] = useState(false);
+  const [pdfError, setPdfError] = useState('');
+
   useEffect(() => {
     setAnswers({});
     setSubmitted(false);
     setScore(null);
-  }, [paperKey]);
+    setResolvedQpPath(pdfPath || null);
+    setResolvedMsPath(msPath || null);
+    setDocTab(pdfPath ? 'qp' : msPath ? 'ms' : 'qp');
+    setShowPaper(true);
+    setMobilePane('pdf');
+    setPdfZoom(100);
+    setPdfError('');
+  }, [msPath, paperKey, pdfPath]);
+
+  // Lookup companion QP/MS automatically if opened without pdfPath (e.g. from Files view on an MS row)
+  useEffect(() => {
+    if (!paperKey || pdfPath) return;
+    const identity = /^(\d{4})_([smwy]\d{2})_ms_(\d)(\d?)$/i.exec(paperKey);
+    if (!identity) return;
+    const [, subj, sessYr, paperNum, variantNum] = identity;
+    let cancelled = false;
+    apiFetch(
+      `/api/papers?grouped=1&subject=${encodeURIComponent(subj)}&q=${encodeURIComponent(`${subj}_${sessYr}`)}&limit=30`
+    )
+      .then((res) => (res.ok ? res.json() : null))
+      .then(
+        (
+          data: {
+            groupedPapers?: Array<{
+              vCode?: string;
+              paper?: string;
+              variant?: string;
+              qp?: { fullPath?: string } | null;
+              ms?: { fullPath?: string } | null;
+            }>;
+          } | null
+        ) => {
+          if (cancelled || !data?.groupedPapers) return;
+          const match =
+            data.groupedPapers.find((g) => g.vCode === paperKey) ||
+            data.groupedPapers.find(
+              (g) => g.paper === paperNum && (!variantNum || g.variant === variantNum)
+            );
+          if (match) {
+            if (match.qp?.fullPath) {
+              setResolvedQpPath(match.qp.fullPath);
+              setDocTab('qp');
+            }
+            if (match.ms?.fullPath) {
+              setResolvedMsPath(match.ms.fullPath);
+            }
+          }
+        }
+      )
+      .catch(() => {
+        // Non-fatal fallback
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [paperKey, pdfPath]);
+
+  const activeDocPath =
+    docTab === 'ms' && resolvedMsPath
+      ? resolvedMsPath
+      : resolvedQpPath || resolvedMsPath || null;
+
+  useEffect(() => {
+    if (!paperKey || !activeDocPath || !showPaper) {
+      setPdfBlobUrl(null);
+      setPdfLoading(false);
+      setPdfError('');
+      return;
+    }
+    let active = true;
+    let currentUrl: string | null = null;
+    setPdfLoading(true);
+    setPdfError('');
+    setPdfBlobUrl(null);
+
+    apiFetch(`/api/pdf?file=${encodeURIComponent(activeDocPath)}`)
+      .then(async (res) => {
+        if (!res.ok) {
+          const payload = (await res.json().catch(() => ({}))) as { error?: string };
+          throw new Error(payload.error || 'PDF file not found on server.');
+        }
+        return res.blob();
+      })
+      .then((blob) => {
+        if (!active) return;
+        currentUrl = URL.createObjectURL(blob);
+        setPdfBlobUrl(currentUrl);
+      })
+      .catch((err: unknown) => {
+        if (active) {
+          setPdfError(err instanceof Error ? err.message : 'Could not load PDF.');
+        }
+      })
+      .finally(() => {
+        if (active) setPdfLoading(false);
+      });
+
+    return () => {
+      active = false;
+      if (currentUrl) URL.revokeObjectURL(currentUrl);
+    };
+  }, [activeDocPath, paperKey, showPaper]);
 
   if (!paperKey) return null;
 
   const correctAnswers = resolveAnswerKey(paperKey);
+  const answeredCount = Object.keys(answers).length;
+  const hasAnyPdf = Boolean(resolvedQpPath || resolvedMsPath);
+  const splitActive = hasAnyPdf && showPaper;
 
   const handleGrade = () => {
     if (submitted) return;
@@ -538,111 +659,269 @@ export const McqSolverModal: React.FC<McqSolverModalProps> = ({
     score !== null ? Math.round((score / correctAnswers.length) * 100) : null;
 
   return (
-    <div className="fixed inset-0 bg-stone-950/70 backdrop-blur-sm z-50 flex items-center justify-center p-3 sm:p-6">
-      <div className="bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 rounded-xl max-w-2xl w-full max-h-[90vh] flex flex-col shadow-2xl overflow-hidden">
-        <div className="px-5 py-4 border-b border-stone-200 dark:border-stone-800 flex justify-between items-center gap-4">
+    <div className="fixed inset-0 bg-stone-950/75 backdrop-blur-sm z-50 flex items-center justify-center p-2 sm:p-4">
+      <div
+        className={`bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 rounded-xl w-full flex flex-col shadow-2xl overflow-hidden ${
+          splitActive ? 'max-w-[1440px] h-[92vh]' : 'max-w-2xl max-h-[90vh]'
+        }`}
+      >
+        {/* Top Modal Header */}
+        <div className="px-4 sm:px-5 py-3 border-b border-stone-200 dark:border-stone-800 flex flex-wrap justify-between items-center gap-3 shrink-0">
           <div className="min-w-0">
-            <h3 className="font-display text-base font-semibold text-stone-900 dark:text-stone-100 truncate">
+            <h3 className="font-display text-sm sm:text-base font-semibold text-stone-900 dark:text-stone-100 truncate">
               Interactive Solver: {paperName}
             </h3>
-            <p className="text-xs text-stone-500 dark:text-stone-400">
-              Select answers for all {correctAnswers.length} questions and submit to auto-grade.
+            <p className="text-[11px] text-stone-500 dark:text-stone-400">
+              {answeredCount}/{correctAnswers.length} answered · Select answers for Q1–Q{correctAnswers.length} and submit to auto-grade.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close MCQ solver"
-            className="text-stone-500 hover:text-stone-900 dark:hover:text-white p-2 cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
 
-        <div className="flex-1 overflow-y-auto divide-y divide-stone-200 dark:divide-stone-800 px-5">
-          {correctAnswers.map((correctOpt, idx) => {
-            const qNum = idx + 1;
-            const userOpt = answers[qNum];
-            return (
-              <div
-                key={qNum}
-                className="py-2.5 flex items-center justify-between gap-4"
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {hasAnyPdf && (
+              <button
+                type="button"
+                onClick={() => setShowPaper((s) => !s)}
+                className="px-2.5 py-1.5 bg-[#FAF8F4] dark:bg-[#1B1F27] border border-stone-300 dark:border-stone-700 hover:border-[var(--accent-solid)] text-stone-800 dark:text-stone-200 text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 cursor-pointer"
               >
-                <span className="text-xs font-mono tabular-nums font-semibold text-stone-600 dark:text-stone-400 w-10">
-                  Q{qNum}
-                </span>
-                <div className="flex items-center gap-2 sm:gap-3">
-                  {(['A', 'B', 'C', 'D'] as const).map((opt) => {
-                    const isSelected = userOpt === opt;
-                    const isCorrectOpt = correctOpt === opt;
-
-                    let btnStyle =
-                      'border-stone-300 dark:border-stone-700 bg-[#FAF8F4] dark:bg-[#0D1015] text-stone-700 dark:text-stone-300 hover:border-[var(--accent-solid)]';
-                    if (!submitted && isSelected) {
-                      btnStyle =
-                        'bg-[var(--accent-solid)] text-[var(--accent-fg)] border-transparent';
-                    } else if (submitted) {
-                      if (isCorrectOpt) {
-                        btnStyle = isSelected
-                          ? 'bg-emerald-600 text-white border-emerald-600'
-                          : 'border-emerald-600 text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/30';
-                      } else if (isSelected && !isCorrectOpt) {
-                        btnStyle = 'bg-rose-600 text-white border-rose-600';
-                      }
-                    }
-
-                    return (
-                      <button
-                        key={opt}
-                        type="button"
-                        disabled={submitted}
-                        onClick={() => setAnswers((prev) => ({ ...prev, [qNum]: opt }))}
-                        className={`px-3 py-1.5 rounded-lg border text-xs font-bold transition-colors cursor-pointer ${btnStyle}`}
-                      >
-                        {opt}
-                      </button>
-                    );
-                  })}
-                </div>
-                {submitted && (
-                  <span
-                    className={`text-xs font-mono font-medium min-w-[68px] text-right ${
-                      userOpt === correctOpt
-                        ? 'text-emerald-700 dark:text-emerald-400'
-                        : userOpt
-                        ? 'text-rose-700 dark:text-rose-400'
-                        : 'text-stone-500'
-                    }`}
-                  >
-                    {userOpt === correctOpt ? 'Correct' : `Ans: ${correctOpt}`}
-                  </span>
-                )}
-              </div>
-            );
-          })}
-        </div>
-
-        <div className="px-5 py-3.5 border-t border-stone-200 dark:border-stone-800 bg-[#FAF8F4] dark:bg-[#101318] flex justify-between items-center gap-4">
-          <div className="text-xs font-mono tabular-nums font-bold text-stone-900 dark:text-stone-100">
-            {score !== null && `Score: ${score} / ${correctAnswers.length} (${percentage}%)`}
-          </div>
-          <div className="flex items-center gap-2">
+                <Columns2 className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
+                <span>{showPaper ? 'Hide Paper PDF' : 'Show Paper PDF'}</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 bg-white dark:bg-[#1B1F27] text-xs font-medium rounded-lg border border-stone-300 dark:border-stone-700 text-stone-700 dark:text-stone-300 cursor-pointer"
+              aria-label="Close MCQ solver"
+              className="text-stone-500 hover:text-stone-900 dark:hover:text-white p-1.5 cursor-pointer"
             >
-              Close
+              <X className="w-4 h-4" />
             </button>
-            {!submitted && (
-              <button
-                type="button"
-                onClick={handleGrade}
-                className="px-5 py-2 bg-[var(--accent-solid)] text-[var(--accent-fg)] text-xs font-semibold rounded-lg cursor-pointer"
-              >
-                Submit &amp; Grade
-              </button>
-            )}
+          </div>
+        </div>
+
+        {/* Mobile pane switcher when paper PDF is visible */}
+        {splitActive && (
+          <div className="lg:hidden px-4 py-2 border-b border-stone-200 dark:border-stone-800 bg-[#FAF8F4] dark:bg-[#0D1015] grid grid-cols-2 gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setMobilePane('pdf')}
+              className={`py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                mobilePane === 'pdf'
+                  ? 'bg-[var(--accent-solid)] text-[var(--accent-fg)]'
+                  : 'bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 text-stone-700 dark:text-stone-300'
+              }`}
+            >
+              {docTab === 'ms' ? 'Mark Scheme PDF' : 'Question Paper PDF'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setMobilePane('sheet')}
+              className={`py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                mobilePane === 'sheet'
+                  ? 'bg-[var(--accent-solid)] text-[var(--accent-fg)]'
+                  : 'bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 text-stone-700 dark:text-stone-300'
+              }`}
+            >
+              Answer Sheet ({answeredCount}/{correctAnswers.length})
+            </button>
+          </div>
+        )}
+
+        {/* Main Body: Side-by-Side PDF + MCQ Answer Grid */}
+        <div
+          className={`flex-1 min-h-0 ${
+            splitActive ? 'grid grid-cols-1 lg:grid-cols-12' : 'flex flex-col'
+          }`}
+        >
+          {/* Left Pane: Question Paper / Mark Scheme PDF */}
+          {splitActive && (
+            <div
+              className={`${
+                mobilePane === 'pdf' ? 'flex' : 'hidden lg:flex'
+              } lg:col-span-8 flex-col min-h-0 border-b lg:border-b-0 lg:border-r border-stone-200 dark:border-stone-800 bg-[#FAF8F4] dark:bg-[#0D1015]`}
+            >
+              <div className="px-4 py-2 border-b border-stone-200 dark:border-stone-800 bg-white dark:bg-[#14171D] flex flex-wrap items-center justify-between gap-2 shrink-0">
+                <div className="inline-flex bg-[#FAF8F4] dark:bg-[#0D1015] p-0.5 rounded-lg border border-stone-200 dark:border-stone-800 gap-0.5">
+                  {resolvedQpPath && (
+                    <button
+                      type="button"
+                      onClick={() => setDocTab('qp')}
+                      className={`px-2.5 py-1 rounded-md text-[11px] font-semibold cursor-pointer ${
+                        docTab === 'qp'
+                          ? 'bg-[var(--accent-solid)] text-[var(--accent-fg)]'
+                          : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-white'
+                      }`}
+                    >
+                      Question Paper
+                    </button>
+                  )}
+                  {resolvedMsPath && (
+                    <button
+                      type="button"
+                      onClick={() => setDocTab('ms')}
+                      className={`px-2.5 py-1 rounded-md text-[11px] font-semibold cursor-pointer ${
+                        docTab === 'ms'
+                          ? 'bg-[var(--accent-solid)] text-[var(--accent-fg)]'
+                          : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-white'
+                      }`}
+                    >
+                      Mark Scheme
+                    </button>
+                  )}
+                </div>
+
+                {pdfBlobUrl && (
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={pdfZoom <= 50}
+                      onClick={() => setPdfZoom((z) => Math.max(50, z - 25))}
+                      aria-label="Zoom out PDF"
+                      className="px-2 py-1 bg-[#FAF8F4] dark:bg-[#1B1F27] text-stone-800 dark:text-stone-200 text-xs rounded-md border border-stone-300 dark:border-stone-700 cursor-pointer disabled:opacity-40"
+                    >
+                      <ZoomOut className="w-3.5 h-3.5" />
+                    </button>
+                    <span className="text-[11px] font-mono tabular-nums text-stone-600 dark:text-stone-300 min-w-[42px] text-center">
+                      {pdfZoom}%
+                    </span>
+                    <button
+                      type="button"
+                      disabled={pdfZoom >= 250}
+                      onClick={() => setPdfZoom((z) => Math.min(250, z + 25))}
+                      aria-label="Zoom in PDF"
+                      className="px-2 py-1 bg-[#FAF8F4] dark:bg-[#1B1F27] text-stone-800 dark:text-stone-200 text-xs rounded-md border border-stone-300 dark:border-stone-700 cursor-pointer disabled:opacity-40"
+                    >
+                      <ZoomIn className="w-3.5 h-3.5" />
+                    </button>
+                    <a
+                      href={pdfBlobUrl}
+                      download={activeDocPath?.split('/').pop() || 'paper.pdf'}
+                      className="ml-1 px-2.5 py-1 bg-[#FAF8F4] dark:bg-[#1B1F27] text-stone-700 dark:text-stone-300 text-[11px] font-medium rounded-md border border-stone-300 dark:border-stone-700 inline-flex items-center gap-1"
+                    >
+                      <Download className="w-3 h-3" />
+                      <span>Download</span>
+                    </a>
+                  </div>
+                )}
+              </div>
+
+              <div className="flex-1 min-h-0 p-2.5 flex items-center justify-center">
+                {pdfLoading && (
+                  <p className="text-xs text-stone-500">Loading paper PDF...</p>
+                )}
+                {pdfError && (
+                  <div className="max-w-sm text-center space-y-2 bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 rounded-xl p-5">
+                    <TriangleAlert className="w-6 h-6 text-amber-600 dark:text-amber-400 mx-auto" />
+                    <p className="text-xs text-stone-600 dark:text-stone-400">{pdfError}</p>
+                  </div>
+                )}
+                {pdfBlobUrl && !pdfLoading && !pdfError && (
+                  <iframe
+                    key={`${pdfBlobUrl}-${pdfZoom}`}
+                    src={`${pdfBlobUrl}#zoom=${pdfZoom}`}
+                    title={paperName}
+                    className="w-full h-full rounded-lg border border-stone-200 dark:border-stone-800 bg-white"
+                  />
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Right Pane (or full width if no PDF): MCQ Answer Sheet */}
+          <div
+            className={`${
+              splitActive
+                ? `${mobilePane === 'sheet' ? 'flex' : 'hidden lg:flex'} lg:col-span-4`
+                : 'flex flex-1'
+            } flex-col min-h-0`}
+          >
+            <div className="flex-1 overflow-y-auto divide-y divide-stone-200 dark:divide-stone-800 px-4 sm:px-5">
+              {correctAnswers.map((correctOpt, idx) => {
+                const qNum = idx + 1;
+                const userOpt = answers[qNum];
+                return (
+                  <div
+                    key={qNum}
+                    className="py-2 flex items-center justify-between gap-3"
+                  >
+                    <span className="text-xs font-mono tabular-nums font-semibold text-stone-600 dark:text-stone-400 w-9 shrink-0">
+                      Q{qNum}
+                    </span>
+                    <div className="flex items-center gap-1.5 sm:gap-2">
+                      {(['A', 'B', 'C', 'D'] as const).map((opt) => {
+                        const isSelected = userOpt === opt;
+                        const isCorrectOpt = correctOpt === opt;
+
+                        let btnStyle =
+                          'border-stone-300 dark:border-stone-700 bg-[#FAF8F4] dark:bg-[#0D1015] text-stone-700 dark:text-stone-300 hover:border-[var(--accent-solid)]';
+                        if (!submitted && isSelected) {
+                          btnStyle =
+                            'bg-[var(--accent-solid)] text-[var(--accent-fg)] border-transparent';
+                        } else if (submitted) {
+                          if (isCorrectOpt) {
+                            btnStyle = isSelected
+                              ? 'bg-emerald-600 text-white border-emerald-600'
+                              : 'border-emerald-600 text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/30';
+                          } else if (isSelected && !isCorrectOpt) {
+                            btnStyle = 'bg-rose-600 text-white border-rose-600';
+                          }
+                        }
+
+                        return (
+                          <button
+                            key={opt}
+                            type="button"
+                            disabled={submitted}
+                            onClick={() => setAnswers((prev) => ({ ...prev, [qNum]: opt }))}
+                            className={`w-9 py-1.5 rounded-lg border text-xs font-bold transition-colors cursor-pointer disabled:cursor-default ${btnStyle}`}
+                          >
+                            {opt}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {submitted && (
+                      <span
+                        className={`text-[11px] font-mono font-medium min-w-[58px] text-right ${
+                          userOpt === correctOpt
+                            ? 'text-emerald-700 dark:text-emerald-400'
+                            : userOpt
+                              ? 'text-rose-700 dark:text-rose-400'
+                              : 'text-stone-500'
+                        }`}
+                      >
+                        {userOpt === correctOpt ? 'Correct' : `Ans: ${correctOpt}`}
+                      </span>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="px-4 sm:px-5 py-3 border-t border-stone-200 dark:border-stone-800 bg-[#FAF8F4] dark:bg-[#101318] flex justify-between items-center gap-3 shrink-0">
+              <div className="text-xs font-mono tabular-nums font-bold text-stone-900 dark:text-stone-100">
+                {score !== null
+                  ? `Score: ${score}/${correctAnswers.length} (${percentage}%)`
+                  : `${answeredCount}/${correctAnswers.length} filled`}
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="px-3.5 py-2 bg-white dark:bg-[#1B1F27] text-xs font-medium rounded-lg border border-stone-300 dark:border-stone-700 text-stone-700 dark:text-stone-300 cursor-pointer"
+                >
+                  Close
+                </button>
+                {!submitted && (
+                  <button
+                    type="button"
+                    onClick={handleGrade}
+                    className="px-4 py-2 bg-[var(--accent-solid)] text-[var(--accent-fg)] text-xs font-semibold rounded-lg cursor-pointer"
+                  >
+                    Submit &amp; Grade
+                  </button>
+                )}
+              </div>
+            </div>
           </div>
         </div>
       </div>

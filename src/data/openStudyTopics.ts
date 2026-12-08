@@ -1,8 +1,12 @@
+import type { MathStrand, SyllabusLevel } from './studyData';
+
 export interface OpenFlashcardDeck {
   id: string;
   subjectCode: string;
   title: string;
   subtitle: string;
+  level?: SyllabusLevel;
+  strand?: MathStrand;
   /** Exact Wikipedia article titles fetched live via Wikipedia REST API (CC BY-SA 4.0). Zero local definitions. */
   articleTitles: string[];
 }
@@ -14,6 +18,7 @@ export const OPEN_FLASHCARD_DECKS: OpenFlashcardDeck[] = [
     subjectCode: '9701',
     title: 'Atomic Structure & Bonding',
     subtitle: 'Orbitals, ionisation trends, intermolecular forces & geometry',
+    level: 'AS',
     articleTitles: [
       'Atomic orbital',
       'Ionization energy',
@@ -32,6 +37,7 @@ export const OPEN_FLASHCARD_DECKS: OpenFlashcardDeck[] = [
     subjectCode: '9701',
     title: 'Energetics, Kinetics & Equilibria',
     subtitle: 'Enthalpy cycles, Boltzmann distribution, Le Chatelier & buffers',
+    level: 'BOTH',
     articleTitles: [
       'Enthalpy',
       "Hess's law",
@@ -50,6 +56,7 @@ export const OPEN_FLASHCARD_DECKS: OpenFlashcardDeck[] = [
     subjectCode: '9701',
     title: 'Organic Mechanisms & Electrochemistry',
     subtitle: 'Isomerism, substitution/addition pathways & electrode potentials',
+    level: 'A2',
     articleTitles: [
       'Structural isomer',
       'Stereoisomerism',
@@ -70,6 +77,7 @@ export const OPEN_FLASHCARD_DECKS: OpenFlashcardDeck[] = [
     subjectCode: '9702',
     title: 'Mechanics, Materials & Fields',
     subtitle: 'Kinematics, momentum, elasticity, gravity & electric fields',
+    level: 'BOTH',
     articleTitles: [
       'Projectile motion',
       'Momentum',
@@ -88,6 +96,7 @@ export const OPEN_FLASHCARD_DECKS: OpenFlashcardDeck[] = [
     subjectCode: '9702',
     title: 'Waves, Superposition & Circuits',
     subtitle: 'Diffraction, standing waves, Kirchhoff laws & electromagnetism',
+    level: 'AS',
     articleTitles: [
       'Standing wave',
       'Diffraction grating',
@@ -106,6 +115,7 @@ export const OPEN_FLASHCARD_DECKS: OpenFlashcardDeck[] = [
     subjectCode: '9702',
     title: 'Quantum, Nuclear & Medical/Astro',
     subtitle: 'Photoelectric effect, binding energy, ultrasound & cosmology',
+    level: 'A2',
     articleTitles: [
       'Photoelectric effect',
       'Matter wave',
@@ -120,30 +130,50 @@ export const OPEN_FLASHCARD_DECKS: OpenFlashcardDeck[] = [
     ],
   },
 
-  // 9709 Mathematics
+  // 9709 Mathematics (Cleanly split Pure AS, Pure A2, Statistics, and Paper 4 Mechanics)
   {
-    id: '9709_pure_calculus',
+    id: '9709_pure_as',
     subjectCode: '9709',
-    title: 'Pure Algebra & Calculus',
-    subtitle: 'Series, logarithms, differentiation, integration & complex numbers',
+    title: 'Pure Algebra & Calculus (AS · P1)',
+    subtitle: 'Quadratics, series, coordinate geometry & AS differentiation/integration',
+    level: 'AS',
+    strand: 'Pure',
     articleTitles: [
       'Quadratic formula',
       'Binomial theorem',
       'Arithmetic progression',
       'Geometric progression',
-      'Logarithm',
+      'Circle',
+      'Trigonometric functions',
       'Derivative',
+      'Integral',
+    ],
+  },
+  {
+    id: '9709_pure_a2',
+    subjectCode: '9709',
+    title: 'Further Pure Calculus & Complex (A2 · P3)',
+    subtitle: 'Logarithms, chain/product calculus, differential equations, vectors & complex plane',
+    level: 'A2',
+    strand: 'Pure',
+    articleTitles: [
+      'Logarithm',
+      'Exponential function',
       'Chain rule',
       'Integration by parts',
       'Differential equation',
       'Complex number',
+      'Euclidean vector',
+      'Newton%27s method',
     ],
   },
   {
-    id: '9709_stats_mechanics',
+    id: '9709_probability_stats',
     subjectCode: '9709',
-    title: 'Probability, Statistics & Mechanics',
-    subtitle: 'Distributions, hypothesis testing, kinematics & vectors',
+    title: 'Probability & Statistics (P5 / P6)',
+    subtitle: 'Permutations, discrete distributions, Normal, Poisson & hypothesis testing',
+    level: 'BOTH',
+    strand: 'Stats',
     articleTitles: [
       'Standard deviation',
       'Permutations',
@@ -153,8 +183,22 @@ export const OPEN_FLASHCARD_DECKS: OpenFlashcardDeck[] = [
       'Poisson distribution',
       'Central limit theorem',
       'Statistical hypothesis testing',
+    ],
+  },
+  {
+    id: '9709_mechanics_p4',
+    subjectCode: '9709',
+    title: 'Optional Paper 4 · Mechanics (M1)',
+    subtitle: 'Rectilinear kinematics, equilibrium forces, friction, energy & momentum',
+    level: 'AS',
+    strand: 'Mechanics',
+    articleTitles: [
       'Equations of motion',
       'Friction',
+      "Newton's laws of motion",
+      'Work (physics)',
+      'Kinetic energy',
+      'Momentum',
     ],
   },
 
@@ -164,6 +208,7 @@ export const OPEN_FLASHCARD_DECKS: OpenFlashcardDeck[] = [
     subjectCode: '9608',
     title: 'Architecture, Networks & Databases',
     subtitle: 'CPU cycle, logic, OSI/TCP-IP, normalisation & security',
+    level: 'BOTH',
     articleTitles: [
       'Von Neumann architecture',
       'Instruction cycle',
@@ -182,6 +227,7 @@ export const OPEN_FLASHCARD_DECKS: OpenFlashcardDeck[] = [
     subjectCode: '9618',
     title: 'Algorithms, Data Structures & AI',
     subtitle: 'Sorting, searching, trees, recursion & machine learning',
+    level: 'BOTH',
     articleTitles: [
       'Binary search',
       'Merge sort',
@@ -202,6 +248,7 @@ export const OPEN_FLASHCARD_DECKS: OpenFlashcardDeck[] = [
     subjectCode: '9700',
     title: 'Cells, Biomolecules & Enzymes',
     subtitle: 'Organelles, active transport, DNA replication & enzyme kinetics',
+    level: 'AS',
     articleTitles: [
       'Eukaryote',
       'Cell membrane',
@@ -220,6 +267,7 @@ export const OPEN_FLASHCARD_DECKS: OpenFlashcardDeck[] = [
     subjectCode: '9700',
     title: 'Transport, Immunity & Bioenergetics',
     subtitle: 'Xylem/phloem, Bohr shift, antibodies, ATP & photosynthesis',
+    level: 'BOTH',
     articleTitles: [
       'Xylem',
       'Phloem',
@@ -240,6 +288,7 @@ export const OPEN_FLASHCARD_DECKS: OpenFlashcardDeck[] = [
     subjectCode: '9708',
     title: 'Microeconomics & Market Failure',
     subtitle: 'Elasticity, consumer surplus, externalities & market structures',
+    level: 'BOTH',
     articleTitles: [
       'Opportunity cost',
       'Price elasticity of demand',
@@ -258,6 +307,7 @@ export const OPEN_FLASHCARD_DECKS: OpenFlashcardDeck[] = [
     subjectCode: '9708',
     title: 'Macroeconomics, Money & Trade',
     subtitle: 'Aggregate demand, inflation, central banking & comparative advantage',
+    level: 'BOTH',
     articleTitles: [
       'Aggregate demand',
       'Multiplier (economics)',
@@ -278,6 +328,7 @@ export const OPEN_FLASHCARD_DECKS: OpenFlashcardDeck[] = [
     subjectCode: '9609',
     title: 'Leadership, HR & Marketing Mix',
     subtitle: 'Motivation theories, market segmentation, PLC & operations',
+    level: 'AS',
     articleTitles: [
       'Maslow%27s hierarchy of needs',
       'Two-factor theory',
@@ -296,6 +347,7 @@ export const OPEN_FLASHCARD_DECKS: OpenFlashcardDeck[] = [
     subjectCode: '9609',
     title: 'Business Finance & Strategic Analysis',
     subtitle: 'Working capital, gearing, break-even & Ansoff/Porter tools',
+    level: 'A2',
     articleTitles: [
       'Working capital',
       'Break-even (economics)',
@@ -316,6 +368,7 @@ export const OPEN_FLASHCARD_DECKS: OpenFlashcardDeck[] = [
     subjectCode: '9706',
     title: 'Financial Statements & Principles',
     subtitle: 'Double-entry, accruals, depreciation, ratios & cash flows',
+    level: 'AS',
     articleTitles: [
       'Double-entry bookkeeping',
       'Trial balance',
@@ -334,6 +387,7 @@ export const OPEN_FLASHCARD_DECKS: OpenFlashcardDeck[] = [
     subjectCode: '9706',
     title: 'Costing, Budgets & Investment Appraisal',
     subtitle: 'Marginal vs absorption costing, variance analysis & NPV/IRR',
+    level: 'A2',
     articleTitles: [
       'Marginal cost',
       'Contribution margin',
@@ -354,6 +408,7 @@ export const OPEN_FLASHCARD_DECKS: OpenFlashcardDeck[] = [
     subjectCode: '9231',
     title: 'Further Pure, Matrices & Complex',
     subtitle: 'Vieta formulas, eigenvalues, polar curves, induction & hyperbolic calculus',
+    level: 'BOTH',
     articleTitles: [
       'Vieta%27s formulas',
       'Mathematical induction',
@@ -374,6 +429,7 @@ export const OPEN_FLASHCARD_DECKS: OpenFlashcardDeck[] = [
     subjectCode: '9990',
     title: 'Approaches & Research Methods',
     subtitle: 'Experimental design, cognitive/social/biological psychology & ethics',
+    level: 'BOTH',
     articleTitles: [
       'Randomized controlled trial',
       'Operant conditioning',
@@ -394,6 +450,7 @@ export const OPEN_FLASHCARD_DECKS: OpenFlashcardDeck[] = [
     subjectCode: '9093',
     title: 'Discourse, Acquisition & Language Change',
     subtitle: 'Pragmatics, Grice maxims, child speech stages & World Englishes',
+    level: 'BOTH',
     articleTitles: [
       'Pragmatics',
       'Cooperative principle',

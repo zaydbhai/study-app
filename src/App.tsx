@@ -31,6 +31,7 @@ import type {
   PortalTab,
   QuestionItem,
   RichNote,
+  StudyLevel,
   TopicConfidence,
   UserPortalCache,
 } from './types/portal';
@@ -147,7 +148,12 @@ export default function App() {
   const [pdfModal, setPdfModal] = useState<{ path: string; title: string } | null>(null);
   const [splitGroup, setSplitGroup] = useState<GroupedPaperItem | null>(null);
   const [noteModal, setNoteModal] = useState<RichNote | null>(null);
-  const [mcqModal, setMcqModal] = useState<{ key: string; name: string } | null>(null);
+  const [mcqModal, setMcqModal] = useState<{
+    key: string;
+    name: string;
+    pdfPath?: string | null;
+    msPath?: string | null;
+  } | null>(null);
   const [logModalPaper, setLogModalPaper] = useState<string | null>(null);
 
   const soundEnabled = account?.preferences.soundEnabled !== false;
@@ -380,6 +386,25 @@ export default function App() {
     setActiveTab('practice');
     applyThemeToDocument(preLoginColorMode, 'forest');
   }, [authenticated, preLoginColorMode]);
+
+  const handleChangeStudyLevel = async (nextLevel: StudyLevel) => {
+    if (!account || !authenticated) return;
+    const nextPrefs = { ...account.preferences, studyLevel: nextLevel };
+    setAccount({ ...account, preferences: nextPrefs });
+    try {
+      const res = await apiFetch('/api/account', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ preferences: nextPrefs }),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { account?: AccountProfile };
+        if (data.account) setAccount(data.account);
+      }
+    } catch {
+      // Local state already updated
+    }
+  };
 
   const handleToggleColorMode = async () => {
     if (!account || !authenticated) return;
@@ -660,6 +685,7 @@ export default function App() {
   }
 
   const defaultSubject = account.targetSubjects[0] || '9701';
+  const studyLevel: StudyLevel = account.preferences.studyLevel || 'ALL';
   const isCompact = account.preferences.density === 'compact';
 
   return (
@@ -739,7 +765,9 @@ export default function App() {
             onToggleFlag={handleToggleFlag}
             onOpenPdf={handleOpenPdf}
             onOpenSplit={(g) => setSplitGroup(g)}
-            onOpenMcq={(vCode, name) => setMcqModal({ key: vCode, name })}
+            onOpenMcq={(vCode, name, pdfPath, msPath) =>
+              setMcqModal({ key: vCode, name, pdfPath, msPath })
+            }
             onOpenLog={(name) => setLogModalPaper(name)}
             onNotify={notify}
           />
@@ -748,6 +776,8 @@ export default function App() {
         {activeTab === 'checklist' && (
           <TopicsTab
             defaultSubjectCode={defaultSubject}
+            studyLevel={studyLevel}
+            onChangeStudyLevel={(lvl) => void handleChangeStudyLevel(lvl)}
             topicsState={cache.topics || {}}
             onSetConfidence={handleSetTopicConfidence}
           />
@@ -764,6 +794,8 @@ export default function App() {
         {activeTab === 'flashcards' && (
           <FlashcardsTab
             defaultSubjectCode={defaultSubject}
+            studyLevel={studyLevel}
+            onChangeStudyLevel={(lvl) => void handleChangeStudyLevel(lvl)}
             progressMap={cache.flashcards_progress || {}}
             onSetProgress={handleSetFlashcardProgress}
             onNotify={notify}
@@ -822,6 +854,8 @@ export default function App() {
         {activeTab === 'generator' && (
           <GeneratorTab
             defaultSubjectCode={defaultSubject}
+            studyLevel={studyLevel}
+            onChangeStudyLevel={(lvl) => void handleChangeStudyLevel(lvl)}
             presetDrill={presetDrill}
             completedQuestionIds={cache.completed_questions || []}
             reviewQuestions={cache.review_questions || []}
@@ -969,6 +1003,8 @@ export default function App() {
       <McqSolverModal
         paperKey={mcqModal?.key || null}
         paperName={mcqModal?.name || ''}
+        pdfPath={mcqModal?.pdfPath || null}
+        msPath={mcqModal?.msPath || null}
         onClose={() => setMcqModal(null)}
         onSaveScore={(score, total, name) => {
           handleAddScoreLog(

@@ -111,6 +111,7 @@ export const ArenaPanel: React.FC<ArenaPanelProps> = ({ onNotify }) => {
   const [sprintIdx, setSprintIdx] = useState(0);
   const [sprintChoices, setSprintChoices] = useState<Record<string, string>>({});
   const [sprintElapsedSec, setSprintElapsedSec] = useState(0);
+  const [confirmSubmitOpen, setConfirmSubmitOpen] = useState(false);
   const [submittingSprint, setSubmittingSprint] = useState(false);
 
   const loadOverview = useCallback(async (subj: string, cid: string) => {
@@ -154,6 +155,7 @@ export const ArenaPanel: React.FC<ArenaPanelProps> = ({ onNotify }) => {
     setSprintIdx(0);
     setSprintChoices({});
     setSprintElapsedSec(0);
+    setConfirmSubmitOpen(false);
     try {
       const res = await apiFetch(
         `/api/arena?action=sprint&subject=${encodeURIComponent(subjectCode)}`
@@ -175,6 +177,7 @@ export const ArenaPanel: React.FC<ArenaPanelProps> = ({ onNotify }) => {
 
   const handleSubmitSprint = async () => {
     if (!sprintData || sprintData.completedToday || submittingSprint) return;
+    setConfirmSubmitOpen(false);
     setSubmittingSprint(true);
     try {
       const res = await apiFetch('/api/arena', {
@@ -635,7 +638,10 @@ export const ArenaPanel: React.FC<ArenaPanelProps> = ({ onNotify }) => {
                 )}
                 <button
                   type="button"
-                  onClick={() => setSprintOpen(false)}
+                  onClick={() => {
+                    setConfirmSubmitOpen(false);
+                    setSprintOpen(false);
+                  }}
                   aria-label="Close sprint"
                   className="p-1.5 rounded-lg text-stone-500 hover:text-stone-900 dark:hover:text-white cursor-pointer"
                 >
@@ -785,6 +791,43 @@ export const ArenaPanel: React.FC<ArenaPanelProps> = ({ onNotify }) => {
                   )}
                 </div>
 
+                {/* Confirmation Banner */}
+                {!sprintData.completedToday && confirmSubmitOpen && (
+                  <div className="px-5 py-3 border-t border-amber-300 dark:border-amber-700/60 bg-amber-50 dark:bg-amber-950/30 flex flex-wrap items-center justify-between gap-3 shrink-0">
+                    <div className="text-xs text-amber-950 dark:text-amber-100 space-y-0.5">
+                      <p className="font-semibold">
+                        Confirm ranked submission? Once submitted, today&rsquo;s sprint cannot be retaken.
+                      </p>
+                      <p className="font-mono text-[11px] text-amber-800 dark:text-amber-300 tabular-nums">
+                        {answeredCount}/{sprintData.questions.length} answered ·{' '}
+                        {formatDuration(sprintElapsedSec)} elapsed
+                        {answeredCount < sprintData.questions.length
+                          ? ` · ${sprintData.questions.length - answeredCount} unanswered question(s)`
+                          : ''}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        disabled={submittingSprint}
+                        onClick={() => setConfirmSubmitOpen(false)}
+                        className="px-3 py-1.5 bg-white dark:bg-[#14171D] border border-stone-300 dark:border-stone-700 text-stone-800 dark:text-stone-200 text-xs font-semibold rounded-lg cursor-pointer"
+                      >
+                        Go Back
+                      </button>
+                      <button
+                        type="button"
+                        disabled={submittingSprint}
+                        onClick={() => void handleSubmitSprint()}
+                        className="px-4 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                      >
+                        <Send className="w-3.5 h-3.5" />
+                        <span>{submittingSprint ? 'Grading...' : 'Confirm & Submit'}</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+
                 {/* Footer Controls */}
                 <div className="px-5 py-3 border-t border-stone-200 dark:border-stone-800 flex items-center justify-between gap-3 shrink-0">
                   <div className="flex items-center gap-2">
@@ -811,8 +854,8 @@ export const ArenaPanel: React.FC<ArenaPanelProps> = ({ onNotify }) => {
                   {!sprintData.completedToday ? (
                     <button
                       type="button"
-                      disabled={submittingSprint}
-                      onClick={() => void handleSubmitSprint()}
+                      disabled={submittingSprint || confirmSubmitOpen}
+                      onClick={() => setConfirmSubmitOpen(true)}
                       className="px-4 py-2 bg-[var(--accent-solid)] text-[var(--accent-fg)] text-xs font-semibold rounded-lg inline-flex items-center gap-2 cursor-pointer disabled:opacity-60"
                     >
                       <Send className="w-3.5 h-3.5" />
@@ -827,7 +870,10 @@ export const ArenaPanel: React.FC<ArenaPanelProps> = ({ onNotify }) => {
                   ) : (
                     <button
                       type="button"
-                      onClick={() => setSprintOpen(false)}
+                      onClick={() => {
+                        setConfirmSubmitOpen(false);
+                        setSprintOpen(false);
+                      }}
                       className="px-4 py-2 bg-[var(--accent-solid)] text-[var(--accent-fg)] text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 cursor-pointer"
                     >
                       <Flag className="w-3.5 h-3.5" />

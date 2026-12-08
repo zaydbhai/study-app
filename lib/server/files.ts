@@ -94,11 +94,24 @@ export function findQuestionsFile(): string | null {
   return sampleFallback;
 }
 
+function extractQuestionPaperNumber(q: RawQuestionRecord): string {
+  if (q.paper !== undefined && String(q.paper).trim()) {
+    return String(q.paper).trim();
+  }
+  if (q.paper_no !== undefined && String(q.paper_no).trim()) {
+    return String(q.paper_no).trim();
+  }
+  const pCode = String(q.paper_code ?? '');
+  const match = /_(\d)\d?$/.exec(pCode);
+  return match ? match[1] : '';
+}
+
 export function filterQuestions(
   data: RawQuestionRecord[],
   subjectCode: string,
   component: string,
-  topicOrTopics: string | string[]
+  topicOrTopics: string | string[],
+  components?: string[]
 ): RawQuestionRecord[] {
   const normalizedTopics = (
     Array.isArray(topicOrTopics)
@@ -110,6 +123,10 @@ export function filterQuestions(
     .map((t) => String(t).trim().toLowerCase())
     .filter((t) => t && t !== 'all');
   const topicSet = normalizedTopics.length > 0 ? new Set(normalizedTopics) : null;
+  const allowedCompSet =
+    component === 'all' && components && components.length > 0
+      ? new Set(components.map((c) => String(c).trim()))
+      : null;
 
   return data.filter((q) => {
     if (q.subject_code === undefined || String(q.subject_code) !== String(subjectCode)) {
@@ -124,18 +141,14 @@ export function filterQuestions(
     }
 
     if (component !== 'all') {
-      if (q.paper !== undefined && String(q.paper) === String(component)) {
-        return true;
+      return extractQuestionPaperNumber(q) === String(component);
+    }
+
+    if (allowedCompSet) {
+      const paperNum = extractQuestionPaperNumber(q);
+      if (paperNum && !allowedCompSet.has(paperNum)) {
+        return false;
       }
-      if (q.paper_no !== undefined && String(q.paper_no) === String(component)) {
-        return true;
-      }
-      const pCode = String(q.paper_code ?? '');
-      const match = /_(\d)\d?$/.exec(pCode);
-      if (match) {
-        return match[1] === String(component);
-      }
-      return false;
     }
 
     return true;
@@ -528,6 +541,7 @@ function shuffleArrayInPlace<T>(items: T[]): T[] {
 export function queryQuestionsDataset(params: {
   subjectCode: string;
   component: string;
+  components?: string[];
   topic: string;
   topics?: string[];
   refresh?: boolean;
@@ -561,7 +575,13 @@ export function queryQuestionsDataset(params: {
   ).sort();
 
   const subjectQuestions = filterQuestions(allQuestions, params.subjectCode, 'all', 'all');
-  const componentQuestions = filterQuestions(allQuestions, params.subjectCode, params.component, 'all');
+  const componentQuestions = filterQuestions(
+    allQuestions,
+    params.subjectCode,
+    params.component,
+    'all',
+    params.components
+  );
   const topicCounts: Record<string, number> = {};
   const topicMsCounts: Record<string, number> = {};
   for (const q of componentQuestions) {
@@ -582,7 +602,13 @@ export function queryQuestionsDataset(params: {
 
   const topicFilter =
     params.topics && params.topics.length > 0 ? params.topics : params.topic;
-  const filtered = filterQuestions(allQuestions, params.subjectCode, params.component, topicFilter);
+  const filtered = filterQuestions(
+    allQuestions,
+    params.subjectCode,
+    params.component,
+    topicFilter,
+    params.components
+  );
   const withMarkSchemeCount = filtered.filter((q) => Boolean(q.ms_image_path)).length;
 
   let idTopics: Record<string, string> | undefined;

@@ -19,13 +19,19 @@ import {
   X,
   Zap,
 } from 'lucide-react';
-import { GENERATOR_TOPICS, PAPER_COMPONENTS } from '../../data/studyData';
+import {
+  GENERATOR_TOPICS,
+  getAllowedComponentsForQuery,
+  getComponentsForCurriculum,
+  groupAndFilterGeneratorTopics,
+} from '../../data/studyData';
 import { SUBJECT_CATALOG } from '../../data/subjects';
 import type {
   MistakeTag,
   MistakeTagEntry,
   QuestionItem,
   ReviewQuestionItem,
+  StudyLevel,
 } from '../../types/portal';
 import { apiFetch } from '../../utils/api';
 import { AuthenticatedImage } from '../Modals';
@@ -45,6 +51,8 @@ const MISTAKE_TAG_OPTIONS: Array<{ id: MistakeTag; label: string }> = [
 
 interface GeneratorTabProps {
   defaultSubjectCode?: string;
+  studyLevel?: StudyLevel;
+  onChangeStudyLevel?: (level: StudyLevel) => void;
   presetDrill?: GeneratorPresetDrill | null;
   completedQuestionIds: string[];
   reviewQuestions: ReviewQuestionItem[];
@@ -95,6 +103,8 @@ const COMPLETED_IDS_STORAGE_KEY = 'portal_completed_ids';
 
 export const GeneratorTab: React.FC<GeneratorTabProps> = ({
   defaultSubjectCode,
+  studyLevel = 'ALL',
+  onChangeStudyLevel,
   presetDrill,
   completedQuestionIds,
   reviewQuestions,
@@ -113,6 +123,7 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
 
   const [subject, setSubject] = useState(initialSubject);
   const [component, setComponent] = useState('all');
+  const [includeMathMechanics, setIncludeMathMechanics] = useState(false);
   const [selectedTopics, setSelectedTopics] = useState<string[]>([]);
   const [topicPickerOpen, setTopicPickerOpen] = useState(false);
   const [topicSearch, setTopicSearch] = useState('');
@@ -231,17 +242,44 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
     [reviewQuestions]
   );
 
-  const componentOptions = useMemo(() => PAPER_COMPONENTS[subject] || [], [subject]);
+  const componentOptions = useMemo(
+    () => getComponentsForCurriculum(subject, studyLevel),
+    [subject, studyLevel]
+  );
+
+  useEffect(() => {
+    if (component !== 'all' && !componentOptions.some((opt) => opt.val === component)) {
+      setComponent('all');
+    }
+  }, [component, componentOptions]);
+
+  const allowedComponents = useMemo(() => {
+    if (component !== 'all') return null;
+    return getAllowedComponentsForQuery(subject, studyLevel, includeMathMechanics);
+  }, [component, includeMathMechanics, studyLevel, subject]);
+
+  const extractPaperNumber = useCallback(
+    (q: Pick<QuestionItem, 'paper' | 'paper_no' | 'paper_code'>): string => {
+      if (q.paper !== undefined && String(q.paper).trim()) return String(q.paper).trim();
+      if (q.paper_no !== undefined && String(q.paper_no).trim()) return String(q.paper_no).trim();
+      const match = /_(\d)\d?$/.exec(String(q.paper_code ?? ''));
+      return match ? match[1] : '';
+    },
+    []
+  );
 
   const filterMatchesComponent = useCallback(
     (q: Pick<QuestionItem, 'paper' | 'paper_no' | 'paper_code'>, comp: string) => {
-      if (comp === 'all') return true;
-      if (q.paper !== undefined && String(q.paper) === String(comp)) return true;
-      if (q.paper_no !== undefined && String(q.paper_no) === String(comp)) return true;
-      const match = /_(\d)\d$/.exec(String(q.paper_code ?? ''));
-      return match ? match[1] === String(comp) : false;
+      const paperNum = extractPaperNumber(q);
+      if (comp !== 'all') {
+        return paperNum === String(comp);
+      }
+      if (allowedComponents && paperNum) {
+        return allowedComponents.includes(paperNum);
+      }
+      return true;
     },
-    []
+    [allowedComponents, extractPaperNumber]
   );
 
   const subjectReviewDeck = useMemo(() => {
@@ -298,7 +336,7 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
   const fetchServerSummary = useCallback(
     async (forceRefresh = false) => {
       if (localDataset) return;
-      const cacheKey = `${subject}|${component}`;
+      const cacheKey = `${subject}|${component}|${studyLevel}|${includeMathMechanics ? '1' : '0'}`;
       if (!forceRefresh) {
         const cached = summaryCacheRef.current.get(cacheKey);
         if (cached) {
@@ -318,6 +356,9 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
           topic: 'all',
           summary: '1',
         });
+        if (allowedComponents && allowedComponents.length > 0) {
+          params.set('components', allowedComponents.join(','));
+        }
         if (forceRefresh) {
           params.set('refresh', '1');
         }
@@ -359,7 +400,7 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
         }
       }
     },
-    [component, localDataset, onNotify, subject]
+    [allowedComponents, component, includeMathMechanics, localDataset, onNotify, studyLevel, subject]
   );
 
   useEffect(() => {
@@ -403,22 +444,47 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
     return activeTopics;
   }, [activeTopics, isFlatUnclassified]);
 
-  const filteredTopicOptions = useMemo(() => {
+  const groupedSections = useMemo(
+    () =>
+      groupAndFilterGeneratorTopics(subject, selectableTopics, {
+        studyLevel,
+        component,
+        includeMathMechanics,
+      }),
+    [component, includeMathMechanics, selectableTopics, studyLevel, subject]
+  );
+
+  const visibleGroupedSections = useMemo(() => {
     const query = topicSearch.trim().toLowerCase();
-    if (!query) return selectableTopics;
-    return selectableTopics.filter((t) => t.toLowerCase().includes(query));
-  }, [selectableTopics, topicSearch]);
+    if (!query) return groupedSections;
+    return groupedSections
+      .map((sec) => ({
+        section: sec.section,
+        topics: sec.topics.filter((t) => t.toLowerCase().includes(query)),
+      }))
+      .filter((sec) => sec.topics.length > 0);
+  }, [groupedSections, topicSearch]);
+
+  const allowedCurriculumTopics = useMemo(
+    () => groupedSections.flatMap((sec) => sec.topics),
+    [groupedSections]
+  );
+
+  const filteredTopicOptions = useMemo(
+    () => visibleGroupedSections.flatMap((sec) => sec.topics),
+    [visibleGroupedSections]
+  );
 
   useEffect(() => {
     setSelectedTopics((prev) => {
       if (prev.length === 0) return prev;
-      const selectableMap = new Map(selectableTopics.map((t) => [t.toLowerCase(), t]));
+      const selectableMap = new Map(allowedCurriculumTopics.map((t) => [t.toLowerCase(), t]));
       const next = prev
         .map((t) => selectableMap.get(t.toLowerCase()))
         .filter((t): t is string => Boolean(t));
       return next.length === prev.length ? prev : next;
     });
-  }, [selectableTopics]);
+  }, [allowedCurriculumTopics]);
 
   const handleSubjectChange = (newSub: string) => {
     setSubject(newSub);
@@ -531,6 +597,9 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
         limit: String(serverLimit),
         selection_mode: mode === 'unseen' ? 'unseen' : 'random',
       });
+      if (allowedComponents && allowedComponents.length > 0) {
+        params.set('components', allowedComponents.join(','));
+      }
       if (selectedTopics.length > 0) {
         params.set('topics', JSON.stringify(selectedTopics));
       }
@@ -574,7 +643,8 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
           totalMatched: componentTotal,
           withMarkSchemeCount: componentMsTotal,
         };
-        summaryCacheRef.current.set(`${subject}|${component}`, updatedMeta);
+        const cacheKey = `${subject}|${component}|${studyLevel}|${includeMathMechanics ? '1' : '0'}`;
+        summaryCacheRef.current.set(cacheKey, updatedMeta);
         setServerMeta(updatedMeta);
       }
 
@@ -694,6 +764,35 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {onChangeStudyLevel && (
+            <div
+              role="group"
+              aria-label="Curriculum track filter"
+              className="inline-flex bg-white dark:bg-[#14171D] p-0.5 rounded-lg border border-stone-300 dark:border-stone-700 gap-0.5"
+            >
+              {(
+                [
+                  { id: 'AS', label: 'AS' },
+                  { id: 'A2', label: 'A2' },
+                  { id: 'ALL', label: 'AS + A2' },
+                ] as Array<{ id: StudyLevel; label: string }>
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => onChangeStudyLevel(opt.id)}
+                  className={`px-2.5 py-1 rounded-md text-[11px] font-semibold whitespace-nowrap cursor-pointer transition-colors ${
+                    studyLevel === opt.id
+                      ? 'bg-[var(--accent-solid)] text-[var(--accent-fg)]'
+                      : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-white'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          )}
+
           {generatedQuestions.length > 0 && (
             <button
               type="button"
@@ -770,20 +869,35 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
 
         <div>
           <label className="block text-[11px] font-medium text-stone-500 dark:text-stone-400 mb-1">
-            Paper / Component
+            Paper / Component {studyLevel !== 'ALL' ? `(${studyLevel})` : ''}
           </label>
           <select
             value={component}
             onChange={(e) => setComponent(e.target.value)}
             className={selectClass}
           >
-            <option value="all">All Papers / Components</option>
+            <option value="all">
+              {studyLevel === 'ALL'
+                ? 'All Papers / Components'
+                : `All ${studyLevel} Papers`}
+            </option>
             {componentOptions.map((opt) => (
               <option key={opt.val} value={opt.val}>
                 {opt.label}
               </option>
             ))}
           </select>
+          {subject === '9709' && component === 'all' && (
+            <label className="mt-1.5 inline-flex items-center gap-1.5 text-[11px] text-stone-600 dark:text-stone-400 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={includeMathMechanics}
+                onChange={(e) => setIncludeMathMechanics(e.target.checked)}
+                className="w-3.5 h-3.5 accent-[var(--accent-solid)]"
+              />
+              <span>Include Paper 4 (Mechanics)</span>
+            </label>
+          )}
         </div>
 
         <div className="relative" ref={topicPickerRef}>
@@ -845,7 +959,7 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
                 </div>
               </div>
 
-              <div className="max-h-64 overflow-y-auto divide-y divide-stone-100 dark:divide-stone-800/70">
+              <div className="max-h-72 overflow-y-auto">
                 {!topicSearch.trim() && (
                   <button
                     type="button"
@@ -853,54 +967,63 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
                       setSelectedTopics([]);
                       setTopicPickerOpen(false);
                     }}
-                    className={`w-full px-3 py-2 text-left text-xs flex items-center justify-between gap-2 hover:bg-[#FAF8F4] dark:hover:bg-[#1B1F27] cursor-pointer ${
+                    className={`w-full px-3 py-2 text-left text-xs flex items-center justify-between gap-2 border-b border-stone-100 dark:border-stone-800/70 hover:bg-[#FAF8F4] dark:hover:bg-[#1B1F27] cursor-pointer ${
                       selectedTopics.length === 0
                         ? 'font-semibold text-[var(--accent-ink)] bg-[#FAF8F4] dark:bg-[#1B1F27]'
                         : 'text-stone-700 dark:text-stone-300'
                     }`}
                   >
-                    <span>All Topics</span>
+                    <span>All Topics ({allowedCurriculumTopics.length})</span>
                     {selectedTopics.length === 0 && <Check className="w-3.5 h-3.5 shrink-0" />}
                   </button>
                 )}
 
-                {filteredTopicOptions.length === 0 ? (
+                {visibleGroupedSections.length === 0 ? (
                   <div className="px-3 py-4 text-xs text-stone-500 text-center">
                     No topics match &ldquo;{topicSearch}&rdquo;
                   </div>
                 ) : (
-                  filteredTopicOptions.map((t) => {
-                    const isChecked = selectedTopicSet.has(t.trim().toLowerCase());
-                    const topicCount = activeTopicCounts[t];
-                    return (
-                      <button
-                        key={t}
-                        type="button"
-                        onClick={() => toggleTopicSelection(t)}
-                        className={`w-full px-3 py-2 text-left text-xs flex items-center gap-2.5 hover:bg-[#FAF8F4] dark:hover:bg-[#1B1F27] cursor-pointer ${
-                          isChecked
-                            ? 'bg-[#FAF8F4]/70 dark:bg-[#1B1F27]/70 text-stone-900 dark:text-stone-100 font-medium'
-                            : 'text-stone-700 dark:text-stone-300'
-                        }`}
-                      >
-                        <span
-                          className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 ${
-                            isChecked
-                              ? 'bg-[var(--accent-solid)] border-[var(--accent-solid)] text-[var(--accent-fg)]'
-                              : 'border-stone-300 dark:border-stone-600 bg-white dark:bg-[#0D1015]'
-                          }`}
-                        >
-                          {isChecked && <Check className="w-3 h-3" />}
-                        </span>
-                        <span className="flex-1 leading-snug">{t}</span>
-                        {topicCount !== undefined && (
-                          <span className="text-[11px] font-mono tabular-nums text-stone-400 shrink-0">
-                            {topicCount}
-                          </span>
-                        )}
-                      </button>
-                    );
-                  })
+                  visibleGroupedSections.map((sec) => (
+                    <div key={sec.section}>
+                      <div className="px-3 py-1.5 text-[10px] font-mono uppercase tracking-wider text-stone-500 dark:text-stone-400 bg-[#FAF8F4] dark:bg-[#0D1015] border-y border-stone-200/80 dark:border-stone-800 sticky top-0">
+                        {sec.section}
+                      </div>
+                      <div className="divide-y divide-stone-100 dark:divide-stone-800/70">
+                        {sec.topics.map((t) => {
+                          const isChecked = selectedTopicSet.has(t.trim().toLowerCase());
+                          const topicCount = activeTopicCounts[t];
+                          return (
+                            <button
+                              key={t}
+                              type="button"
+                              onClick={() => toggleTopicSelection(t)}
+                              className={`w-full px-3 py-2 text-left text-xs flex items-center gap-2.5 hover:bg-[#FAF8F4] dark:hover:bg-[#1B1F27] cursor-pointer ${
+                                isChecked
+                                  ? 'bg-[#FAF8F4]/70 dark:bg-[#1B1F27]/70 text-stone-900 dark:text-stone-100 font-medium'
+                                  : 'text-stone-700 dark:text-stone-300'
+                              }`}
+                            >
+                              <span
+                                className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 ${
+                                  isChecked
+                                    ? 'bg-[var(--accent-solid)] border-[var(--accent-solid)] text-[var(--accent-fg)]'
+                                    : 'border-stone-300 dark:border-stone-600 bg-white dark:bg-[#0D1015]'
+                                }`}
+                              >
+                                {isChecked && <Check className="w-3 h-3" />}
+                              </span>
+                              <span className="flex-1 leading-snug">{t}</span>
+                              {topicCount !== undefined && (
+                                <span className="text-[11px] font-mono tabular-nums text-stone-400 shrink-0">
+                                  {topicCount}
+                                </span>
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ))
                 )}
               </div>
 

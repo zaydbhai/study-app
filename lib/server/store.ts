@@ -74,6 +74,7 @@ export interface UserPreferences {
   defaultTimerMinutes: number;
   timerAlert: boolean;
   soundEnabled?: boolean;
+  studyLevel?: 'AS' | 'A2' | 'ALL';
 }
 
 export interface UserAccountRecord {
@@ -159,6 +160,7 @@ export const DEFAULT_PREFERENCES: UserPreferences = {
   defaultTimerMinutes: 75,
   timerAlert: true,
   soundEnabled: true,
+  studyLevel: 'ALL',
 };
 
 const KV_URL =

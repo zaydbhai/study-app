@@ -21,6 +21,12 @@ export default async function handler(
   const url = new URL(req.url || '/', 'http://localhost');
   const subjectCode = url.searchParams.get('subject_code') || '9701';
   const component = url.searchParams.get('component') || 'all';
+  const componentsRaw = url.searchParams.get('components') || '';
+  const components = componentsRaw
+    .split(',')
+    .map((c) => c.trim())
+    .filter((c) => /^\d+$/.test(c))
+    .slice(0, 10);
   const topic = url.searchParams.get('topic') || 'all';
   const topicsRaw = url.searchParams.get('topics');
   let topics: string[] = [];
@@ -56,6 +62,7 @@ export default async function handler(
   const result = queryQuestionsDataset({
     subjectCode,
     component,
+    components: components.length > 0 ? components : undefined,
     topic,
     topics,
     refresh,

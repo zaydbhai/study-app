@@ -1616,8 +1616,12 @@ export function sanitizePreferences(
   const timerAlert = typeof raw.timerAlert === 'boolean' ? raw.timerAlert : current.timerAlert;
   const soundEnabled =
     typeof raw.soundEnabled === 'boolean' ? raw.soundEnabled : current.soundEnabled ?? true;
+  const studyLevel =
+    raw.studyLevel === 'AS' || raw.studyLevel === 'A2' || raw.studyLevel === 'ALL'
+      ? raw.studyLevel
+      : current.studyLevel ?? 'ALL';
 
-  return { colorMode, accent, density, defaultTimerMinutes, timerAlert, soundEnabled };
+  return { colorMode, accent, density, defaultTimerMinutes, timerAlert, soundEnabled, studyLevel };
 }
 
 export async function readJsonBody(

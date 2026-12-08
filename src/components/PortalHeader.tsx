@@ -18,6 +18,7 @@ import {
   Zap,
 } from 'lucide-react';
 import type { ColorMode, PortalTab } from '../types/portal';
+import { BrandMark } from './BrandMark';
 
 interface PortalHeaderProps {
   activeTab: PortalTab;
@@ -84,9 +85,10 @@ export const PortalHeader: React.FC<PortalHeaderProps> = ({
               e.preventDefault();
               onSelectTab('practice');
             }}
-            className="font-display text-lg font-semibold text-stone-900 dark:text-stone-50 tracking-tight block whitespace-nowrap"
+            className="font-display text-lg font-semibold text-stone-900 dark:text-stone-50 tracking-tight inline-flex items-center gap-2.5 whitespace-nowrap"
           >
-            A-Level Desk
+            <BrandMark className="w-7 h-7 shrink-0" />
+            <span>A-Level Desk</span>
           </a>
           <div className="flex items-center justify-between text-[11px] font-mono tabular-nums text-stone-500 dark:text-stone-400">
             <span className="inline-flex items-center gap-1">
@@ -216,9 +218,10 @@ export const PortalHeader: React.FC<PortalHeaderProps> = ({
               e.preventDefault();
               onSelectTab('practice');
             }}
-            className="font-display text-base font-semibold text-stone-900 dark:text-stone-50 tracking-tight whitespace-nowrap shrink-0"
+            className="font-display text-base font-semibold text-stone-900 dark:text-stone-50 tracking-tight inline-flex items-center gap-2 whitespace-nowrap shrink-0"
           >
-            A-Level Desk
+            <BrandMark className="w-6 h-6 shrink-0" />
+            <span>A-Level Desk</span>
           </a>
 
           <div className="flex items-center gap-2 shrink-0">

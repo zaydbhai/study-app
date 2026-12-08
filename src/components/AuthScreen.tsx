@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import type { AccountProfile, ColorMode } from '../types/portal';
 import { apiFetch, setCsrfToken } from '../utils/api';
+import { BrandMark } from './BrandMark';
 
 interface GoogleCredentialResponse {
   credential?: string;
@@ -557,8 +558,9 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   return (
     <div className="min-h-screen flex flex-col bg-[#FAF8F4] dark:bg-[#0D1015] text-stone-900 dark:text-stone-100">
       <div className="max-w-5xl w-full mx-auto px-4 sm:px-8 pt-6 flex items-center justify-between">
-        <span className="font-display text-base font-semibold text-stone-900 dark:text-stone-50">
-          A-Level Desk
+        <span className="font-display text-base font-semibold text-stone-900 dark:text-stone-50 inline-flex items-center gap-2.5">
+          <BrandMark className="w-7 h-7 shrink-0" />
+          <span>A-Level Desk</span>
         </span>
         <button
           type="button"

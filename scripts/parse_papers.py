@@ -44,15 +44,87 @@ from typing import Any, Optional
 # Deferred heavy imports so --help and --dry-run work even before pip install.
 fitz = None
 Image = None
+ImageDraw = None
+_SHOW_MUPDF_ERRORS = False
 
 
-def ensure_imaging_deps() -> None:
-    global fitz, Image
-    if fitz is not None and Image is not None:
+def configure_mupdf_logging(show_errors: bool = False) -> None:
+    if fitz is None:
+        return
+    tools = getattr(fitz, "TOOLS", None)
+    if tools is None:
+        return
+    for fn_name in ("mupdf_display_errors", "mupdf_display_warnings"):
+        fn = getattr(tools, fn_name, None)
+        if callable(fn):
+            try:
+                fn(bool(show_errors))
+            except Exception:
+                pass
+    reset_fn = getattr(tools, "mupdf_warnings", None)
+    if callable(reset_fn):
+        try:
+            reset_fn(reset=True)
+        except TypeError:
+            try:
+                reset_fn()
+            except Exception:
+                pass
+        except Exception:
+            pass
+
+
+def _drain_mupdf_warnings() -> list[str]:
+    if fitz is None:
+        return []
+    tools = getattr(fitz, "TOOLS", None)
+    reset_fn = getattr(tools, "mupdf_warnings", None) if tools is not None else None
+    if not callable(reset_fn):
+        return []
+    try:
+        raw = reset_fn(reset=True)
+    except TypeError:
+        try:
+            raw = reset_fn()
+        except Exception:
+            return []
+    except Exception:
+        return []
+    if not raw:
+        return []
+    return [line.strip() for line in str(raw).splitlines() if line.strip()]
+
+
+def _validate_pdf_file(pdf_path: Path) -> Optional[str]:
+    try:
+        st = pdf_path.stat()
+    except OSError as exc:
+        return f"Cannot stat file ({exc})"
+    if st.st_size < 64:
+        return f"Empty or truncated file ({st.st_size} bytes)"
+    try:
+        with pdf_path.open("rb") as fh:
+            head = fh.read(1024)
+    except OSError as exc:
+        return f"Cannot read file ({exc})"
+    if b"%PDF-" not in head:
+        head_l = head.lstrip().lower()
+        if head_l.startswith(b"<html") or head_l.startswith(b"<!doctype") or head_l.startswith(b"<"):
+            return "Invalid PDF (HTML/XML response saved as .pdf)"
+        return "Invalid PDF header (missing %PDF- signature)"
+    return None
+
+
+def ensure_imaging_deps(show_mupdf_errors: Optional[bool] = None) -> None:
+    global fitz, Image, ImageDraw, _SHOW_MUPDF_ERRORS
+    if show_mupdf_errors is not None:
+        _SHOW_MUPDF_ERRORS = bool(show_mupdf_errors)
+    if fitz is not None and Image is not None and ImageDraw is not None:
+        configure_mupdf_logging(_SHOW_MUPDF_ERRORS)
         return
     try:
         import fitz as _fitz  # PyMuPDF
-        from PIL import Image as _Image
+        from PIL import Image as _Image, ImageDraw as _ImageDraw
     except ImportError as exc:
         print(
             "\nMissing required Python packages for PDF parsing/cropping.\n"
@@ -64,6 +136,8 @@ def ensure_imaging_deps() -> None:
         sys.exit(2)
     fitz = _fitz
     Image = _Image
+    ImageDraw = _ImageDraw
+    configure_mupdf_logging(_SHOW_MUPDF_ERRORS)
 
 
 PDF_NAME_RE = re.compile(
@@ -242,7 +316,14 @@ def discover_paper_pairs(
 
 
 def extract_page_spans(page: Any) -> list[SpanItem]:
-    raw = page.get_text("dict")
+    text_flags = (
+        getattr(fitz, "TEXT_PRESERVE_LIGATURES", 1)
+        | getattr(fitz, "TEXT_PRESERVE_WHITESPACE", 2)
+    )
+    try:
+        raw = page.get_text("dict", flags=text_flags)
+    except TypeError:
+        raw = page.get_text("dict")
     items: list[SpanItem] = []
     for block in raw.get("blocks", []):
         if block.get("type", 0) != 0:
@@ -345,38 +426,51 @@ def compute_mask_rects_for_page(page: Any, spans: list[SpanItem]) -> list[tuple[
     return masks
 
 
-def render_page_slice(
+def render_masked_page_image(
     page: Any,
-    crop_rect: tuple[float, float, float, float],
     dpi: int,
     masks: list[tuple[float, float, float, float]],
 ) -> Any:
-    clip = fitz.Rect(*crop_rect)
-    if clip.width < 10 or clip.height < 6:
-        return None
+    """
+    Rasterizes a PDF page once at the requested DPI and paints white-out masks
+    onto it, so multiple question slices on the same page can be cropped via PIL
+    without re-invoking MuPDF per question.
+    """
     zoom = dpi / 72.0
     mat = fitz.Matrix(zoom, zoom)
-    pix = page.get_pixmap(matrix=mat, clip=clip, alpha=False)
+    pix = page.get_pixmap(matrix=mat, alpha=False)
     img = Image.frombytes("RGB", [pix.width, pix.height], pix.samples)
 
-    # White-out masked regions that intersect crop_rect
-    from PIL import ImageDraw
-
-    draw = None
-    for mx0, my0, mx1, my1 in masks:
-        ix0 = max(clip.x0, mx0)
-        iy0 = max(clip.y0, my0)
-        ix1 = min(clip.x1, mx1)
-        iy1 = min(clip.y1, my1)
-        if ix1 > ix0 and iy1 > iy0:
-            if draw is None:
-                draw = ImageDraw.Draw(img)
-            px0 = int((ix0 - clip.x0) * zoom)
-            py0 = int((iy0 - clip.y0) * zoom)
-            px1 = int((ix1 - clip.x0) * zoom) + 1
-            py1 = int((iy1 - clip.y0) * zoom) + 1
-            draw.rectangle([px0, py0, px1, py1], fill=(255, 255, 255))
+    if masks:
+        draw = ImageDraw.Draw(img)
+        for mx0, my0, mx1, my1 in masks:
+            px0 = max(0, int(mx0 * zoom))
+            py0 = max(0, int(my0 * zoom))
+            px1 = min(img.width, int(mx1 * zoom) + 1)
+            py1 = min(img.height, int(my1 * zoom) + 1)
+            if px1 > px0 and py1 > py0:
+                draw.rectangle([px0, py0, px1, py1], fill=(255, 255, 255))
     return img
+
+
+def slice_masked_page_image(
+    page_img: Any,
+    crop_rect: tuple[float, float, float, float],
+    dpi: int,
+) -> Any:
+    if page_img is None:
+        return None
+    x0, y0, x1, y1 = crop_rect
+    if (x1 - x0) < 10 or (y1 - y0) < 6:
+        return None
+    zoom = dpi / 72.0
+    px0 = max(0, int(x0 * zoom))
+    py0 = max(0, int(y0 * zoom))
+    px1 = min(page_img.width, int(x1 * zoom) + 1)
+    py1 = min(page_img.height, int(y1 * zoom) + 1)
+    if (px1 - px0) < 8 or (py1 - py0) < 6:
+        return None
+    return page_img.crop((px0, py0, px1, py1))
 
 
 _LUT_CACHE: dict[int, list[int]] = {}
@@ -670,49 +764,55 @@ def crop_questions_from_qp(
 
     last_valid_page = max((idx for idx, info in page_info.items() if not info["skip"]), default=len(doc) - 1)
     saved: dict[int, Path] = {}
+    page_img_cache: dict[int, Any] = {}
 
-    for idx, b in enumerate(boundaries):
-        crop_t0 = time.monotonic()
-        out_path = out_dir / f"q_{paper_code}_{b.question_no}.png"
-        if out_path.exists() and not overwrite:
-            saved[b.question_no] = out_path
-            continue
-
-        if idx + 1 < len(boundaries):
-            nxt = boundaries[idx + 1]
-            end_page = nxt.page_idx
-            end_y = nxt.y0 - 6.0
-        else:
-            end_page = last_valid_page
-            end_y = page_info[end_page]["max_y"]
-
-        slices: list[Any] = []
-        for p in range(b.page_idx, end_page + 1):
-            info = page_info[p]
-            if info["skip"]:
+    try:
+        for idx, b in enumerate(boundaries):
+            crop_t0 = time.monotonic()
+            out_path = out_dir / f"q_{paper_code}_{b.question_no}.png"
+            if out_path.exists() and not overwrite:
+                saved[b.question_no] = out_path
                 continue
-            w = info["width"]
-            clip_x0 = w * 0.032
-            clip_x1 = w * 0.968
-            y_start = max(info["min_y"], b.y0 - 6.0) if p == b.page_idx else info["min_y"]
-            y_stop = min(info["max_y"], end_y) if p == end_page else info["max_y"]
-            if y_stop - y_start < 12.0:
-                continue
-            im = render_page_slice(doc[p], (clip_x0, y_start, clip_x1, y_stop), dpi, info["masks"])
-            if im is not None:
-                slices.append(im)
 
-        final_img = stitch_vertical_images(slices)
-        if final_img is not None:
-            out_path.parent.mkdir(parents=True, exist_ok=True)
-            final_img.save(out_path, format="PNG", compress_level=2)
-            saved[b.question_no] = out_path
+            if idx + 1 < len(boundaries):
+                nxt = boundaries[idx + 1]
+                end_page = nxt.page_idx
+                end_y = nxt.y0 - 6.0
+            else:
+                end_page = last_valid_page
+                end_y = page_info[end_page]["max_y"]
 
-        if throttle_ratio > 0:
-            crop_elapsed = time.monotonic() - crop_t0
-            micro_sleep = min(0.12, crop_elapsed * throttle_ratio)
-            if micro_sleep >= 0.004:
-                time.sleep(micro_sleep)
+            slices: list[Any] = []
+            for p in range(b.page_idx, end_page + 1):
+                info = page_info[p]
+                if info["skip"]:
+                    continue
+                w = info["width"]
+                clip_x0 = w * 0.032
+                clip_x1 = w * 0.968
+                y_start = max(info["min_y"], b.y0 - 6.0) if p == b.page_idx else info["min_y"]
+                y_stop = min(info["max_y"], end_y) if p == end_page else info["max_y"]
+                if y_stop - y_start < 12.0:
+                    continue
+                if p not in page_img_cache:
+                    page_img_cache[p] = render_masked_page_image(doc[p], dpi, info["masks"])
+                im = slice_masked_page_image(page_img_cache[p], (clip_x0, y_start, clip_x1, y_stop), dpi)
+                if im is not None:
+                    slices.append(im)
+
+            final_img = stitch_vertical_images(slices)
+            if final_img is not None:
+                out_path.parent.mkdir(parents=True, exist_ok=True)
+                final_img.save(out_path, format="PNG", compress_level=2)
+                saved[b.question_no] = out_path
+
+            if throttle_ratio > 0:
+                crop_elapsed = time.monotonic() - crop_t0
+                micro_sleep = min(0.12, crop_elapsed * throttle_ratio)
+                if micro_sleep >= 0.004:
+                    time.sleep(micro_sleep)
+    finally:
+        page_img_cache.clear()
 
     return saved
 
@@ -1019,49 +1119,55 @@ def crop_ms_from_doc(
 
     last_valid_page = max((idx for idx, info in page_info.items() if not info["skip"]), default=len(doc) - 1)
     saved = {}
+    page_img_cache: dict[int, Any] = {}
 
-    for idx, b in enumerate(boundaries):
-        crop_t0 = time.monotonic()
-        out_path = out_dir / f"ms_{paper_code}_{b.question_no}.png"
-        if out_path.exists() and not overwrite:
-            saved[b.question_no] = out_path
-            continue
-
-        if idx + 1 < len(boundaries):
-            nxt = boundaries[idx + 1]
-            end_page = nxt.page_idx
-            end_y = nxt.y0 - 5.0
-        else:
-            end_page = last_valid_page
-            end_y = page_info[end_page]["max_y"]
-
-        slices: list[Any] = []
-        for p in range(b.page_idx, end_page + 1):
-            info = page_info[p]
-            if info["skip"]:
+    try:
+        for idx, b in enumerate(boundaries):
+            crop_t0 = time.monotonic()
+            out_path = out_dir / f"ms_{paper_code}_{b.question_no}.png"
+            if out_path.exists() and not overwrite:
+                saved[b.question_no] = out_path
                 continue
-            w = info["width"]
-            clip_x0 = w * 0.028
-            clip_x1 = w * 0.972
-            y_start = max(info["min_y"], b.y0 - 6.0) if p == b.page_idx else info["min_y"]
-            y_stop = min(info["max_y"], end_y) if p == end_page else info["max_y"]
-            if y_stop - y_start < 12.0:
-                continue
-            im = render_page_slice(doc[p], (clip_x0, y_start, clip_x1, y_stop), dpi, info["masks"])
-            if im is not None:
-                slices.append(im)
 
-        final_img = stitch_vertical_images(slices)
-        if final_img is not None:
-            out_path.parent.mkdir(parents=True, exist_ok=True)
-            final_img.save(out_path, format="PNG", compress_level=2)
-            saved[b.question_no] = out_path
+            if idx + 1 < len(boundaries):
+                nxt = boundaries[idx + 1]
+                end_page = nxt.page_idx
+                end_y = nxt.y0 - 5.0
+            else:
+                end_page = last_valid_page
+                end_y = page_info[end_page]["max_y"]
 
-        if throttle_ratio > 0:
-            crop_elapsed = time.monotonic() - crop_t0
-            micro_sleep = min(0.12, crop_elapsed * throttle_ratio)
-            if micro_sleep >= 0.004:
-                time.sleep(micro_sleep)
+            slices: list[Any] = []
+            for p in range(b.page_idx, end_page + 1):
+                info = page_info[p]
+                if info["skip"]:
+                    continue
+                w = info["width"]
+                clip_x0 = w * 0.028
+                clip_x1 = w * 0.972
+                y_start = max(info["min_y"], b.y0 - 6.0) if p == b.page_idx else info["min_y"]
+                y_stop = min(info["max_y"], end_y) if p == end_page else info["max_y"]
+                if y_stop - y_start < 12.0:
+                    continue
+                if p not in page_img_cache:
+                    page_img_cache[p] = render_masked_page_image(doc[p], dpi, info["masks"])
+                im = slice_masked_page_image(page_img_cache[p], (clip_x0, y_start, clip_x1, y_stop), dpi)
+                if im is not None:
+                    slices.append(im)
+
+            final_img = stitch_vertical_images(slices)
+            if final_img is not None:
+                out_path.parent.mkdir(parents=True, exist_ok=True)
+                final_img.save(out_path, format="PNG", compress_level=2)
+                saved[b.question_no] = out_path
+
+            if throttle_ratio > 0:
+                crop_elapsed = time.monotonic() - crop_t0
+                micro_sleep = min(0.12, crop_elapsed * throttle_ratio)
+                if micro_sleep >= 0.004:
+                    time.sleep(micro_sleep)
+    finally:
+        page_img_cache.clear()
 
     return saved, {}, boundaries, "theory", 0
 
@@ -1071,12 +1177,13 @@ def crop_ms_from_doc(
 # ---------------------------------------------------------------------------
 
 
-def _init_worker(nice_level: int) -> None:
+def _init_worker(nice_level: int, show_mupdf_errors: bool = False) -> None:
     if nice_level > 0 and hasattr(os, "nice"):
         try:
             os.nice(nice_level)
         except OSError:
             pass
+    ensure_imaging_deps(show_mupdf_errors=show_mupdf_errors)
 
 
 def resolve_mirrored_output_dir(
@@ -1138,39 +1245,62 @@ def process_single_pair(
     ms_mode = "none"
     pruned_mcq_count = 0
     errors: list[str] = []
+    mupdf_warning_count = 0
 
     if pair.qp_path and pair.qp_path.exists():
-        try:
-            with fitz.open(pair.qp_path) as doc:
-                bounds, p_info = extract_qp_candidates(doc)
-                qp_saved = crop_questions_from_qp(
-                    doc,
-                    bounds,
-                    p_info,
-                    pair.paper_code,
-                    q_dir,
-                    dpi,
-                    overwrite,
-                    throttle_ratio=throttle_ratio,
-                )
-        except Exception as exc:
-            errors.append(f"QP error ({pair.qp_path.name}): {exc}")
+        invalid_reason = _validate_pdf_file(pair.qp_path)
+        if invalid_reason:
+            errors.append(f"QP skipped ({pair.qp_path.name}): {invalid_reason}")
+        else:
+            _drain_mupdf_warnings()
+            try:
+                with fitz.open(pair.qp_path) as doc:
+                    if len(doc) == 0:
+                        errors.append(f"QP error ({pair.qp_path.name}): PDF has 0 pages")
+                    else:
+                        bounds, p_info = extract_qp_candidates(doc)
+                        qp_saved = crop_questions_from_qp(
+                            doc,
+                            bounds,
+                            p_info,
+                            pair.paper_code,
+                            q_dir,
+                            dpi,
+                            overwrite,
+                            throttle_ratio=throttle_ratio,
+                        )
+            except Exception as exc:
+                errors.append(f"QP error ({pair.qp_path.name}): {exc}")
+            finally:
+                if _drain_mupdf_warnings():
+                    mupdf_warning_count += 1
 
     if pair.ms_path and pair.ms_path.exists():
-        try:
-            with fitz.open(pair.ms_path) as doc:
-                ms_saved, mcq_answers, _, ms_mode, pruned_mcq_count = crop_ms_from_doc(
-                    doc,
-                    pair.paper_code,
-                    ms_dir,
-                    dpi,
-                    overwrite,
-                    prune_mcq_images=prune_mcq_images,
-                    legacy_flat_dir=ms_root,
-                    throttle_ratio=throttle_ratio,
-                )
-        except Exception as exc:
-            errors.append(f"MS error ({pair.ms_path.name}): {exc}")
+        invalid_reason = _validate_pdf_file(pair.ms_path)
+        if invalid_reason:
+            errors.append(f"MS skipped ({pair.ms_path.name}): {invalid_reason}")
+        else:
+            _drain_mupdf_warnings()
+            try:
+                with fitz.open(pair.ms_path) as doc:
+                    if len(doc) == 0:
+                        errors.append(f"MS error ({pair.ms_path.name}): PDF has 0 pages")
+                    else:
+                        ms_saved, mcq_answers, _, ms_mode, pruned_mcq_count = crop_ms_from_doc(
+                            doc,
+                            pair.paper_code,
+                            ms_dir,
+                            dpi,
+                            overwrite,
+                            prune_mcq_images=prune_mcq_images,
+                            legacy_flat_dir=ms_root,
+                            throttle_ratio=throttle_ratio,
+                        )
+            except Exception as exc:
+                errors.append(f"MS error ({pair.ms_path.name}): {exc}")
+            finally:
+                if _drain_mupdf_warnings():
+                    mupdf_warning_count += 1
 
     all_qs = sorted(set(qp_saved.keys()) | set(ms_saved.keys()) | set(mcq_answers.keys()))
     records: list[dict[str, Any]] = []
@@ -1236,6 +1366,7 @@ def process_single_pair(
         "records": records,
         "mismatch": mismatch,
         "errors": errors,
+        "mupdf_warning_count": mupdf_warning_count,
     }
 
 
@@ -1401,8 +1532,12 @@ def merge_mcq_answers_json(
     }
 
 
-def inspect_pdf(pdf_path: Path) -> None:
-    ensure_imaging_deps()
+def inspect_pdf(pdf_path: Path, show_mupdf_errors: bool = False) -> None:
+    ensure_imaging_deps(show_mupdf_errors=show_mupdf_errors)
+    invalid_reason = _validate_pdf_file(pdf_path)
+    if invalid_reason:
+        print(f"Cannot inspect {pdf_path}: {invalid_reason}", file=sys.stderr)
+        sys.exit(1)
     meta = parse_pdf_filename(pdf_path)
     print(f"Inspecting: {pdf_path}")
     print(f"Parsed filename metadata: {meta}")
@@ -1508,13 +1643,18 @@ def main() -> None:
     )
     parser.add_argument("--dry-run", action="store_true", help="Scan & report PDF pairs without rendering.")
     parser.add_argument("--inspect", type=Path, default=None, help="Inspect boundaries of one PDF and exit.")
+    parser.add_argument(
+        "--show-mupdf-errors",
+        action="store_true",
+        help="Show non-fatal MuPDF C-library syntax warnings on stderr (silenced by default).",
+    )
     args = parser.parse_args()
 
     if args.inspect is not None:
         if not args.inspect.exists():
             print(f"File not found: {args.inspect}", file=sys.stderr)
             sys.exit(1)
-        inspect_pdf(args.inspect)
+        inspect_pdf(args.inspect, show_mupdf_errors=args.show_mupdf_errors)
         return
 
     if not args.input.exists():
@@ -1544,7 +1684,7 @@ def main() -> None:
             print(f"  {subj}: {cnt} paper codes")
         return
 
-    ensure_imaging_deps()
+    ensure_imaging_deps(show_mupdf_errors=args.show_mupdf_errors)
     if not pairs:
         print("Nothing to parse.")
         return
@@ -1557,6 +1697,7 @@ def main() -> None:
     total_ms = 0
     total_mcq = 0
     total_pruned_mcq = 0
+    total_mupdf_warn_pdfs = 0
 
     workers = max(1, min(args.workers, len(pairs)))
     throttle_ratio = max(0.0, float(args.throttle))
@@ -1567,11 +1708,12 @@ def main() -> None:
     )
 
     def _consume_result(res: dict[str, Any]) -> None:
-        nonlocal total_qp, total_ms, total_mcq, total_pruned_mcq
+        nonlocal total_qp, total_ms, total_mcq, total_pruned_mcq, total_mupdf_warn_pdfs
         total_qp += res["qp_count"]
         total_ms += res["ms_count"]
         total_mcq += res["mcq_count"]
         total_pruned_mcq += res.get("pruned_mcq_count", 0)
+        total_mupdf_warn_pdfs += res.get("mupdf_warning_count", 0)
         all_records.extend(res["records"])
         if res.get("mcq_paper_answers"):
             mcq_papers[res["paper_code"]] = res["mcq_paper_answers"]
@@ -1581,7 +1723,7 @@ def main() -> None:
 
     done_cnt = 0
     if workers == 1:
-        _init_worker(nice_level)
+        _init_worker(nice_level, args.show_mupdf_errors)
         for pair in pairs:
             done_cnt += 1
             _consume_result(
@@ -1611,7 +1753,7 @@ def main() -> None:
         with ProcessPoolExecutor(
             max_workers=workers,
             initializer=_init_worker,
-            initargs=(nice_level,),
+            initargs=(nice_level, args.show_mupdf_errors),
         ) as pool:
             for _ in range(max_in_flight):
                 nxt_pair = next(pair_iter, None)
@@ -1673,6 +1815,7 @@ def main() -> None:
         "mismatches": mismatches[:200],
         "errors_count": len(all_errors),
         "errors": all_errors[:100],
+        "mupdf_warning_pdfs": total_mupdf_warn_pdfs,
     }
     args.report.parent.mkdir(parents=True, exist_ok=True)
     args.report.write_text(json.dumps(report, indent=2), encoding="utf-8")
@@ -1682,7 +1825,7 @@ def main() -> None:
         f"Merged {args.out_json}: total={merge_stats['total']} (added={merge_stats['added']}, updated={merge_stats['updated']})\n"
         f"Merged {args.out_mcq_json}: papers={mcq_merge_stats['papers']}, answers={mcq_merge_stats['answers']} "
         f"(added={mcq_merge_stats['papers_added']}, updated={mcq_merge_stats['papers_updated']})\n"
-        f"Mismatches={len(mismatches)}, Errors={len(all_errors)} (see {args.report})"
+        f"Mismatches={len(mismatches)}, Errors={len(all_errors)}, NonFatalMuPdfWarnPDFs={total_mupdf_warn_pdfs} (see {args.report})"
     )
 
 

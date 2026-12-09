@@ -4,6 +4,7 @@ import arenaHandler from './arena';
 import authHandler from './auth';
 import dataHandler from './data';
 import imageHandler from './image';
+import mcqAnswersHandler from './mcq-answers';
 import openStudyHandler from './open-study';
 import papersHandler from './papers';
 import pdfHandler from './pdf';
@@ -46,6 +47,9 @@ export default async function handler(
       return;
     case 'pdf':
       await pdfHandler(req, res);
+      return;
+    case 'mcq-answers':
+      await mcqAnswersHandler(req, res);
       return;
     default:
       sendJson(res, 404, { error: 'Unknown API route.' });

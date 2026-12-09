@@ -327,7 +327,7 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
     return {
       totalForSubject: forSubject.length,
       totalMatched: matched.length,
-      withMarkSchemeCount: matched.filter((q) => Boolean(q.ms_image_path)).length,
+      withMarkSchemeCount: matched.filter((q) => Boolean(q.ms_image_path || q.answer)).length,
       availableTopics,
       topicCounts,
     };

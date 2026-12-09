@@ -526,6 +526,8 @@ if ($sourceMode === 'none') {
     }
 }
 
+$allQuestions = hydrate_questions_with_mcq_answers_php($allQuestions);
+
 if ($sourceMode === 'none') {
     send_json(200, [
         'questions' => [],
@@ -562,7 +564,7 @@ foreach ($componentQuestions as $q) {
     $t = trim((string) ($q['topic'] ?? ''));
     if ($t !== '') {
         $topicCounts[$t] = ($topicCounts[$t] ?? 0) + 1;
-        if (!empty($q['ms_image_path'])) {
+        if (!empty($q['ms_image_path']) || is_valid_mcq_option_php($q['answer'] ?? null)) {
             $topicMsCounts[$t] = ($topicMsCounts[$t] ?? 0) + 1;
         }
     }
@@ -580,7 +582,7 @@ usort($availableTopics, static function (string $a, string $b): int {
 $filtered = filter_questions_php($allQuestions, $subjectCode, $component, $topicsFilter, $allowedComponents);
 $withMsCount = 0;
 foreach ($filtered as $q) {
-    if (is_array($q) && !empty($q['ms_image_path'])) {
+    if (is_array($q) && (!empty($q['ms_image_path']) || is_valid_mcq_option_php($q['answer'] ?? null))) {
         $withMsCount++;
     }
 }

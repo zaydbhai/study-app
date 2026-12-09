@@ -16,6 +16,7 @@ import {
 import type { AccountProfile, ColorMode } from '../types/portal';
 import { apiFetch, setCsrfToken } from '../utils/api';
 import { BrandMark } from './BrandMark';
+import type { LegalSection } from './LegalModals';
 
 interface GoogleCredentialResponse {
   credential?: string;
@@ -62,6 +63,7 @@ interface AuthScreenProps {
   resetToken: string | null;
   onClearResetToken: () => void;
   googleClientId: string;
+  onOpenLegal?: (section: LegalSection) => void;
 }
 
 interface PendingVerificationState {
@@ -107,6 +109,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   resetToken,
   onClearResetToken,
   googleClientId,
+  onOpenLegal,
 }) => {
   const [mode, setMode] = useState<AuthMode>('login');
   const [name, setName] = useState('');
@@ -1109,6 +1112,26 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                 </form>
               </>
             )}
+
+            <p className="mt-5 pt-4 border-t border-stone-200 dark:border-stone-800 text-[11px] text-center text-stone-500 dark:text-stone-400 leading-relaxed">
+              By continuing, you agree to our{' '}
+              <button
+                type="button"
+                onClick={() => onOpenLegal?.('terms')}
+                className="text-[var(--accent-ink)] hover:underline font-medium cursor-pointer"
+              >
+                Terms &amp; Conditions
+              </button>{' '}
+              and{' '}
+              <button
+                type="button"
+                onClick={() => onOpenLegal?.('privacy')}
+                className="text-[var(--accent-ink)] hover:underline font-medium cursor-pointer"
+              >
+                Cookies &amp; Privacy Policy
+              </button>
+              .
+            </p>
           </div>
         </div>
       </div>

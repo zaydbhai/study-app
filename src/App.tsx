@@ -11,6 +11,7 @@ import {
   type LogScoreMetadata,
 } from './components/Modals';
 import { OnboardingTour } from './components/OnboardingTour';
+import { CookieBanner, TermsModal, type LegalSection } from './components/LegalModals';
 import { PortalHeader } from './components/PortalHeader';
 import { SplitSolverModal } from './components/SplitSolverModal';
 import { AccountTab } from './components/tabs/AccountTab';
@@ -116,6 +117,8 @@ export default function App() {
   const elapsedStudySecRef = useRef(0);
   const didBootstrapRef = useRef(false);
   const [toast, setToast] = useState<string | null>(null);
+  const [legalModal, setLegalModal] = useState<LegalSection | null>(null);
+  const [cookieBannerForced, setCookieBannerForced] = useState(false);
   const [scrollState, setScrollState] = useState({
     canScrollUp: false,
     canScrollDown: false,
@@ -718,18 +721,31 @@ export default function App() {
 
   if (!authenticated || !account) {
     return (
-      <AuthScreen
-        onSuccess={handleLoginSuccess}
-        colorMode={preLoginColorMode}
-        onToggleColorMode={handleTogglePreLoginColorMode}
-        verifyingToken={verifyingToken}
-        verifyError={verifyError}
-        onClearVerifyError={() => setVerifyError('')}
-        onVerifyToken={handleVerifyEmailToken}
-        resetToken={resetToken}
-        onClearResetToken={() => setResetToken(null)}
-        googleClientId={googleClientId}
-      />
+      <>
+        <AuthScreen
+          onSuccess={handleLoginSuccess}
+          colorMode={preLoginColorMode}
+          onToggleColorMode={handleTogglePreLoginColorMode}
+          verifyingToken={verifyingToken}
+          verifyError={verifyError}
+          onClearVerifyError={() => setVerifyError('')}
+          onVerifyToken={handleVerifyEmailToken}
+          resetToken={resetToken}
+          onClearResetToken={() => setResetToken(null)}
+          googleClientId={googleClientId}
+          onOpenLegal={(section) => setLegalModal(section)}
+        />
+        <TermsModal
+          open={legalModal !== null}
+          initialSection={legalModal || 'terms'}
+          onClose={() => setLegalModal(null)}
+        />
+        <CookieBanner
+          forceOpen={cookieBannerForced}
+          onDismissForce={() => setCookieBannerForced(false)}
+          onOpenLegal={(section) => setLegalModal(section)}
+        />
+      </>
     );
   }
 
@@ -960,8 +976,39 @@ export default function App() {
             onReplayTour={() => setTourOpen(true)}
             onLogout={resetToAuth}
             onNotify={notify}
+            onOpenLegal={(section) => setLegalModal(section)}
+            onOpenCookiePrefs={() => setCookieBannerForced(true)}
           />
           )}
+
+          <footer className="pt-6 pb-2 border-t border-stone-200/80 dark:border-stone-800/80 flex flex-wrap items-center justify-between gap-2 text-[11px] text-stone-500 dark:text-stone-400 no-print">
+            <span>A-Level Desk · Independent CAIE Revision Workspace</span>
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={() => setLegalModal('terms')}
+                className="hover:text-[var(--accent-ink)] hover:underline cursor-pointer"
+              >
+                Terms &amp; Conditions
+              </button>
+              <span aria-hidden="true">·</span>
+              <button
+                type="button"
+                onClick={() => setLegalModal('privacy')}
+                className="hover:text-[var(--accent-ink)] hover:underline cursor-pointer"
+              >
+                Cookies &amp; Privacy
+              </button>
+              <span aria-hidden="true">·</span>
+              <button
+                type="button"
+                onClick={() => setCookieBannerForced(true)}
+                className="hover:text-[var(--accent-ink)] hover:underline cursor-pointer"
+              >
+                Cookie Preferences
+              </button>
+            </div>
+          </footer>
         </main>
       </div>
 
@@ -1086,6 +1133,18 @@ export default function App() {
           }
           setLogModalPaper(null);
         }}
+      />
+
+      <TermsModal
+        open={legalModal !== null}
+        initialSection={legalModal || 'terms'}
+        onClose={() => setLegalModal(null)}
+      />
+
+      <CookieBanner
+        forceOpen={cookieBannerForced}
+        onDismissForce={() => setCookieBannerForced(false)}
+        onOpenLegal={(section) => setLegalModal(section)}
       />
     </div>
   );

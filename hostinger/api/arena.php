@@ -77,7 +77,7 @@ function load_questions_for_arena_php(): array
         $raw = @file_get_contents($candidate);
         $parsed = is_string($raw) ? json_decode($raw, true) : null;
         if (is_array($parsed) && !arena_is_sample_only($parsed)) {
-            return $parsed;
+            return hydrate_questions_with_mcq_answers_php($parsed);
         }
     }
 

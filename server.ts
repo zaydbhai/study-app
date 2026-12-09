@@ -9,6 +9,7 @@ import arenaHandler from './api/arena';
 import authHandler from './api/auth';
 import dataHandler from './api/data';
 import imageHandler from './api/image';
+import mcqAnswersHandler from './api/mcq-answers';
 import openStudyHandler from './api/open-study';
 import papersHandler from './api/papers';
 import pdfHandler from './api/pdf';
@@ -49,6 +50,7 @@ async function startServer() {
   app.get('/api/papers', (req, res) => runHandler(papersHandler, req, res));
   app.get('/api/image', (req, res) => runHandler(imageHandler, req, res));
   app.get('/api/pdf', (req, res) => runHandler(pdfHandler, req, res));
+  app.get('/api/mcq-answers', (req, res) => runHandler(mcqAnswersHandler, req, res));
 
   if (process.env.NODE_ENV !== 'production') {
     const vite = await createViteServer({

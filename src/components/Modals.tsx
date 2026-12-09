@@ -499,12 +499,14 @@ interface McqSolverModalProps {
   onSaveScore: (score: number, total: number, paperName: string) => void;
 }
 
-function resolveAnswerKey(paperKey: string): string[] {
-  const found = MCQ_DATABASE[paperKey];
-  if (found) return found;
-  const qCount = /^(9708|9706)_/.test(paperKey) ? 30 : 40;
-  const pattern = ['A', 'B', 'C', 'D'];
-  return Array.from({ length: qCount }, (_, i) => pattern[(i + paperKey.length) % 4]);
+function mergeAnswerArrays(primary: string[] | null, fallback: string[] | null): string[] | null {
+  if (primary && primary.length > 0 && fallback && fallback.length > 0) {
+    const len = Math.max(primary.length, fallback.length);
+    return Array.from({ length: len }, (_, idx) => primary[idx] || fallback[idx] || '');
+  }
+  if (primary && primary.length > 0) return primary;
+  if (fallback && fallback.length > 0) return fallback;
+  return null;
 }
 
 export const McqSolverModal: React.FC<McqSolverModalProps> = ({
@@ -518,6 +520,8 @@ export const McqSolverModal: React.FC<McqSolverModalProps> = ({
   const [answers, setAnswers] = useState<Record<number, string>>({});
   const [submitted, setSubmitted] = useState(false);
   const [score, setScore] = useState<number | null>(null);
+  const [serverAnswers, setServerAnswers] = useState<string[] | null>(null);
+  const [keyLoading, setKeyLoading] = useState(false);
 
   // Side-by-side PDF state
   const [resolvedQpPath, setResolvedQpPath] = useState<string | null>(pdfPath);
@@ -534,6 +538,7 @@ export const McqSolverModal: React.FC<McqSolverModalProps> = ({
     setAnswers({});
     setSubmitted(false);
     setScore(null);
+    setServerAnswers(null);
     setResolvedQpPath(pdfPath || null);
     setResolvedMsPath(msPath || null);
     setDocTab(pdfPath ? 'qp' : msPath ? 'ms' : 'qp');
@@ -542,6 +547,30 @@ export const McqSolverModal: React.FC<McqSolverModalProps> = ({
     setPdfZoom(100);
     setPdfError('');
   }, [msPath, paperKey, pdfPath]);
+
+  // Fetch paper MCQ answer key from consolidated data/mcq_answers.json via /api/mcq-answers
+  useEffect(() => {
+    if (!paperKey) return;
+    let cancelled = false;
+    setKeyLoading(true);
+    apiFetch(`/api/mcq-answers?paper_key=${encodeURIComponent(paperKey)}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { found?: boolean; answers?: string[] } | null) => {
+        if (cancelled) return;
+        if (data?.found && Array.isArray(data.answers) && data.answers.length > 0) {
+          setServerAnswers(data.answers);
+        }
+      })
+      .catch(() => {
+        // Fallback to static MCQ_DATABASE when available
+      })
+      .finally(() => {
+        if (!cancelled) setKeyLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [paperKey]);
 
   // Lookup companion QP/MS automatically if opened without pdfPath (e.g. from Files view on an MS row)
   useEffect(() => {
@@ -639,24 +668,39 @@ export const McqSolverModal: React.FC<McqSolverModalProps> = ({
 
   if (!paperKey) return null;
 
-  const correctAnswers = resolveAnswerKey(paperKey);
+  const mergedKey = mergeAnswerArrays(serverAnswers, MCQ_DATABASE[paperKey] ?? null);
+  const hasVerifiedKey = Boolean(mergedKey && mergedKey.some((opt) => Boolean(opt)));
+  const defaultQuestionCount = /^(9708|9706)_/.test(paperKey) ? 30 : 40;
+  const sheetRows = mergedKey ?? Array.from({ length: defaultQuestionCount }, () => '');
+
   const answeredCount = Object.keys(answers).length;
   const hasAnyPdf = Boolean(resolvedQpPath || resolvedMsPath);
   const splitActive = hasAnyPdf && showPaper;
 
   const handleGrade = () => {
     if (submitted) return;
+    if (!hasVerifiedKey) {
+      setSubmitted(true);
+      if (resolvedMsPath) {
+        setDocTab('ms');
+      }
+      return;
+    }
     let totalCorrect = 0;
-    correctAnswers.forEach((ans, idx) => {
+    let gradableTotal = 0;
+    sheetRows.forEach((ans, idx) => {
+      if (!ans) return;
+      gradableTotal += 1;
       if (answers[idx + 1] === ans) totalCorrect += 1;
     });
+    const finalTotal = gradableTotal || sheetRows.length;
     setScore(totalCorrect);
     setSubmitted(true);
-    onSaveScore(totalCorrect, correctAnswers.length, paperName);
+    onSaveScore(totalCorrect, finalTotal, paperName);
   };
 
   const percentage =
-    score !== null ? Math.round((score / correctAnswers.length) * 100) : null;
+    score !== null ? Math.round((score / sheetRows.length) * 100) : null;
 
   return (
     <div className="fixed inset-0 bg-stone-950/75 backdrop-blur-sm z-50 flex items-center justify-center p-2 sm:p-4">
@@ -672,7 +716,12 @@ export const McqSolverModal: React.FC<McqSolverModalProps> = ({
               Interactive Solver: {paperName}
             </h3>
             <p className="text-[11px] text-stone-500 dark:text-stone-400">
-              {answeredCount}/{correctAnswers.length} answered · Select answers for Q1–Q{correctAnswers.length} and submit to auto-grade.
+              {answeredCount}/{sheetRows.length} answered ·{' '}
+              {keyLoading
+                ? 'Loading MCQ answer key...'
+                : hasVerifiedKey
+                  ? `Select answers for Q1–Q${sheetRows.length} and submit to auto-grade.`
+                  : 'Answer key not yet in mcq_answers.json — fill choices & check Mark Scheme PDF.'}
             </p>
           </div>
 
@@ -721,7 +770,7 @@ export const McqSolverModal: React.FC<McqSolverModalProps> = ({
                   : 'bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 text-stone-700 dark:text-stone-300'
               }`}
             >
-              Answer Sheet ({answeredCount}/{correctAnswers.length})
+              Answer Sheet ({answeredCount}/{sheetRows.length})
             </button>
           </div>
         )}
@@ -835,9 +884,10 @@ export const McqSolverModal: React.FC<McqSolverModalProps> = ({
             } flex-col min-h-0`}
           >
             <div className="flex-1 overflow-y-auto divide-y divide-stone-200 dark:divide-stone-800 px-4 sm:px-5">
-              {correctAnswers.map((correctOpt, idx) => {
+              {sheetRows.map((correctOpt, idx) => {
                 const qNum = idx + 1;
                 const userOpt = answers[qNum];
+                const hasOptKey = Boolean(correctOpt);
                 return (
                   <div
                     key={qNum}
@@ -849,14 +899,14 @@ export const McqSolverModal: React.FC<McqSolverModalProps> = ({
                     <div className="flex items-center gap-1.5 sm:gap-2">
                       {(['A', 'B', 'C', 'D'] as const).map((opt) => {
                         const isSelected = userOpt === opt;
-                        const isCorrectOpt = correctOpt === opt;
+                        const isCorrectOpt = hasOptKey && correctOpt === opt;
 
                         let btnStyle =
                           'border-stone-300 dark:border-stone-700 bg-[#FAF8F4] dark:bg-[#0D1015] text-stone-700 dark:text-stone-300 hover:border-[var(--accent-solid)]';
-                        if (!submitted && isSelected) {
+                        if ((!submitted || !hasOptKey) && isSelected) {
                           btnStyle =
                             'bg-[var(--accent-solid)] text-[var(--accent-fg)] border-transparent';
-                        } else if (submitted) {
+                        } else if (submitted && hasOptKey) {
                           if (isCorrectOpt) {
                             btnStyle = isSelected
                               ? 'bg-emerald-600 text-white border-emerald-600'
@@ -882,14 +932,22 @@ export const McqSolverModal: React.FC<McqSolverModalProps> = ({
                     {submitted && (
                       <span
                         className={`text-[11px] font-mono font-medium min-w-[58px] text-right ${
-                          userOpt === correctOpt
-                            ? 'text-emerald-700 dark:text-emerald-400'
-                            : userOpt
-                              ? 'text-rose-700 dark:text-rose-400'
-                              : 'text-stone-500'
+                          !hasOptKey
+                            ? 'text-stone-500'
+                            : userOpt === correctOpt
+                              ? 'text-emerald-700 dark:text-emerald-400'
+                              : userOpt
+                                ? 'text-rose-700 dark:text-rose-400'
+                                : 'text-stone-500'
                         }`}
                       >
-                        {userOpt === correctOpt ? 'Correct' : `Ans: ${correctOpt}`}
+                        {!hasOptKey
+                          ? userOpt
+                            ? `Picked: ${userOpt}`
+                            : 'Skipped'
+                          : userOpt === correctOpt
+                            ? 'Correct'
+                            : `Ans: ${correctOpt}`}
                       </span>
                     )}
                   </div>
@@ -900,8 +958,8 @@ export const McqSolverModal: React.FC<McqSolverModalProps> = ({
             <div className="px-4 sm:px-5 py-3 border-t border-stone-200 dark:border-stone-800 bg-[#FAF8F4] dark:bg-[#101318] flex justify-between items-center gap-3 shrink-0">
               <div className="text-xs font-mono tabular-nums font-bold text-stone-900 dark:text-stone-100">
                 {score !== null
-                  ? `Score: ${score}/${correctAnswers.length} (${percentage}%)`
-                  : `${answeredCount}/${correctAnswers.length} filled`}
+                  ? `Score: ${score}/${sheetRows.length} (${percentage}%)`
+                  : `${answeredCount}/${sheetRows.length} filled`}
               </div>
               <div className="flex items-center gap-2">
                 <button
@@ -917,7 +975,7 @@ export const McqSolverModal: React.FC<McqSolverModalProps> = ({
                     onClick={handleGrade}
                     className="px-4 py-2 bg-[var(--accent-solid)] text-[var(--accent-fg)] text-xs font-semibold rounded-lg cursor-pointer"
                   >
-                    Submit &amp; Grade
+                    {hasVerifiedKey ? 'Submit & Grade' : 'Lock Choices'}
                   </button>
                 )}
               </div>

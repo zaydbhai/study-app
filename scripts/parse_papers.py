@@ -4,26 +4,38 @@ Cambridge A-Level Past Paper Question & Mark Scheme Parser
 ==========================================================
 Recursively scans a directory of Cambridge International A-Level PDFs
 (both pre-2010 1-digit papers like 9709_s07_qp_1.pdf and modern 2-digit
-variants like 9709_s21_qp_12.pdf), crops clean PNG screenshots for every
-question and mark scheme into:
-  - <out-resources>/questions/q_<id>.png
-  - <out-resources>/mark_schemes/ms_<id>.png
-extracts MCQ answer keys for Paper 1 MCQ papers, and merges everything
-non-destructively into data/questions.json (preserving existing Gemini
-topic classifications).
+variants like 9709_s21_qp_12.pdf), crops clean PNG screenshots for:
+  - <out-resources>/questions/q_<id>.png          (all papers)
+  - <out-resources>/mark_schemes/ms_<id>.png      (theory/written papers only)
+Extracts MCQ answer keys into a consolidated JSON file (data/mcq_answers.json)
+without generating per-question MCQ mark-scheme PNGs, and merges everything
+non-destructively into data/questions.json (preserving existing Gemini topic tags).
 """
 
 from __future__ import annotations
 
+import os
+
+# Cap native C/BLAS/OpenMP worker threads before importing imaging libraries.
+for _thread_env in (
+    "OMP_NUM_THREADS",
+    "OPENBLAS_NUM_THREADS",
+    "MKL_NUM_THREADS",
+    "NUMEXPR_NUM_THREADS",
+    "VECLIB_MAXIMUM_THREADS",
+):
+    os.environ.setdefault(_thread_env, "1")
+
 import argparse
 import json
-import os
 import re
 import sys
 import tempfile
+import time
 from collections import Counter
-from concurrent.futures import ProcessPoolExecutor, as_completed
+from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional
 
@@ -326,6 +338,17 @@ def render_page_slice(
     return img
 
 
+_LUT_CACHE: dict[int, list[int]] = {}
+
+
+def _get_ink_lut(white_thresh: int) -> list[int]:
+    lut = _LUT_CACHE.get(white_thresh)
+    if lut is None:
+        lut = [255 if v < white_thresh else 0 for v in range(256)]
+        _LUT_CACHE[white_thresh] = lut
+    return lut
+
+
 def trim_vertical_whitespace(img: Any, pad_px: int = 12, white_thresh: int = 247) -> Optional[Any]:
     if img is None:
         return None
@@ -334,30 +357,14 @@ def trim_vertical_whitespace(img: Any, pad_px: int = 12, white_thresh: int = 247
     if w == 0 or h == 0:
         return None
 
-    # Find rows containing any non-white pixel
-    px = gray.load()
-    top = None
-    bottom = None
-    for y in range(h):
-        row_has_ink = False
-        for x in range(0, w, 2):  # step=2 for speed; fine text/dots always wider than 2px
-            if px[x, y] < white_thresh:
-                row_has_ink = True
-                break
-        if not row_has_ink:
-            for x in range(1, w, 2):
-                if px[x, y] < white_thresh:
-                    row_has_ink = True
-                    break
-        if row_has_ink:
-            if top is None:
-                top = y
-            bottom = y
-
-    if top is None or bottom is None:
+    # C-level LUT threshold + bounding box scan (avoids pure-Python pixel loops)
+    bbox = gray.point(_get_ink_lut(white_thresh)).getbbox()
+    if bbox is None:
         return None
+    _, top, _, bottom_excl = bbox
+
     crop_top = max(0, top - pad_px)
-    crop_bottom = min(h, bottom + pad_px + 1)
+    crop_bottom = min(h, bottom_excl + pad_px)
     if crop_bottom - crop_top < 8:
         return None
     return img.crop((0, crop_top, w, crop_bottom))
@@ -627,7 +634,7 @@ def crop_questions_from_qp(
         final_img = stitch_vertical_images(slices)
         if final_img is not None:
             out_path.parent.mkdir(parents=True, exist_ok=True)
-            final_img.save(out_path, format="PNG", optimize=True)
+            final_img.save(out_path, format="PNG", compress_level=4)
             saved[b.question_no] = out_path
 
     return saved
@@ -898,36 +905,32 @@ def crop_ms_from_doc(
     out_dir: Path,
     dpi: int,
     overwrite: bool,
-) -> tuple[dict[int, Path], dict[int, str], list[QuestionBoundary], str]:
+    prune_mcq_images: bool = False,
+) -> tuple[dict[int, Path], dict[int, str], list[QuestionBoundary], str, int]:
     """
     Processes a Mark Scheme PDF (auto-detecting MCQ vs Theory).
-    Returns: (saved_paths_by_q, mcq_answers_by_q, boundaries, mode)
+    For MCQ mark schemes, ONLY text answer keys are extracted (no per-question
+    PNG screenshots are rendered or saved).
+    Returns: (saved_paths_by_q, mcq_answers_by_q, boundaries, mode, pruned_mcq_count)
     """
     mcq_map = detect_mcq_mark_scheme(doc)
     if mcq_map:
-        saved: dict[int, Path] = {}
-        answers: dict[int, str] = {}
-        page_masks: dict[int, list[tuple[float, float, float, float]]] = {}
-        for q_no, info in mcq_map.items():
-            answers[q_no] = info["answer"]
-            out_path = out_dir / f"ms_{paper_code}_{q_no}.png"
-            if out_path.exists() and not overwrite:
-                saved[q_no] = out_path
-                continue
-            p_idx = info["page_idx"]
-            if p_idx not in page_masks:
-                page_masks[p_idx] = compute_mask_rects_for_page(doc[p_idx], extract_page_spans(doc[p_idx]))
-            im = render_page_slice(doc[p_idx], info["crop"], dpi, page_masks[p_idx])
-            trimmed = trim_vertical_whitespace(im, pad_px=10)
-            if trimmed is not None:
-                out_path.parent.mkdir(parents=True, exist_ok=True)
-                trimmed.save(out_path, format="PNG", optimize=True)
-                saved[q_no] = out_path
-        return saved, answers, [], "mcq"
+        answers: dict[int, str] = {q_no: info["answer"] for q_no, info in mcq_map.items()}
+        pruned_count = 0
+        if prune_mcq_images and out_dir.exists():
+            for q_no in range(1, 46):
+                stale_png = out_dir / f"ms_{paper_code}_{q_no}.png"
+                if stale_png.exists():
+                    try:
+                        stale_png.unlink()
+                        pruned_count += 1
+                    except OSError:
+                        pass
+        return {}, answers, [], "mcq", pruned_count
 
     boundaries, page_info = extract_ms_theory_boundaries(doc)
     if not boundaries:
-        return {}, {}, [], "theory_empty"
+        return {}, {}, [], "theory_empty", 0
 
     last_valid_page = max((idx for idx, info in page_info.items() if not info["skip"]), default=len(doc) - 1)
     saved = {}
@@ -965,10 +968,10 @@ def crop_ms_from_doc(
         final_img = stitch_vertical_images(slices)
         if final_img is not None:
             out_path.parent.mkdir(parents=True, exist_ok=True)
-            final_img.save(out_path, format="PNG", optimize=True)
+            final_img.save(out_path, format="PNG", compress_level=4)
             saved[b.question_no] = out_path
 
-    return saved, {}, boundaries, "theory"
+    return saved, {}, boundaries, "theory", 0
 
 
 # ---------------------------------------------------------------------------
@@ -976,13 +979,24 @@ def crop_ms_from_doc(
 # ---------------------------------------------------------------------------
 
 
+def _init_worker(nice_level: int) -> None:
+    if nice_level > 0 and hasattr(os, "nice"):
+        try:
+            os.nice(nice_level)
+        except OSError:
+            pass
+
+
 def process_single_pair(
     pair: PaperPair,
     out_resources: Path,
     dpi: int,
     overwrite: bool,
+    prune_mcq_images: bool = False,
+    throttle_ratio: float = 0.0,
 ) -> dict[str, Any]:
     ensure_imaging_deps()
+    t0 = time.monotonic()
     q_dir = out_resources / "questions"
     ms_dir = out_resources / "mark_schemes"
 
@@ -990,6 +1004,7 @@ def process_single_pair(
     ms_saved: dict[int, Path] = {}
     mcq_answers: dict[int, str] = {}
     ms_mode = "none"
+    pruned_mcq_count = 0
     errors: list[str] = []
 
     if pair.qp_path and pair.qp_path.exists():
@@ -1005,8 +1020,13 @@ def process_single_pair(
     if pair.ms_path and pair.ms_path.exists():
         try:
             with fitz.open(pair.ms_path) as doc:
-                ms_saved, mcq_answers, _, ms_mode = crop_ms_from_doc(
-                    doc, pair.paper_code, ms_dir, dpi, overwrite
+                ms_saved, mcq_answers, _, ms_mode, pruned_mcq_count = crop_ms_from_doc(
+                    doc,
+                    pair.paper_code,
+                    ms_dir,
+                    dpi,
+                    overwrite,
+                    prune_mcq_images=prune_mcq_images,
                 )
         except Exception as exc:
             errors.append(f"MS error ({pair.ms_path.name}): {exc}")
@@ -1031,10 +1051,11 @@ def process_single_pair(
             rec["variant"] = pair.variant
         if q_no in qp_saved:
             rec["q_image_path"] = f"resources/Alevel/questions/{qp_saved[q_no].name}"
-        if q_no in ms_saved:
+        if q_no in ms_saved and ms_mode != "mcq":
             rec["ms_image_path"] = f"resources/Alevel/mark_schemes/{ms_saved[q_no].name}"
         if q_no in mcq_answers:
             rec["answer"] = mcq_answers[q_no]
+            rec["answer_status"] = "verified"
         records.append(rec)
 
     qp_set = set(qp_saved.keys())
@@ -1048,12 +1069,27 @@ def process_single_pair(
             "ms_mode": ms_mode,
         }
 
+    # Duty-cycle yield so worker cores do not stay pegged at 100% utilization
+    if throttle_ratio > 0:
+        elapsed = time.monotonic() - t0
+        sleep_sec = min(0.35, elapsed * throttle_ratio)
+        if sleep_sec >= 0.005:
+            time.sleep(sleep_sec)
+
+    mcq_paper_answers = (
+        {str(q_no): ans for q_no, ans in sorted(mcq_answers.items())}
+        if mcq_answers
+        else {}
+    )
+
     return {
         "paper_code": pair.paper_code,
         "qp_count": len(qp_saved),
         "ms_count": len(ms_saved),
         "mcq_count": len(mcq_answers),
+        "pruned_mcq_count": pruned_mcq_count,
         "ms_mode": ms_mode,
+        "mcq_paper_answers": mcq_paper_answers,
         "records": records,
         "mismatch": mismatch,
         "errors": errors,
@@ -1102,6 +1138,9 @@ def merge_questions_json(out_json: Path, new_records: list[dict[str, Any]]) -> d
             )
 
             merged = {**cur, **rec}
+            # MCQ items no longer use per-question MS PNGs
+            if rec.get("answer") and "ms_image_path" not in rec:
+                merged.pop("ms_image_path", None)
             merged["topic"] = preserved_topic
             merged["tag_source"] = preserved_source
             by_id[qid] = merged
@@ -1126,6 +1165,99 @@ def merge_questions_json(out_json: Path, new_records: list[dict[str, Any]]) -> d
     return {"total": len(final_list), "added": added, "updated": updated}
 
 
+def merge_mcq_answers_json(
+    out_mcq_json: Path,
+    new_mcq_papers: dict[str, dict[str, str]],
+) -> dict[str, int]:
+    """
+    Merges MCQ paper answer keys into a consolidated JSON file:
+    {
+      "version": 1,
+      "updatedAt": "...",
+      "paperCount": N,
+      "answerCount": M,
+      "papers": {
+        "9701_s24_11": { "1": "C", "2": "C", ... }
+      }
+    }
+    """
+    papers: dict[str, dict[str, str]] = {}
+    if out_mcq_json.exists():
+        try:
+            loaded = json.loads(out_mcq_json.read_text(encoding="utf-8"))
+            raw_papers = (
+                loaded.get("papers")
+                if isinstance(loaded, dict) and isinstance(loaded.get("papers"), dict)
+                else loaded
+                if isinstance(loaded, dict)
+                else {}
+            )
+            for p_code, p_map in raw_papers.items():
+                if not isinstance(p_code, str) or not isinstance(p_map, dict):
+                    continue
+                clean_map: dict[str, str] = {}
+                for k, v in p_map.items():
+                    ans = str(v).strip().upper()
+                    if str(k).isdigit() and ans in ("A", "B", "C", "D"):
+                        clean_map[str(int(str(k)))] = ans
+                if clean_map:
+                    papers[p_code] = clean_map
+        except Exception:
+            papers = {}
+
+    added_papers = 0
+    updated_papers = 0
+    for paper_code, ans_map in sorted(new_mcq_papers.items()):
+        if not ans_map:
+            continue
+        clean_new = {
+            str(int(k)): str(v).strip().upper()
+            for k, v in ans_map.items()
+            if str(k).isdigit() and str(v).strip().upper() in ("A", "B", "C", "D")
+        }
+        if not clean_new:
+            continue
+        if paper_code in papers:
+            merged_p = {**papers[paper_code], **clean_new}
+            papers[paper_code] = dict(sorted(merged_p.items(), key=lambda kv: int(kv[0])))
+            updated_papers += 1
+        else:
+            papers[paper_code] = dict(sorted(clean_new.items(), key=lambda kv: int(kv[0])))
+            added_papers += 1
+
+    ordered_papers = {
+        p_code: dict(sorted(p_map.items(), key=lambda kv: int(kv[0])))
+        for p_code, p_map in sorted(papers.items())
+    }
+    total_answers = sum(len(v) for v in ordered_papers.values())
+
+    payload = {
+        "version": 1,
+        "updatedAt": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "paperCount": len(ordered_papers),
+        "answerCount": total_answers,
+        "papers": ordered_papers,
+    }
+
+    out_mcq_json.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=".mcq_answers_", suffix=".json", dir=str(out_mcq_json.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump(payload, fh, indent=2, ensure_ascii=False)
+        os.replace(tmp_name, out_mcq_json)
+    except Exception:
+        if os.path.exists(tmp_name):
+            os.unlink(tmp_name)
+        raise
+
+    return {
+        "papers": len(ordered_papers),
+        "answers": total_answers,
+        "papers_added": added_papers,
+        "papers_updated": updated_papers,
+    }
+
+
 def inspect_pdf(pdf_path: Path) -> None:
     ensure_imaging_deps()
     meta = parse_pdf_filename(pdf_path)
@@ -1136,7 +1268,7 @@ def inspect_pdf(pdf_path: Path) -> None:
         if meta and meta["doc_type"] == "ms":
             mcq = detect_mcq_mark_scheme(doc)
             if mcq:
-                print(f"Detected MCQ Mark Scheme ({len(mcq)} answers):")
+                print(f"Detected MCQ Mark Scheme ({len(mcq)} answers; JSON-only, no PNG screenshots):")
                 print(" ", {k: v["answer"] for k, v in mcq.items()})
                 return
             bounds, p_info = extract_ms_theory_boundaries(doc)
@@ -1188,6 +1320,12 @@ def main() -> None:
         help="Target questions.json path (merged non-destructively).",
     )
     parser.add_argument(
+        "--out-mcq-json",
+        type=Path,
+        default=Path("data/mcq_answers.json"),
+        help="Consolidated MCQ answer key JSON output path (merged non-destructively).",
+    )
+    parser.add_argument(
         "--report",
         type=Path,
         default=Path("data/parse-report.json"),
@@ -1200,14 +1338,32 @@ def main() -> None:
         help="Optional comma-separated subject codes (e.g. 9709,9702,9701,9618).",
     )
     parser.add_argument("--dpi", type=int, default=180, help="Rendering DPI (default: 180).")
+    default_workers = max(1, min(3, (os.cpu_count() or 2) // 3))
     parser.add_argument(
         "--workers",
         type=int,
-        default=max(1, min(8, (os.cpu_count() or 4) - 1)),
-        help="Parallel worker processes.",
+        default=default_workers,
+        help=f"Parallel worker processes (default: {default_workers}, capped to avoid 100%% CPU).",
+    )
+    parser.add_argument(
+        "--throttle",
+        type=float,
+        default=0.25,
+        help="Duty-cycle cooldown ratio per pair (default: 0.25 = pause 25%% of render time; 0 disables).",
+    )
+    parser.add_argument(
+        "--nice",
+        type=int,
+        default=12,
+        help="OS scheduling niceness for workers on Unix (default: 12).",
     )
     parser.add_argument("--limit", type=int, default=0, help="Process at most N paper pairs (0 = all).")
     parser.add_argument("--overwrite", action="store_true", help="Re-render existing PNGs.")
+    parser.add_argument(
+        "--prune-mcq-images",
+        action="store_true",
+        help="Delete any previously generated ms_<paper_code>_<q>.png screenshots for MCQ papers.",
+    )
     parser.add_argument("--dry-run", action="store_true", help="Scan & report PDF pairs without rendering.")
     parser.add_argument("--inspect", type=Path, default=None, help="Inspect boundaries of one PDF and exit.")
     args = parser.parse_args()
@@ -1252,38 +1408,106 @@ def main() -> None:
         return
 
     all_records: list[dict[str, Any]] = []
+    mcq_papers: dict[str, dict[str, str]] = {}
     mismatches: list[dict[str, Any]] = []
     all_errors: list[str] = []
     total_qp = 0
     total_ms = 0
     total_mcq = 0
+    total_pruned_mcq = 0
 
     workers = max(1, min(args.workers, len(pairs)))
-    print(f"Parsing with {workers} worker(s) at {args.dpi} DPI...")
+    throttle_ratio = max(0.0, float(args.throttle))
+    nice_level = max(0, int(args.nice))
+    print(
+        f"Parsing with {workers} worker(s) at {args.dpi} DPI "
+        f"(nice={nice_level}, throttle={throttle_ratio:.2f}; MCQ -> {args.out_mcq_json})..."
+    )
 
-    with ProcessPoolExecutor(max_workers=workers) as pool:
-        futures = {
-            pool.submit(process_single_pair, pair, args.out_resources, args.dpi, args.overwrite): pair
-            for pair in pairs
-        }
-        done_cnt = 0
-        for fut in as_completed(futures):
+    def _consume_result(res: dict[str, Any]) -> None:
+        nonlocal total_qp, total_ms, total_mcq, total_pruned_mcq
+        total_qp += res["qp_count"]
+        total_ms += res["ms_count"]
+        total_mcq += res["mcq_count"]
+        total_pruned_mcq += res.get("pruned_mcq_count", 0)
+        all_records.extend(res["records"])
+        if res.get("mcq_paper_answers"):
+            mcq_papers[res["paper_code"]] = res["mcq_paper_answers"]
+        if res["mismatch"]:
+            mismatches.append(res["mismatch"])
+        all_errors.extend(res["errors"])
+
+    done_cnt = 0
+    if workers == 1:
+        _init_worker(nice_level)
+        for pair in pairs:
             done_cnt += 1
-            res = fut.result()
-            total_qp += res["qp_count"]
-            total_ms += res["ms_count"]
-            total_mcq += res["mcq_count"]
-            all_records.extend(res["records"])
-            if res["mismatch"]:
-                mismatches.append(res["mismatch"])
-            all_errors.extend(res["errors"])
+            _consume_result(
+                process_single_pair(
+                    pair,
+                    args.out_resources,
+                    args.dpi,
+                    args.overwrite,
+                    prune_mcq_images=args.prune_mcq_images,
+                    throttle_ratio=throttle_ratio,
+                )
+            )
             if done_cnt % 25 == 0 or done_cnt == len(pairs):
                 print(
-                    f"  [{done_cnt}/{len(pairs)}] Qs={total_qp} MS={total_ms} MCQ_keys={total_mcq}",
+                    f"  [{done_cnt}/{len(pairs)}] Qs={total_qp} TheoryMS={total_ms} MCQ_keys={total_mcq}",
                     flush=True,
                 )
+    else:
+        max_in_flight = max(workers * 3, 6)
+        pair_iter = iter(pairs)
+        in_flight = set()
+        with ProcessPoolExecutor(
+            max_workers=workers,
+            initializer=_init_worker,
+            initargs=(nice_level,),
+        ) as pool:
+            for _ in range(max_in_flight):
+                nxt_pair = next(pair_iter, None)
+                if nxt_pair is None:
+                    break
+                in_flight.add(
+                    pool.submit(
+                        process_single_pair,
+                        nxt_pair,
+                        args.out_resources,
+                        args.dpi,
+                        args.overwrite,
+                        args.prune_mcq_images,
+                        throttle_ratio,
+                    )
+                )
+
+            while in_flight:
+                done_set, in_flight = wait(in_flight, return_when=FIRST_COMPLETED)
+                for fut in done_set:
+                    done_cnt += 1
+                    _consume_result(fut.result())
+                    if done_cnt % 25 == 0 or done_cnt == len(pairs):
+                        print(
+                            f"  [{done_cnt}/{len(pairs)}] Qs={total_qp} TheoryMS={total_ms} MCQ_keys={total_mcq}",
+                            flush=True,
+                        )
+                    nxt_pair = next(pair_iter, None)
+                    if nxt_pair is not None:
+                        in_flight.add(
+                            pool.submit(
+                                process_single_pair,
+                                nxt_pair,
+                                args.out_resources,
+                                args.dpi,
+                                args.overwrite,
+                                args.prune_mcq_images,
+                                throttle_ratio,
+                            )
+                        )
 
     merge_stats = merge_questions_json(args.out_json, all_records)
+    mcq_merge_stats = merge_mcq_answers_json(args.out_mcq_json, mcq_papers)
     report = {
         "input_dir": str(args.input),
         "paper_codes_total": len(pairs),
@@ -1293,7 +1517,9 @@ def main() -> None:
         "qp_images": total_qp,
         "ms_images": total_ms,
         "mcq_keys": total_mcq,
+        "pruned_mcq_images": total_pruned_mcq,
         "json_merge": merge_stats,
+        "mcq_json_merge": mcq_merge_stats,
         "mismatches_count": len(mismatches),
         "mismatches": mismatches[:200],
         "errors_count": len(all_errors),
@@ -1303,8 +1529,10 @@ def main() -> None:
     args.report.write_text(json.dumps(report, indent=2), encoding="utf-8")
 
     print(
-        f"\nDone! Questions={total_qp}, MarkSchemes={total_ms}, MCQ Keys={total_mcq}\n"
+        f"\nDone! Questions={total_qp}, TheoryMarkSchemes={total_ms}, MCQ Keys={total_mcq}\n"
         f"Merged {args.out_json}: total={merge_stats['total']} (added={merge_stats['added']}, updated={merge_stats['updated']})\n"
+        f"Merged {args.out_mcq_json}: papers={mcq_merge_stats['papers']}, answers={mcq_merge_stats['answers']} "
+        f"(added={mcq_merge_stats['papers_added']}, updated={mcq_merge_stats['papers_updated']})\n"
         f"Mismatches={len(mismatches)}, Errors={len(all_errors)} (see {args.report})"
     )
 

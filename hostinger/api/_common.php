@@ -1374,3 +1374,150 @@ function resolve_safe_resource_file(string $requestedPath, array $allowedExtensi
 
     return ['filepath' => $resolvedFile, 'mimeType' => $mimeMap[$ext]];
 }
+
+function is_valid_mcq_option_php($val): bool
+{
+    if (!is_string($val)) {
+        return false;
+    }
+    return in_array(strtoupper(trim($val)), ['A', 'B', 'C', 'D'], true);
+}
+
+function normalize_mcq_paper_key_php(string $rawKey): string
+{
+    $stem = preg_replace('/\.(pdf|png|jpe?g|webp)$/i', '', trim($rawKey)) ?? trim($rawKey);
+    $stem = preg_replace('/^(?:q|ms|m)_/i', '', $stem) ?? $stem;
+    if (preg_match('/^(\d{4})_([smwy]\d{2})(?:_(?:qp|ms))?_(\d{1,2})/i', $stem, $m) === 1) {
+        return $m[1] . '_' . strtolower($m[2]) . '_' . $m[3];
+    }
+    return strtolower($stem);
+}
+
+function list_candidate_mcq_answers_json_files_php(): array
+{
+    $root = get_app_root();
+    $parentRoot = dirname($root);
+    $parent2 = dirname($root, 2);
+    $configured = trim((string) get_config_value('MCQ_ANSWERS_JSON_PATH', ''));
+
+    $candidates = [];
+    if ($configured !== '') {
+        $candidates[] = ($configured[0] === '/') ? $configured : ($root . '/' . ltrim($configured, '/'));
+    }
+
+    foreach ([
+        $parentRoot . '/data/mcq_answers.json',
+        $parentRoot . '/mcq_answers.json',
+        $parent2 . '/almeharconstruction.com/public_html/data/mcq_answers.json',
+        $parent2 . '/almeharconstruction.com/public_html/mcq_answers.json',
+        $root . '/resources/mcq_answers.json',
+        $root . '/resources/Alevel/mcq_answers.json',
+        $root . '/data/mcq_answers.json',
+        $root . '/mcq_answers.json',
+    ] as $path) {
+        $candidates[] = $path;
+    }
+
+    foreach ([$parentRoot, $parent2] as $domainsBase) {
+        $matches = @glob($domainsBase . '/*/public_html');
+        if (is_array($matches)) {
+            foreach ($matches as $m) {
+                $candidates[] = $m . '/data/mcq_answers.json';
+                $candidates[] = $m . '/mcq_answers.json';
+            }
+        }
+    }
+
+    foreach (get_resource_search_bases_php() as $base) {
+        $candidates[] = $base . '/mcq_answers.json';
+        $candidates[] = $base . '/Alevel/mcq_answers.json';
+        $candidates[] = dirname($base) . '/mcq_answers.json';
+        $candidates[] = dirname($base) . '/data/mcq_answers.json';
+    }
+
+    return array_values(array_unique($candidates));
+}
+
+function load_mcq_answers_map_php(): array
+{
+    static $cached = null;
+    if (is_array($cached)) {
+        return $cached;
+    }
+
+    $papers = [];
+    foreach (list_candidate_mcq_answers_json_files_php() as $candidate) {
+        if (!@is_file($candidate)) {
+            continue;
+        }
+        $raw = @file_get_contents($candidate);
+        $parsed = is_string($raw) ? json_decode($raw, true) : null;
+        if (!is_array($parsed)) {
+            continue;
+        }
+
+        $rawPapers = (isset($parsed['papers']) && is_array($parsed['papers'])) ? $parsed['papers'] : $parsed;
+        foreach ($rawPapers as $rawCode => $entry) {
+            if (in_array((string) $rawCode, ['version', 'updatedAt', 'paperCount', 'answerCount'], true) || !is_array($entry)) {
+                continue;
+            }
+            $normCode = normalize_mcq_paper_key_php((string) $rawCode);
+            $cleanMap = [];
+            $isList = array_keys($entry) === range(0, count($entry) - 1);
+            if ($isList) {
+                foreach ($entry as $idx => $val) {
+                    $ans = strtoupper(trim((string) $val));
+                    if (in_array($ans, ['A', 'B', 'C', 'D'], true)) {
+                        $cleanMap[(string) ($idx + 1)] = $ans;
+                    }
+                }
+            } else {
+                foreach ($entry as $k => $val) {
+                    $kStr = trim((string) $k);
+                    $ans = strtoupper(trim((string) $val));
+                    if (preg_match('/^\d{1,2}$/', $kStr) === 1 && in_array($ans, ['A', 'B', 'C', 'D'], true)) {
+                        $cleanMap[(string) ((int) $kStr)] = $ans;
+                    }
+                }
+            }
+            if ($normCode !== '' && count($cleanMap) > 0) {
+                $papers[$normCode] = $cleanMap;
+            }
+        }
+        break;
+    }
+
+    $cached = $papers;
+    return $cached;
+}
+
+function hydrate_questions_with_mcq_answers_php(array $questions): array
+{
+    $mcqPapers = load_mcq_answers_map_php();
+    if (count($mcqPapers) === 0 || count($questions) === 0) {
+        return $questions;
+    }
+
+    foreach ($questions as $idx => $q) {
+        if (!is_array($q) || is_valid_mcq_option_php($q['answer'] ?? null)) {
+            continue;
+        }
+        $pCode = isset($q['paper_code']) ? normalize_mcq_paper_key_php((string) $q['paper_code']) : '';
+        $idStr = trim((string) ($q['id'] ?? ''));
+        $idMatch = [];
+        $hasIdMatch = preg_match('/^(.+?)_(\d{1,2})$/', $idStr, $idMatch) === 1;
+        $lookupCode = $pCode !== '' ? $pCode : ($hasIdMatch ? normalize_mcq_paper_key_php($idMatch[1]) : '');
+        $qNoRaw = isset($q['question_no']) ? trim((string) $q['question_no']) : ($hasIdMatch ? $idMatch[2] : '');
+        $qNo = preg_match('/^\d+$/', $qNoRaw) === 1 ? (string) ((int) $qNoRaw) : '';
+
+        if ($lookupCode !== '' && $qNo !== '' && isset($mcqPapers[$lookupCode][$qNo])) {
+            $questions[$idx]['answer'] = $mcqPapers[$lookupCode][$qNo];
+            if (empty($questions[$idx]['answer_status'])) {
+                $questions[$idx]['answer_status'] = 'verified';
+            }
+        }
+    }
+
+    return $questions;
+}
+

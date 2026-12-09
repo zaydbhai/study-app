@@ -9,7 +9,7 @@
     }
   },
   "rewrites": [
-    { "source": "/api/(auth|account|data|questions|papers|image|pdf|arena|open-study)", "destination": "/api/handler?route=$1" },
+    { "source": "/api/(auth|account|data|questions|papers|image|pdf|arena|open-study|mcq-answers)", "destination": "/api/handler?route=$1" },
     { "source": "/((?!api/|assets/).*)", "destination": "/index.html" }
   ]
 }

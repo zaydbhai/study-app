@@ -1,12 +1,15 @@
 import React, { useEffect, useState } from 'react';
 import {
   Check,
+  Cookie,
   Download,
+  FileText,
   KeyRound,
   LogOut,
   Moon,
   Palette,
   Save,
+  ShieldCheck,
   Sparkles,
   Sun,
   Trash2,
@@ -16,6 +19,7 @@ import {
 import { playSound } from '../../utils/sound';
 import { apiFetch, setCsrfToken } from '../../utils/api';
 import { SUBJECT_CATALOG } from '../../data/subjects';
+import type { LegalSection } from '../LegalModals';
 import type {
   AccentId,
   AccountPreferences,
@@ -44,6 +48,8 @@ interface AccountTabProps {
   onReplayTour?: () => void;
   onLogout: () => void;
   onNotify: (msg: string) => void;
+  onOpenLegal?: (section: LegalSection) => void;
+  onOpenCookiePrefs?: () => void;
 }
 
 const ACCENT_OPTIONS: Array<{ id: AccentId; label: string; swatch: string }> = [
@@ -66,6 +72,8 @@ export const AccountTab: React.FC<AccountTabProps> = ({
   onReplayTour,
   onLogout,
   onNotify,
+  onOpenLegal,
+  onOpenCookiePrefs,
 }) => {
   const [name, setName] = useState(account.name);
   const [email, setEmail] = useState(account.email);
@@ -1017,6 +1025,43 @@ export const AccountTab: React.FC<AccountTabProps> = ({
                 </div>
               </form>
             )}
+
+            <div className="pt-4 border-t border-stone-200 dark:border-stone-800 space-y-2.5">
+              <div>
+                <h4 className="text-xs font-semibold text-stone-900 dark:text-stone-100">
+                  Legal &amp; Cookie Preferences
+                </h4>
+                <p className="text-[11px] text-stone-500 dark:text-stone-400">
+                  Review platform terms or adjust your local cookie storage preference.
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => onOpenLegal?.('terms')}
+                  className="px-3 py-1.5 bg-[#FAF8F4] dark:bg-[#1B1F27] border border-stone-300 dark:border-stone-700 text-stone-800 dark:text-stone-200 text-xs font-medium rounded-lg inline-flex items-center gap-1.5 cursor-pointer hover:border-stone-400 dark:hover:border-stone-500"
+                >
+                  <FileText className="w-3.5 h-3.5" />
+                  <span>Terms &amp; Conditions</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onOpenLegal?.('privacy')}
+                  className="px-3 py-1.5 bg-[#FAF8F4] dark:bg-[#1B1F27] border border-stone-300 dark:border-stone-700 text-stone-800 dark:text-stone-200 text-xs font-medium rounded-lg inline-flex items-center gap-1.5 cursor-pointer hover:border-stone-400 dark:hover:border-stone-500"
+                >
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  <span>Cookies &amp; Privacy</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onOpenCookiePrefs?.()}
+                  className="px-3 py-1.5 bg-[#FAF8F4] dark:bg-[#1B1F27] border border-stone-300 dark:border-stone-700 text-stone-800 dark:text-stone-200 text-xs font-medium rounded-lg inline-flex items-center gap-1.5 cursor-pointer hover:border-stone-400 dark:hover:border-stone-500"
+                >
+                  <Cookie className="w-3.5 h-3.5" />
+                  <span>Cookie Preferences</span>
+                </button>
+              </div>
+            </div>
           </div>
           )}
         </div>

@@ -25,9 +25,20 @@ let cachedQuestionsDataset: {
   filePath: string | null;
   mtimeMs: number;
   size: number;
+  mcqFilePath: string | null;
+  mcqMtimeMs: number;
+  mcqSize: number;
   cachedAt: number;
   sourceMode: 'dataset' | 'directory_scan' | 'sample' | 'none';
   allQuestions: RawQuestionRecord[];
+} | null = null;
+
+let cachedMcqAnswersDataset: {
+  filePath: string | null;
+  mtimeMs: number;
+  size: number;
+  cachedAt: number;
+  papers: Record<string, Record<string, string>>;
 } | null = null;
 
 let cachedResourceRoots: {
@@ -93,6 +104,175 @@ export function findQuestionsFile(): string | null {
     }
   }
   return sampleFallback;
+}
+
+const VALID_MCQ_OPTIONS = new Set(['A', 'B', 'C', 'D']);
+
+function isValidMcqOption(val: unknown): boolean {
+  return typeof val === 'string' && VALID_MCQ_OPTIONS.has(val.trim().toUpperCase());
+}
+
+export function normalizeMcqPaperKey(rawKey: string): string {
+  const stem = rawKey
+    .trim()
+    .replace(/\.(pdf|png|jpe?g|webp)$/i, '')
+    .replace(/^(?:q|ms|m)_/i, '');
+  const stdMatch = /^(\d{4})_([smwy]\d{2})(?:_(?:qp|ms))?_(\d{1,2})/i.exec(stem);
+  if (stdMatch) {
+    return `${stdMatch[1]}_${stdMatch[2].toLowerCase()}_${stdMatch[3]}`;
+  }
+  return stem.toLowerCase();
+}
+
+function listCandidateMcqAnswersJsonFiles(): string[] {
+  const cwd = process.cwd();
+  const configured = process.env.MCQ_ANSWERS_JSON_PATH?.trim();
+  const candidates = [
+    configured ? path.resolve(cwd, configured) : '',
+    path.resolve(cwd, '../mcq_answers.json'),
+    path.resolve(cwd, '../data/mcq_answers.json'),
+    path.resolve(cwd, 'resources/mcq_answers.json'),
+    path.resolve(cwd, 'resources/Alevel/mcq_answers.json'),
+    path.resolve(cwd, 'data/mcq_answers.json'),
+    path.resolve(cwd, 'public/mcq_answers.json'),
+    path.resolve(cwd, 'mcq_answers.json'),
+  ].filter(Boolean);
+
+  for (const alevelRoot of getResourceAlevelRoots()) {
+    candidates.push(path.join(alevelRoot, 'mcq_answers.json'));
+    candidates.push(path.join(path.dirname(alevelRoot), 'mcq_answers.json'));
+    candidates.push(path.join(path.dirname(path.dirname(alevelRoot)), 'mcq_answers.json'));
+    candidates.push(path.join(path.dirname(path.dirname(alevelRoot)), 'data/mcq_answers.json'));
+  }
+
+  return Array.from(new Set(candidates));
+}
+
+function parseMcqPaperMapEntry(rawEntry: unknown): Record<string, string> {
+  const clean: Record<string, string> = {};
+  if (Array.isArray(rawEntry)) {
+    rawEntry.forEach((opt, idx) => {
+      const ans = String(opt ?? '').trim().toUpperCase();
+      if (VALID_MCQ_OPTIONS.has(ans)) {
+        clean[String(idx + 1)] = ans;
+      }
+    });
+    return clean;
+  }
+  if (rawEntry && typeof rawEntry === 'object') {
+    for (const [k, v] of Object.entries(rawEntry as Record<string, unknown>)) {
+      const qNumMatch = /^(\d{1,2})$/.exec(String(k).trim());
+      const ans = String(v ?? '').trim().toUpperCase();
+      if (qNumMatch && VALID_MCQ_OPTIONS.has(ans)) {
+        clean[String(Number(qNumMatch[1]))] = ans;
+      }
+    }
+  }
+  return clean;
+}
+
+export function loadMcqAnswersDataset(refresh = false): {
+  papers: Record<string, Record<string, string>>;
+  filePath: string | null;
+  mtimeMs: number;
+  size: number;
+} {
+  if (!refresh && cachedMcqAnswersDataset) {
+    if (cachedMcqAnswersDataset.filePath) {
+      try {
+        const stat = fs.statSync(cachedMcqAnswersDataset.filePath);
+        if (
+          stat.isFile() &&
+          stat.mtimeMs === cachedMcqAnswersDataset.mtimeMs &&
+          stat.size === cachedMcqAnswersDataset.size
+        ) {
+          return cachedMcqAnswersDataset;
+        }
+      } catch {
+        cachedMcqAnswersDataset = null;
+      }
+    } else if (Date.now() - cachedMcqAnswersDataset.cachedAt < MEMORY_ROOTS_CACHE_TTL_MS) {
+      return cachedMcqAnswersDataset;
+    }
+  }
+
+  let papers: Record<string, Record<string, string>> = {};
+  let loadedPath: string | null = null;
+  let loadedStat: { mtimeMs: number; size: number } | null = null;
+
+  for (const candidate of listCandidateMcqAnswersJsonFiles()) {
+    try {
+      const stat = fs.statSync(candidate);
+      if (!stat.isFile()) continue;
+      const parsed = JSON.parse(fs.readFileSync(candidate, 'utf8')) as unknown;
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) continue;
+
+      const rootObj = parsed as Record<string, unknown>;
+      const rawPapers =
+        rootObj.papers && typeof rootObj.papers === 'object' && !Array.isArray(rootObj.papers)
+          ? (rootObj.papers as Record<string, unknown>)
+          : rootObj;
+
+      const nextPapers: Record<string, Record<string, string>> = {};
+      for (const [rawCode, entry] of Object.entries(rawPapers)) {
+        if (rawCode === 'version' || rawCode === 'updatedAt' || rawCode === 'paperCount' || rawCode === 'answerCount') {
+          continue;
+        }
+        const normCode = normalizeMcqPaperKey(rawCode);
+        const cleanMap = parseMcqPaperMapEntry(entry);
+        if (normCode && Object.keys(cleanMap).length > 0) {
+          nextPapers[normCode] = cleanMap;
+        }
+      }
+
+      papers = nextPapers;
+      loadedPath = candidate;
+      loadedStat = { mtimeMs: stat.mtimeMs, size: stat.size };
+      break;
+    } catch {
+      // Ignore unreadable candidate
+    }
+  }
+
+  cachedMcqAnswersDataset = {
+    filePath: loadedPath,
+    mtimeMs: loadedStat ? loadedStat.mtimeMs : 0,
+    size: loadedStat ? loadedStat.size : 0,
+    cachedAt: Date.now(),
+    papers,
+  };
+  return cachedMcqAnswersDataset;
+}
+
+function hydrateQuestionWithMcqAnswers(
+  q: RawQuestionRecord,
+  mcqPapers: Record<string, Record<string, string>>
+): RawQuestionRecord {
+  if (isValidMcqOption(q.answer)) {
+    return q;
+  }
+  const pCode = q.paper_code ? normalizeMcqPaperKey(String(q.paper_code)) : '';
+  const idMatch = /^(.+?)_(\d{1,2})$/.exec(String(q.id ?? '').trim());
+  const lookupCode = pCode || (idMatch ? normalizeMcqPaperKey(idMatch[1]) : '');
+  const qNoRaw =
+    (q as { question_no?: unknown }).question_no !== undefined
+      ? String((q as { question_no?: unknown }).question_no).trim()
+      : idMatch
+        ? idMatch[2]
+        : '';
+  const qNoNum = /^\d+$/.test(qNoRaw) ? String(Number(qNoRaw)) : '';
+  if (!lookupCode || !qNoNum) {
+    return q;
+  }
+  const ans = mcqPapers[lookupCode]?.[qNoNum];
+  if (!ans) {
+    return q;
+  }
+  return {
+    ...q,
+    answer: ans,
+    answer_status: q.answer_status || 'verified',
+  };
 }
 
 function extractQuestionPaperNumber(q: RawQuestionRecord): string {
@@ -443,28 +623,37 @@ export function loadAllQuestionsDataset(refresh = false): {
   allQuestions: RawQuestionRecord[];
   sourceMode: 'dataset' | 'directory_scan' | 'sample' | 'none';
 } {
+  const mcqDataset = loadMcqAnswersDataset(Boolean(refresh));
+
   if (!refresh && cachedQuestionsDataset) {
-    if (cachedQuestionsDataset.filePath) {
-      try {
-        const stat = fs.statSync(cachedQuestionsDataset.filePath);
-        if (
-          stat.isFile() &&
-          stat.mtimeMs === cachedQuestionsDataset.mtimeMs &&
-          stat.size === cachedQuestionsDataset.size
-        ) {
-          return {
-            allQuestions: cachedQuestionsDataset.allQuestions,
-            sourceMode: cachedQuestionsDataset.sourceMode,
-          };
+    const sameMcqFile =
+      cachedQuestionsDataset.mcqFilePath === mcqDataset.filePath &&
+      cachedQuestionsDataset.mcqMtimeMs === mcqDataset.mtimeMs &&
+      cachedQuestionsDataset.mcqSize === mcqDataset.size;
+
+    if (sameMcqFile) {
+      if (cachedQuestionsDataset.filePath) {
+        try {
+          const stat = fs.statSync(cachedQuestionsDataset.filePath);
+          if (
+            stat.isFile() &&
+            stat.mtimeMs === cachedQuestionsDataset.mtimeMs &&
+            stat.size === cachedQuestionsDataset.size
+          ) {
+            return {
+              allQuestions: cachedQuestionsDataset.allQuestions,
+              sourceMode: cachedQuestionsDataset.sourceMode,
+            };
+          }
+        } catch {
+          cachedQuestionsDataset = null;
         }
-      } catch {
-        cachedQuestionsDataset = null;
+      } else if (Date.now() - cachedQuestionsDataset.cachedAt < MEMORY_ROOTS_CACHE_TTL_MS) {
+        return {
+          allQuestions: cachedQuestionsDataset.allQuestions,
+          sourceMode: cachedQuestionsDataset.sourceMode,
+        };
       }
-    } else if (Date.now() - cachedQuestionsDataset.cachedAt < MEMORY_ROOTS_CACHE_TTL_MS) {
-      return {
-        allQuestions: cachedQuestionsDataset.allQuestions,
-        sourceMode: cachedQuestionsDataset.sourceMode,
-      };
     }
   }
 
@@ -519,16 +708,90 @@ export function loadAllQuestionsDataset(refresh = false): {
     }
   }
 
+  if (Object.keys(mcqDataset.papers).length > 0 && allQuestions.length > 0) {
+    allQuestions = allQuestions.map((q) => hydrateQuestionWithMcqAnswers(q, mcqDataset.papers));
+  }
+
   cachedQuestionsDataset = {
     filePath: loadedFilePath,
     mtimeMs: loadedStat ? loadedStat.mtimeMs : 0,
     size: loadedStat ? loadedStat.size : 0,
+    mcqFilePath: mcqDataset.filePath,
+    mcqMtimeMs: mcqDataset.mtimeMs,
+    mcqSize: mcqDataset.size,
     cachedAt: Date.now(),
     sourceMode,
     allQuestions,
   };
 
   return { allQuestions, sourceMode };
+}
+
+export function getMcqPaperAnswers(paperKey: string, refresh = false): {
+  found: boolean;
+  paperKey: string;
+  paperCode: string;
+  source: 'mcq_answers_json' | 'questions_dataset' | 'none';
+  answersMap: Record<string, string>;
+  answers: string[];
+} {
+  const paperCode = normalizeMcqPaperKey(paperKey);
+  const { papers } = loadMcqAnswersDataset(refresh);
+  let answersMap: Record<string, string> = papers[paperCode] ? { ...papers[paperCode] } : {};
+  let source: 'mcq_answers_json' | 'questions_dataset' | 'none' =
+    Object.keys(answersMap).length > 0 ? 'mcq_answers_json' : 'none';
+
+  if (source === 'none' && paperCode) {
+    const { allQuestions } = loadAllQuestionsDataset(refresh);
+    const derived: Record<string, string> = {};
+    for (const q of allQuestions) {
+      const qPaper = q.paper_code ? normalizeMcqPaperKey(String(q.paper_code)) : '';
+      if (qPaper !== paperCode) continue;
+      if (!isValidMcqOption(q.answer)) continue;
+      const idMatch = /_(\d{1,2})$/.exec(String(q.id ?? '').trim());
+      const qNo =
+        (q as { question_no?: unknown }).question_no !== undefined
+          ? Number((q as { question_no?: unknown }).question_no)
+          : idMatch
+            ? Number(idMatch[1])
+            : NaN;
+      if (Number.isFinite(qNo) && qNo >= 1 && qNo <= 45) {
+        derived[String(qNo)] = String(q.answer).trim().toUpperCase();
+      }
+    }
+    if (Object.keys(derived).length > 0) {
+      answersMap = derived;
+      source = 'questions_dataset';
+    }
+  }
+
+  const nums = Object.keys(answersMap)
+    .map((n) => Number(n))
+    .filter((n) => Number.isFinite(n) && n >= 1);
+  if (nums.length === 0) {
+    return {
+      found: false,
+      paperKey,
+      paperCode,
+      source: 'none',
+      answersMap: {},
+      answers: [],
+    };
+  }
+
+  const maxQ = Math.max(...nums);
+  const expectedMin = /^(9708|9706)_/.test(paperCode) ? 30 : maxQ > 30 ? 40 : maxQ;
+  const totalLen = Math.max(maxQ, expectedMin);
+  const answers = Array.from({ length: totalLen }, (_, idx) => answersMap[String(idx + 1)] || '');
+
+  return {
+    found: true,
+    paperKey,
+    paperCode,
+    source,
+    answersMap,
+    answers,
+  };
 }
 
 function shuffleArrayInPlace<T>(items: T[]): T[] {
@@ -589,7 +852,7 @@ export function queryQuestionsDataset(params: {
     const t = String(q.topic ?? '').trim();
     if (t) {
       topicCounts[t] = (topicCounts[t] || 0) + 1;
-      if (q.ms_image_path) {
+      if (q.ms_image_path || isValidMcqOption(q.answer)) {
         topicMsCounts[t] = (topicMsCounts[t] || 0) + 1;
       }
     }
@@ -610,7 +873,9 @@ export function queryQuestionsDataset(params: {
     topicFilter,
     params.components
   );
-  const withMarkSchemeCount = filtered.filter((q) => Boolean(q.ms_image_path)).length;
+  const withMarkSchemeCount = filtered.filter((q) =>
+    Boolean(q.ms_image_path || isValidMcqOption(q.answer))
+  ).length;
 
   let idTopics: Record<string, string> | undefined;
   if (params.includeIdMap) {

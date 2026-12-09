@@ -4,9 +4,10 @@ Cambridge A-Level Past Paper Question & Mark Scheme Parser
 ==========================================================
 Recursively scans a directory of Cambridge International A-Level PDFs
 (both pre-2010 1-digit papers like 9709_s07_qp_1.pdf and modern 2-digit
-variants like 9709_s21_qp_12.pdf), crops clean PNG screenshots for:
-  - <out-resources>/questions/q_<id>.png          (all papers)
-  - <out-resources>/mark_schemes/ms_<id>.png      (theory/written papers only)
+variants like 9709_s21_qp_12.pdf), crops clean PNG screenshots mirroring the
+source PDF subfolder structure:
+  - <out-resources>/questions/<rel_paper_dir>/q_<id>.png      (all papers)
+  - <out-resources>/mark_schemes/<rel_paper_dir>/ms_<id>.png (theory papers only)
 Extracts MCQ answer keys into a consolidated JSON file (data/mcq_answers.json)
 without generating per-question MCQ mark-scheme PNGs, and merges everything
 non-destructively into data/questions.json (preserving existing Gemini topic tags).
@@ -27,6 +28,7 @@ for _thread_env in (
     os.environ.setdefault(_thread_env, "1")
 
 import argparse
+import gc
 import json
 import re
 import sys
@@ -132,6 +134,7 @@ class QuestionBoundary:
     x0: float
     label: str = ""
     score: float = 0.0
+    is_bold: bool = False
 
 
 @dataclass
@@ -283,6 +286,44 @@ def group_spans_into_rows(spans: list[SpanItem], y_tol: float = 3.2) -> list[Row
     for r in rows:
         r.spans.sort(key=lambda s: s.x0)
     return rows
+
+
+def coalesce_left_gutter_digits(spans: list[SpanItem], max_x1: float) -> list[SpanItem]:
+    """
+    Combines split consecutive digit/period spans in the left question-number gutter
+    (e.g. '1' + '0' -> '10', or '10' + '.' -> '10.') so two-digit question numbers
+    like Q10..Q40 never fail matching as '1' followed closely by '0'.
+    """
+    if len(spans) < 2:
+        return spans
+    merged: list[SpanItem] = [spans[0]]
+    for sp in spans[1:]:
+        prev = merged[-1]
+        prev_t = prev.text.strip()
+        cur_t = sp.text.strip()
+        gap = sp.x0 - prev.x1
+        if (
+            prev.x1 <= max_x1
+            and sp.x1 <= max_x1
+            and gap <= 3.5
+            and re.fullmatch(r"\d{1,2}", prev_t)
+            and re.fullmatch(r"(?:\d|\.)", cur_t)
+            and len(prev_t + cur_t.rstrip(".")) <= 2
+        ):
+            merged[-1] = SpanItem(
+                text=prev_t + cur_t,
+                x0=prev.x0,
+                y0=min(prev.y0, sp.y0),
+                x1=max(prev.x1, sp.x1),
+                y1=max(prev.y1, sp.y1),
+                size=max(prev.size, sp.size),
+                flags=prev.flags | sp.flags,
+                font=prev.font or sp.font,
+                is_horizontal=True,
+            )
+        else:
+            merged.append(sp)
+    return merged
 
 
 def compute_mask_rects_for_page(page: Any, spans: list[SpanItem]) -> list[tuple[float, float, float, float]]:
@@ -449,8 +490,7 @@ def extract_qp_candidates(doc: Any) -> tuple[list[QuestionBoundary], dict[int, d
     question-number column.
     """
     page_info: dict[int, dict[str, Any]] = {}
-    bold_candidates: list[QuestionBoundary] = []
-    relaxed_candidates: list[QuestionBoundary] = []
+    all_candidates: list[QuestionBoundary] = []
 
     for page_idx in range(len(doc)):
         page = doc[page_idx]
@@ -475,60 +515,87 @@ def extract_qp_candidates(doc: Any) -> tuple[list[QuestionBoundary], dict[int, d
         max_y = h * 0.935
 
         for row in rows:
-            if row.y0 < min_y or row.y1 > max_y:
+            if row.y0 < min_y or row.y1 > max_y or not row.spans:
                 continue
-            first = row.spans[0]
+
+            row_spans = coalesce_left_gutter_digits(row.spans, max_x1=w * 0.175)
+            first = row_spans[0]
             # Must be in the left question-number gutter
-            if not (w * 0.042 <= first.x0 <= w * 0.135 and first.x1 <= w * 0.155):
+            if not (w * 0.035 <= first.x0 <= w * 0.145):
                 continue
-            if not (8.4 <= first.size <= 16.5):
+            if not (8.2 <= first.size <= 16.5):
                 continue
 
             tok = first.text.strip()
             m = QP_Q_LABEL_RE.match(tok)
+            nxt_span = row_spans[1] if len(row_spans) > 1 else None
+            inline_stem_txt = ""
+
             if not m:
+                # Handle PDFs where Q10..Q40 and leading stem text share one span (e.g. '10  Which...')
+                inline_m = re.match(r"^(\d{1,2})\.?[\s\u00a0]+(\S.*)$", tok)
+                if inline_m and first.x0 <= w * 0.13:
+                    candidate_q = int(inline_m.group(1))
+                    rest = inline_m.group(2).strip()
+                    if 1 <= candidate_q <= 50 and rest and rest[0] not in "/=+−-×÷^,)." and (
+                        first.is_bold or re.search(r"^\d{1,2}\.?[\s\u00a0]{2,}", tok)
+                    ):
+                        if not re.match(r"^(cm|mm|km|kg|mg|mol|dm|ms|hz|pa|kw|mw|ev)\b", rest, re.I):
+                            m = inline_m
+                            inline_stem_txt = rest
+                if not m:
+                    continue
+            elif first.x1 > w * 0.175:
                 continue
+
             q_num = int(m.group(1))
             if not (1 <= q_num <= 50):
                 continue
 
             # Horizontal separation from stem text (rejects equations like '1/x', '1 + y', '1x')
-            if len(row.spans) > 1:
-                nxt = row.spans[1]
-                gap = nxt.x0 - first.x1
-                nxt_txt = nxt.text.strip()
-                if gap < 6.0:
-                    continue
+            # Note: two-digit labels ('10'..'40') are ~6pt wider than '1'..'9', which shrinks
+            # nxt.x0 - first.x1 even when the stem starts in the exact same left column!
+            if nxt_span is not None and not inline_stem_txt:
+                gap = nxt_span.x0 - first.x1
+                start_offset = nxt_span.x0 - first.x0
+                nxt_txt = nxt_span.text.strip()
                 if nxt_txt and nxt_txt[0] in "/=+−-×÷^,)":
                     continue
-                # In Cambridge papers, the question stem after Q# starts further right (~12%+)
-                if nxt.x0 < w * 0.105 and gap < 10.0:
+                min_gap = 2.0 if q_num >= 10 else 4.2
+                if gap < min_gap:
+                    continue
+                if start_offset < (11.5 if q_num >= 10 else 9.0) and gap < 6.0:
+                    continue
+                # Guard against body equations indented near margin
+                if nxt_span.x0 < w * 0.095 and gap < 5.0:
                     continue
 
-            cand = QuestionBoundary(
-                question_no=q_num,
-                page_idx=page_idx,
-                y0=first.y0,
-                x0=first.x0,
-                label=tok,
-            )
-            if first.is_bold:
-                bold_candidates.append(cand)
-            elif w * 0.048 <= first.x0 <= w * 0.115:
-                relaxed_candidates.append(cand)
+            if not first.is_bold and not (w * 0.042 <= first.x0 <= w * 0.125):
+                continue
 
-    candidates = bold_candidates if len(bold_candidates) >= 2 else (bold_candidates + relaxed_candidates)
-    selected = select_monotonic_sequence(candidates, max_step=2)
+            all_candidates.append(
+                QuestionBoundary(
+                    question_no=q_num,
+                    page_idx=page_idx,
+                    y0=first.y0,
+                    x0=first.x0,
+                    label=tok if len(tok) <= 8 else str(q_num),
+                    is_bold=first.is_bold,
+                )
+            )
+
+    selected = select_monotonic_sequence(all_candidates, max_step=3)
     return selected, page_info
 
 
 def select_monotonic_sequence(
-    candidates: list[QuestionBoundary], max_step: int = 2
+    candidates: list[QuestionBoundary], max_step: int = 3
 ) -> list[QuestionBoundary]:
     """
     Dynamic programming sequence selector favoring:
     1. Longest chain of +1 increments starting at Q1
     2. Alignment with the modal x0 question-number column
+    3. Bold question-number typography (while never discarding non-bold matches)
     """
     if not candidates:
         return []
@@ -536,8 +603,9 @@ def select_monotonic_sequence(
     # Sort reading order
     ordered = sorted(candidates, key=lambda c: (c.page_idx, round(c.y0, 1), c.x0))
 
-    # Estimate modal left-column x0 from low question numbers
-    x_samples = [round(c.x0) for c in ordered if c.question_no <= 15]
+    # Estimate modal left-column x0 across candidates (prefer bold low questions when present)
+    bold_samples = [round(c.x0) for c in ordered if c.is_bold and c.question_no <= 15]
+    x_samples = bold_samples or [round(c.x0) for c in ordered if c.question_no <= 15]
     anchor_x = Counter(x_samples).most_common(1)[0][0] if x_samples else ordered[0].x0
 
     n = len(ordered)
@@ -546,9 +614,10 @@ def select_monotonic_sequence(
 
     for i in range(n):
         ci = ordered[i]
-        align_bonus = 2.0 if abs(ci.x0 - anchor_x) <= 8.0 else (-2.5 if abs(ci.x0 - anchor_x) > 16.0 else 0.0)
+        align_bonus = 3.0 if abs(ci.x0 - anchor_x) <= 8.0 else (-4.0 if abs(ci.x0 - anchor_x) > 16.0 else 0.0)
+        bold_bonus = 2.5 if ci.is_bold else 0.0
         start_bonus = 6.0 if ci.question_no == 1 else (1.0 if ci.question_no <= 3 else -4.0)
-        best_s = start_bonus + align_bonus
+        best_s = start_bonus + align_bonus + bold_bonus
         best_p = -1
 
         for j in range(i):
@@ -559,8 +628,8 @@ def select_monotonic_sequence(
             # Must advance in document reading order
             if ci.page_idx == cj.page_idx and ci.y0 <= cj.y0 + 10.0:
                 continue
-            step_score = 5.0 if diff == 1 else (1.0 if diff == 2 else -2.0)
-            cand_s = dp_score[j] + step_score + align_bonus
+            step_score = 5.0 if diff == 1 else (1.0 if diff == 2 else -3.5)
+            cand_s = dp_score[j] + step_score + align_bonus + bold_bonus
             if cand_s > best_s:
                 best_s = cand_s
                 best_p = j
@@ -594,6 +663,7 @@ def crop_questions_from_qp(
     out_dir: Path,
     dpi: int,
     overwrite: bool,
+    throttle_ratio: float = 0.0,
 ) -> dict[int, Path]:
     if not boundaries:
         return {}
@@ -602,6 +672,7 @@ def crop_questions_from_qp(
     saved: dict[int, Path] = {}
 
     for idx, b in enumerate(boundaries):
+        crop_t0 = time.monotonic()
         out_path = out_dir / f"q_{paper_code}_{b.question_no}.png"
         if out_path.exists() and not overwrite:
             saved[b.question_no] = out_path
@@ -634,8 +705,14 @@ def crop_questions_from_qp(
         final_img = stitch_vertical_images(slices)
         if final_img is not None:
             out_path.parent.mkdir(parents=True, exist_ok=True)
-            final_img.save(out_path, format="PNG", compress_level=4)
+            final_img.save(out_path, format="PNG", compress_level=2)
             saved[b.question_no] = out_path
+
+        if throttle_ratio > 0:
+            crop_elapsed = time.monotonic() - crop_t0
+            micro_sleep = min(0.12, crop_elapsed * throttle_ratio)
+            if micro_sleep >= 0.004:
+                time.sleep(micro_sleep)
 
     return saved
 
@@ -685,7 +762,7 @@ def detect_mcq_mark_scheme(doc: Any) -> dict[int, dict[str, Any]]:
         for row in rows:
             if row.y0 < h * 0.07 or row.y1 > h * 0.94:
                 continue
-            sp = row.spans
+            sp = coalesce_left_gutter_digits(row.spans, max_x1=w * 0.90)
             for i, s_q in enumerate(sp):
                 m_q = re.match(r"^(\d{1,2})\.?$", s_q.text.strip())
                 if not m_q:
@@ -906,6 +983,8 @@ def crop_ms_from_doc(
     dpi: int,
     overwrite: bool,
     prune_mcq_images: bool = False,
+    legacy_flat_dir: Optional[Path] = None,
+    throttle_ratio: float = 0.0,
 ) -> tuple[dict[int, Path], dict[int, str], list[QuestionBoundary], str, int]:
     """
     Processes a Mark Scheme PDF (auto-detecting MCQ vs Theory).
@@ -917,15 +996,21 @@ def crop_ms_from_doc(
     if mcq_map:
         answers: dict[int, str] = {q_no: info["answer"] for q_no, info in mcq_map.items()}
         pruned_count = 0
-        if prune_mcq_images and out_dir.exists():
-            for q_no in range(1, 46):
-                stale_png = out_dir / f"ms_{paper_code}_{q_no}.png"
-                if stale_png.exists():
-                    try:
-                        stale_png.unlink()
-                        pruned_count += 1
-                    except OSError:
-                        pass
+        if prune_mcq_images:
+            dirs_to_prune = [out_dir]
+            if legacy_flat_dir and legacy_flat_dir != out_dir:
+                dirs_to_prune.append(legacy_flat_dir)
+            for p_dir in dirs_to_prune:
+                if not p_dir.exists():
+                    continue
+                for q_no in range(1, 46):
+                    stale_png = p_dir / f"ms_{paper_code}_{q_no}.png"
+                    if stale_png.exists():
+                        try:
+                            stale_png.unlink()
+                            pruned_count += 1
+                        except OSError:
+                            pass
         return {}, answers, [], "mcq", pruned_count
 
     boundaries, page_info = extract_ms_theory_boundaries(doc)
@@ -936,6 +1021,7 @@ def crop_ms_from_doc(
     saved = {}
 
     for idx, b in enumerate(boundaries):
+        crop_t0 = time.monotonic()
         out_path = out_dir / f"ms_{paper_code}_{b.question_no}.png"
         if out_path.exists() and not overwrite:
             saved[b.question_no] = out_path
@@ -968,8 +1054,14 @@ def crop_ms_from_doc(
         final_img = stitch_vertical_images(slices)
         if final_img is not None:
             out_path.parent.mkdir(parents=True, exist_ok=True)
-            final_img.save(out_path, format="PNG", compress_level=4)
+            final_img.save(out_path, format="PNG", compress_level=2)
             saved[b.question_no] = out_path
+
+        if throttle_ratio > 0:
+            crop_elapsed = time.monotonic() - crop_t0
+            micro_sleep = min(0.12, crop_elapsed * throttle_ratio)
+            if micro_sleep >= 0.004:
+                time.sleep(micro_sleep)
 
     return saved, {}, boundaries, "theory", 0
 
@@ -987,8 +1079,34 @@ def _init_worker(nice_level: int) -> None:
             pass
 
 
+def resolve_mirrored_output_dir(
+    pdf_path: Optional[Path],
+    input_dir: Path,
+    base_bucket_dir: Path,
+    pair: PaperPair,
+    strip_leaf_names: tuple[str, ...],
+) -> Path:
+    """
+    Mirrors the input directory structure (e.g. 9700_Biology/2006/Summer) inside
+    questions/ and mark_schemes/ instead of dumping tens of thousands of PNGs flat.
+    Strips redundant leaf names ('Question Papers' / 'Mark Schemes') when present.
+    """
+    if pdf_path is not None:
+        try:
+            rel_parent = pdf_path.parent.relative_to(input_dir)
+            parts = list(rel_parent.parts)
+            if parts and parts[-1].strip().lower() in strip_leaf_names:
+                parts = parts[:-1]
+            if parts:
+                return base_bucket_dir.joinpath(*parts)
+        except ValueError:
+            pass
+    return base_bucket_dir / pair.subject_code / str(pair.year) / pair.session
+
+
 def process_single_pair(
     pair: PaperPair,
+    input_dir: Path,
     out_resources: Path,
     dpi: int,
     overwrite: bool,
@@ -997,8 +1115,22 @@ def process_single_pair(
 ) -> dict[str, Any]:
     ensure_imaging_deps()
     t0 = time.monotonic()
-    q_dir = out_resources / "questions"
-    ms_dir = out_resources / "mark_schemes"
+    q_root = out_resources / "questions"
+    ms_root = out_resources / "mark_schemes"
+    q_dir = resolve_mirrored_output_dir(
+        pair.qp_path or pair.ms_path,
+        input_dir,
+        q_root,
+        pair,
+        ("question papers", "question_papers", "mark schemes", "mark_schemes"),
+    )
+    ms_dir = resolve_mirrored_output_dir(
+        pair.ms_path or pair.qp_path,
+        input_dir,
+        ms_root,
+        pair,
+        ("mark schemes", "mark_schemes", "question papers", "question_papers"),
+    )
 
     qp_saved: dict[int, Path] = {}
     ms_saved: dict[int, Path] = {}
@@ -1012,7 +1144,14 @@ def process_single_pair(
             with fitz.open(pair.qp_path) as doc:
                 bounds, p_info = extract_qp_candidates(doc)
                 qp_saved = crop_questions_from_qp(
-                    doc, bounds, p_info, pair.paper_code, q_dir, dpi, overwrite
+                    doc,
+                    bounds,
+                    p_info,
+                    pair.paper_code,
+                    q_dir,
+                    dpi,
+                    overwrite,
+                    throttle_ratio=throttle_ratio,
                 )
         except Exception as exc:
             errors.append(f"QP error ({pair.qp_path.name}): {exc}")
@@ -1027,6 +1166,8 @@ def process_single_pair(
                     dpi,
                     overwrite,
                     prune_mcq_images=prune_mcq_images,
+                    legacy_flat_dir=ms_root,
+                    throttle_ratio=throttle_ratio,
                 )
         except Exception as exc:
             errors.append(f"MS error ({pair.ms_path.name}): {exc}")
@@ -1050,9 +1191,11 @@ def process_single_pair(
         if pair.variant is not None:
             rec["variant"] = pair.variant
         if q_no in qp_saved:
-            rec["q_image_path"] = f"resources/Alevel/questions/{qp_saved[q_no].name}"
+            rel_q = qp_saved[q_no].relative_to(out_resources).as_posix()
+            rec["q_image_path"] = f"resources/Alevel/{rel_q}"
         if q_no in ms_saved and ms_mode != "mcq":
-            rec["ms_image_path"] = f"resources/Alevel/mark_schemes/{ms_saved[q_no].name}"
+            rel_ms = ms_saved[q_no].relative_to(out_resources).as_posix()
+            rec["ms_image_path"] = f"resources/Alevel/{rel_ms}"
         if q_no in mcq_answers:
             rec["answer"] = mcq_answers[q_no]
             rec["answer_status"] = "verified"
@@ -1069,11 +1212,11 @@ def process_single_pair(
             "ms_mode": ms_mode,
         }
 
-    # Duty-cycle yield so worker cores do not stay pegged at 100% utilization
+    # Thermal duty-cycle breather between papers so CPU package temps stay cool
     if throttle_ratio > 0:
         elapsed = time.monotonic() - t0
-        sleep_sec = min(0.35, elapsed * throttle_ratio)
-        if sleep_sec >= 0.005:
+        sleep_sec = min(2.5, elapsed * throttle_ratio)
+        if sleep_sec >= 0.01:
             time.sleep(sleep_sec)
 
     mcq_paper_answers = (
@@ -1337,25 +1480,24 @@ def main() -> None:
         default="",
         help="Optional comma-separated subject codes (e.g. 9709,9702,9701,9618).",
     )
-    parser.add_argument("--dpi", type=int, default=180, help="Rendering DPI (default: 180).")
-    default_workers = max(1, min(3, (os.cpu_count() or 2) // 3))
+    parser.add_argument("--dpi", type=int, default=150, help="Rendering DPI (default: 150).")
     parser.add_argument(
         "--workers",
         type=int,
-        default=default_workers,
-        help=f"Parallel worker processes (default: {default_workers}, capped to avoid 100%% CPU).",
+        default=1,
+        help="Parallel worker processes (default: 1 to keep CPU temperatures low; raise to 2-3 if desired).",
     )
     parser.add_argument(
         "--throttle",
         type=float,
-        default=0.25,
-        help="Duty-cycle cooldown ratio per pair (default: 0.25 = pause 25%% of render time; 0 disables).",
+        default=0.5,
+        help="Thermal cooldown ratio (default: 0.50; adds per-crop & per-paper breathers; 0 disables).",
     )
     parser.add_argument(
         "--nice",
         type=int,
-        default=12,
-        help="OS scheduling niceness for workers on Unix (default: 12).",
+        default=15,
+        help="OS scheduling niceness for workers on Unix (default: 15).",
     )
     parser.add_argument("--limit", type=int, default=0, help="Process at most N paper pairs (0 = all).")
     parser.add_argument("--overwrite", action="store_true", help="Re-render existing PNGs.")
@@ -1445,6 +1587,7 @@ def main() -> None:
             _consume_result(
                 process_single_pair(
                     pair,
+                    args.input,
                     args.out_resources,
                     args.dpi,
                     args.overwrite,
@@ -1452,6 +1595,10 @@ def main() -> None:
                     throttle_ratio=throttle_ratio,
                 )
             )
+            if done_cnt % 20 == 0:
+                gc.collect()
+                if throttle_ratio > 0:
+                    time.sleep(min(2.0, 0.8 * throttle_ratio))
             if done_cnt % 25 == 0 or done_cnt == len(pairs):
                 print(
                     f"  [{done_cnt}/{len(pairs)}] Qs={total_qp} TheoryMS={total_ms} MCQ_keys={total_mcq}",
@@ -1474,6 +1621,7 @@ def main() -> None:
                     pool.submit(
                         process_single_pair,
                         nxt_pair,
+                        args.input,
                         args.out_resources,
                         args.dpi,
                         args.overwrite,
@@ -1498,6 +1646,7 @@ def main() -> None:
                             pool.submit(
                                 process_single_pair,
                                 nxt_pair,
+                                args.input,
                                 args.out_resources,
                                 args.dpi,
                                 args.overwrite,

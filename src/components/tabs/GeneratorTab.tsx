@@ -971,7 +971,7 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
           </button>
 
           {topicPickerOpen && (
-            <div className="absolute left-0 sm:w-80 top-full mt-1.5 z-40 bg-white dark:bg-[#14171D] border border-stone-300 dark:border-stone-700 rounded-xl shadow-lg overflow-hidden">
+            <div className="absolute left-0 w-full sm:w-80 top-full mt-1.5 z-40 bg-white dark:bg-[#14171D] border border-stone-300 dark:border-stone-700 rounded-xl shadow-lg overflow-hidden">
               <div className="p-2.5 border-b border-stone-200 dark:border-stone-800 space-y-2">
                 <input
                   type="text"
@@ -1254,8 +1254,8 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
 
         return (
         <div className="space-y-3.5">
-          {/* Sticky Compact Drill Control + Clickable Question Jumper */}
-          <div className="sticky top-2 lg:top-3 z-30 bg-white/95 dark:bg-[#14171D]/95 backdrop-blur border border-stone-200 dark:border-stone-800 px-3.5 py-2.5 rounded-xl shadow-sm space-y-2.5 no-print">
+          {/* Drill Control + Clickable Question Jumper (sticky only on desktop so mobile top header stays clear) */}
+          <div className="lg:sticky lg:top-3 z-30 bg-white/95 dark:bg-[#14171D]/95 backdrop-blur border border-stone-200 dark:border-stone-800 px-3.5 py-2.5 rounded-xl shadow-sm space-y-2.5 no-print">
             <div className="flex flex-wrap justify-between items-center gap-2.5">
               <div className="flex flex-wrap items-center gap-2.5 text-xs">
                 <div className="inline-flex bg-[#FAF8F4] dark:bg-[#0D1015] p-0.5 rounded-lg border border-stone-200 dark:border-stone-800 gap-0.5">
@@ -1361,8 +1361,8 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
               </div>
             </div>
 
-            {/* Direct 1-click question number strip */}
-            <div className="flex flex-wrap items-center gap-1 pt-2 border-t border-stone-200 dark:border-stone-800">
+            {/* Direct 1-click question number strip (single-row horizontal scroll on mobile) */}
+            <div className="flex flex-nowrap overflow-x-auto no-scrollbar sm:flex-wrap items-center gap-1.5 sm:gap-1 pt-2 border-t border-stone-200 dark:border-stone-800">
               {generatedQuestions.map((gq, i) => {
                 const n = i + 1;
                 const k = String(gq.id);
@@ -1395,7 +1395,7 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
                     type="button"
                     onClick={() => scrollToQuestion(n)}
                     aria-label={`Jump to question ${n}`}
-                    className={`w-7 h-7 rounded-md border text-[11px] font-mono tabular-nums transition-colors cursor-pointer ${btnClass}`}
+                    className={`w-9 h-9 sm:w-7 sm:h-7 shrink-0 rounded-md border text-xs sm:text-[11px] font-mono tabular-nums transition-colors cursor-pointer ${btnClass}`}
                   >
                     {n}
                   </button>
@@ -1549,7 +1549,7 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
                                   );
                                 }
                               }}
-                              className={`w-10 h-9 rounded-lg border font-mono text-xs font-bold transition-colors cursor-pointer disabled:cursor-default ${cls}`}
+                              className={`w-11 h-11 sm:w-10 sm:h-9 rounded-lg border font-mono text-xs font-bold transition-colors cursor-pointer disabled:cursor-default ${cls}`}
                             >
                               {letter}
                             </button>

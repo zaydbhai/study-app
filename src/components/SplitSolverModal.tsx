@@ -2,10 +2,11 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
   Columns2,
-  Download,
   Eye,
   EyeOff,
   FileText,
+  Maximize2,
+  Minimize2,
   Pause,
   Play,
   RotateCcw,
@@ -46,10 +47,11 @@ export const SplitSolverModal: React.FC<SplitSolverModalProps> = ({
   const [errorMap, setErrorMap] = useState<Record<string, string>>({});
   const activeUrlsRef = useRef<Record<string, string>>({});
 
-  // Built-in exam stopwatch & zoom
+  // Built-in exam stopwatch, zoom & fullscreen state
   const [seconds, setSeconds] = useState(0);
   const [running, setRunning] = useState(false);
   const [pdfZoom, setPdfZoom] = useState(100);
+  const [isMaximized, setIsMaximized] = useState(false);
 
   const availableRightTabs = useMemo(() => {
     if (!group) return [] as Array<{ kind: RightPaneKind; label: string; doc: PaperDocRef }>;
@@ -73,6 +75,7 @@ export const SplitSolverModal: React.FC<SplitSolverModalProps> = ({
     setRunning(false);
     setMobilePane('left');
     setPdfZoom(100);
+    setIsMaximized(false);
 
     if (group) {
       if (group.ms) setRightKind('ms');
@@ -88,6 +91,21 @@ export const SplitSolverModal: React.FC<SplitSolverModalProps> = ({
       activeUrlsRef.current = {};
     };
   }, [group]);
+
+  useEffect(() => {
+    if (!group) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (isMaximized) {
+          setIsMaximized(false);
+        } else {
+          onClose();
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [group, isMaximized, onClose]);
 
   useEffect(() => {
     if (!running || !group) return;
@@ -182,32 +200,47 @@ export const SplitSolverModal: React.FC<SplitSolverModalProps> = ({
         key={`${url}-${pdfZoom}`}
         src={`${url}#zoom=${pdfZoom}`}
         title={doc.name}
-        className="w-full h-full rounded-lg border border-stone-200 dark:border-stone-800 bg-white"
+        className={`w-full h-full bg-white ${
+          isMaximized ? 'border-0 rounded-none' : 'rounded-lg border border-stone-200 dark:border-stone-800'
+        }`}
       />
     );
   };
 
   return (
-    <div className="fixed inset-0 bg-stone-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-2 sm:p-4">
-      <div className="bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 rounded-xl w-full max-w-[1440px] h-[94vh] flex flex-col shadow-2xl overflow-hidden">
+    <div
+      className={`fixed inset-0 z-50 flex items-center justify-center ${
+        isMaximized ? 'bg-stone-950 p-0' : 'bg-stone-950/80 backdrop-blur-sm p-0 sm:p-4'
+      }`}
+      role="dialog"
+      aria-modal="true"
+      aria-label={group.name}
+    >
+      <div
+        className={`bg-white dark:bg-[#14171D] w-full flex flex-col shadow-2xl overflow-hidden ${
+          isMaximized
+            ? 'max-w-none h-[100dvh] rounded-none border-0'
+            : 'border-0 sm:border border-stone-200 dark:border-stone-800 rounded-none sm:rounded-xl max-w-[1440px] h-[100dvh] sm:h-[94vh]'
+        }`}
+      >
         {/* Top Solver Toolbar */}
-        <div className="px-4 py-3 border-b border-stone-200 dark:border-stone-800 flex flex-wrap items-center justify-between gap-3 shrink-0">
-          <div className="min-w-0 flex items-center gap-2.5">
+        <div className="px-3 sm:px-4 py-2 sm:py-2.5 border-b border-stone-200 dark:border-stone-800 flex items-center justify-between gap-2 shrink-0">
+          <div className="min-w-0 flex items-center gap-2">
             <Columns2 className="w-4 h-4 text-[var(--accent-ink)] shrink-0" />
             <div className="min-w-0">
-              <h3 className="text-sm font-semibold text-stone-900 dark:text-stone-100 truncate">
+              <h3 className="text-xs sm:text-sm font-semibold text-stone-900 dark:text-stone-100 truncate">
                 {group.name}
               </h3>
-              <p className="text-[11px] font-mono text-stone-500 dark:text-stone-400 truncate">
+              <p className="text-[10px] sm:text-[11px] font-mono text-stone-500 dark:text-stone-400 truncate">
                 {subjectLabel} · {group.code}
               </p>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-1.5 shrink-0">
             {/* Stopwatch */}
-            <div className="inline-flex items-center gap-1.5 bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-300 dark:border-stone-700 rounded-lg px-2.5 py-1 text-xs font-mono tabular-nums">
-              <span className="text-stone-900 dark:text-stone-100 font-semibold min-w-[44px]">
+            <div className="inline-flex items-center gap-1 bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-300 dark:border-stone-700 rounded-lg px-2 py-1 text-[11px] sm:text-xs font-mono tabular-nums">
+              <span className="text-stone-900 dark:text-stone-100 font-semibold min-w-[38px] sm:min-w-[44px]">
                 {formatElapsed(seconds)}
               </span>
               <button
@@ -225,14 +258,14 @@ export const SplitSolverModal: React.FC<SplitSolverModalProps> = ({
                   setSeconds(0);
                 }}
                 aria-label="Reset timer"
-                className="p-1 text-stone-500 hover:text-stone-900 dark:hover:text-white cursor-pointer"
+                className="hidden sm:inline-flex p-1 text-stone-500 hover:text-stone-900 dark:hover:text-white cursor-pointer"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
               </button>
             </div>
 
             {/* Zoom Controls */}
-            <div className="inline-flex items-center gap-1 bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-300 dark:border-stone-700 rounded-lg px-1.5 py-1 text-xs font-mono">
+            <div className="hidden sm:inline-flex items-center gap-1 bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-300 dark:border-stone-700 rounded-lg px-1.5 py-1 text-xs font-mono">
               <button
                 type="button"
                 disabled={pdfZoom <= 50}
@@ -260,7 +293,8 @@ export const SplitSolverModal: React.FC<SplitSolverModalProps> = ({
               <button
                 type="button"
                 onClick={() => setShowRightPane((s) => !s)}
-                className="px-3 py-1.5 bg-[#FAF8F4] dark:bg-[#1B1F27] border border-stone-300 dark:border-stone-700 text-stone-800 dark:text-stone-200 text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 cursor-pointer"
+                aria-label={showRightPane ? 'Hide Reference' : 'Show Mark Scheme'}
+                className="p-2 sm:px-3 sm:py-1.5 bg-[#FAF8F4] dark:bg-[#1B1F27] border border-stone-300 dark:border-stone-700 text-stone-800 dark:text-stone-200 text-xs font-semibold rounded-lg hidden sm:inline-flex items-center gap-1.5 cursor-pointer"
               >
                 {showRightPane ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
                 <span>{showRightPane ? 'Hide Reference' : 'Show Mark Scheme'}</span>
@@ -270,10 +304,27 @@ export const SplitSolverModal: React.FC<SplitSolverModalProps> = ({
             <button
               type="button"
               onClick={() => onOpenLog(logLabel)}
-              className="px-3 py-1.5 bg-[var(--accent-solid)] text-[var(--accent-fg)] hover:opacity-90 text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 cursor-pointer"
+              aria-label="Log score"
+              className="px-2.5 py-2 sm:px-3 sm:py-1.5 bg-[var(--accent-solid)] text-[var(--accent-fg)] hover:opacity-90 text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 cursor-pointer"
             >
               <Check className="w-3.5 h-3.5" />
-              <span>Log Score</span>
+              <span className="hidden sm:inline">Log Score</span>
+              <span className="sm:hidden">Log</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setIsMaximized((m) => !m)}
+              aria-label={isMaximized ? 'Exit fullscreen' : 'Maximize paper'}
+              title={isMaximized ? 'Exit fullscreen' : 'Maximize paper'}
+              className="p-2 sm:px-2.5 sm:py-1.5 bg-[#FAF8F4] dark:bg-[#1B1F27] border border-stone-300 dark:border-stone-700 hover:border-[var(--accent-solid)] text-stone-800 dark:text-stone-200 text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              {isMaximized ? (
+                <Minimize2 className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
+              ) : (
+                <Maximize2 className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
+              )}
+              <span className="hidden lg:inline">{isMaximized ? 'Exit Fullscreen' : 'Maximize'}</span>
             </button>
 
             <button
@@ -289,12 +340,12 @@ export const SplitSolverModal: React.FC<SplitSolverModalProps> = ({
 
         {/* Sub-bar for Right Reference Switcher & Mobile Pane Switcher */}
         {showRightPane && availableRightTabs.length > 0 && (
-          <div className="px-4 py-2 border-b border-stone-200 dark:border-stone-800 bg-[#FAF8F4] dark:bg-[#101318] flex flex-wrap items-center justify-between gap-2 shrink-0">
-            <div className="flex lg:hidden items-center gap-1 bg-white dark:bg-[#14171D] p-0.5 rounded-lg border border-stone-200 dark:border-stone-800">
+          <div className="px-3 sm:px-4 py-1.5 sm:py-2 border-b border-stone-200 dark:border-stone-800 bg-[#FAF8F4] dark:bg-[#101318] flex items-center justify-between gap-2 shrink-0 overflow-x-auto no-scrollbar">
+            <div className="flex lg:hidden items-center gap-1 bg-white dark:bg-[#14171D] p-0.5 rounded-lg border border-stone-200 dark:border-stone-800 shrink-0">
               <button
                 type="button"
                 onClick={() => setMobilePane('left')}
-                className={`px-2.5 py-1 text-xs font-semibold rounded-md cursor-pointer ${
+                className={`px-2.5 py-1.5 text-xs font-semibold rounded-md whitespace-nowrap cursor-pointer ${
                   mobilePane === 'left'
                     ? 'bg-[var(--accent-solid)] text-[var(--accent-fg)]'
                     : 'text-stone-600 dark:text-stone-400'
@@ -305,7 +356,7 @@ export const SplitSolverModal: React.FC<SplitSolverModalProps> = ({
               <button
                 type="button"
                 onClick={() => setMobilePane('right')}
-                className={`px-2.5 py-1 text-xs font-semibold rounded-md cursor-pointer ${
+                className={`px-2.5 py-1.5 text-xs font-semibold rounded-md whitespace-nowrap cursor-pointer ${
                   mobilePane === 'right'
                     ? 'bg-[var(--accent-solid)] text-[var(--accent-fg)]'
                     : 'text-stone-600 dark:text-stone-400'
@@ -318,19 +369,9 @@ export const SplitSolverModal: React.FC<SplitSolverModalProps> = ({
             <div className="hidden lg:flex items-center gap-2 text-xs text-stone-500 dark:text-stone-400">
               <FileText className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
               <span>Left: {leftDoc ? leftDoc.name : 'Document'}</span>
-              {leftDoc && blobMap[leftDoc.fullPath] && (
-                <a
-                  href={blobMap[leftDoc.fullPath]}
-                  download={leftDoc.code || 'question-paper.pdf'}
-                  className="text-[var(--accent-ink)] hover:underline inline-flex items-center gap-1 ml-1"
-                >
-                  <Download className="w-3 h-3" />
-                  <span>PDF</span>
-                </a>
-              )}
             </div>
 
-            <div className="flex items-center gap-1.5 flex-wrap">
+            <div className="flex items-center gap-1.5 shrink-0">
               <span className="text-[11px] text-stone-500 dark:text-stone-400 mr-1 hidden sm:inline">
                 Right Pane:
               </span>
@@ -342,7 +383,7 @@ export const SplitSolverModal: React.FC<SplitSolverModalProps> = ({
                     setRightKind(tab.kind);
                     setMobilePane('right');
                   }}
-                  className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
+                  className={`px-2.5 py-1.5 sm:py-1 text-xs font-semibold rounded-md whitespace-nowrap transition-colors cursor-pointer ${
                     activeRightTab?.kind === tab.kind
                       ? 'bg-[var(--accent-solid)] text-[var(--accent-fg)]'
                       : 'bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 text-stone-700 dark:text-stone-300'
@@ -351,23 +392,15 @@ export const SplitSolverModal: React.FC<SplitSolverModalProps> = ({
                   {tab.label}
                 </button>
               ))}
-              {activeRightTab && blobMap[activeRightTab.doc.fullPath] && (
-                <a
-                  href={blobMap[activeRightTab.doc.fullPath]}
-                  download={activeRightTab.doc.code || 'reference.pdf'}
-                  className="ml-1 text-xs text-[var(--accent-ink)] hover:underline inline-flex items-center gap-1"
-                >
-                  <Download className="w-3 h-3" />
-                  <span>PDF</span>
-                </a>
-              )}
             </div>
           </div>
         )}
 
         {/* Dual Pane Viewport */}
         <div
-          className={`flex-1 bg-[#FAF8F4] dark:bg-[#0D1015] p-2 sm:p-3 overflow-hidden grid gap-3 ${
+          className={`flex-1 bg-[#FAF8F4] dark:bg-[#0D1015] overflow-hidden grid gap-2 sm:gap-3 ${
+            isMaximized ? 'p-0' : 'p-1 sm:p-3'
+          } ${
             showRightPane && activeRightTab ? 'grid-cols-1 lg:grid-cols-2' : 'grid-cols-1'
           }`}
         >

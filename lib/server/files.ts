@@ -437,13 +437,14 @@ function inferTopicFromSubfolder(relPath: string): string {
     const folder = parts[i].trim();
     if (!folder) continue;
     if (
-      /^(questions|mark_schemes|mark schemes|alevel|resources|9701|9702|9709|9608|9618|9700|9708|9609|9706|9231)$/i.test(
+      /^(questions|mark_schemes|mark schemes|question_papers|question papers|examiner reports|grade thresholds|inserts|confidential instructions|alevel|resources|summer|winter|spring|specimen|may|june|oct|nov|feb|mar|9701|9702|9709|9608|9618|9700|9708|9609|9706|9231)$/i.test(
         folder
-      )
+      ) ||
+      /^\d{4}[_-][a-z ]+$/i.test(folder)
     ) {
       continue;
     }
-    if (/^(20\d{2}|paper\s*\d+|p\d+)$/i.test(folder)) {
+    if (/^(19\d{2}|20\d{2}|paper\s*\d+|p\d+)$/i.test(folder)) {
       continue;
     }
     return folder.replace(/[_-]+/g, ' ');
@@ -451,7 +452,7 @@ function inferTopicFromSubfolder(relPath: string): string {
   return 'Unclassified';
 }
 
-export function walkImageFiles(dirPath: string, maxDepth = 5, maxFiles = 30000): Array<{ abs: string; rel: string; name: string }> {
+export function walkImageFiles(dirPath: string, maxDepth = 8, maxFiles = 200000): Array<{ abs: string; rel: string; name: string }> {
   const results: Array<{ abs: string; rel: string; name: string }> = [];
   const walk = (curr: string, depth: number) => {
     if (depth > maxDepth || results.length >= maxFiles) return;
@@ -1341,7 +1342,7 @@ export function scanPastPapersIndex(forceRefresh = false): {
       const absPath = path.join(currentDir, entry.name);
       if (entry.isDirectory()) {
         const lowerName = entry.name.toLowerCase();
-        if (depth === 0 && (lowerName === 'questions' || lowerName === 'alevel notes')) {
+        if (depth === 0 && (lowerName === 'questions' || lowerName === 'mark_schemes' || lowerName === 'mark schemes' || lowerName === 'alevel notes')) {
           continue;
         }
         walk(baseRoot, absPath, depth + 1);

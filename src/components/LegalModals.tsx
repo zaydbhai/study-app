@@ -286,7 +286,7 @@ export const CookieBanner: React.FC<CookieBannerProps> = ({
   return (
     <aside
       aria-label="Cookie consent"
-      className="fixed bottom-4 left-4 z-40 max-w-xs sm:max-w-sm bg-white/95 dark:bg-[#14171D]/95 backdrop-blur border border-stone-300 dark:border-stone-700 rounded-xl p-3.5 shadow-xl no-print"
+      className="fixed bottom-20 lg:bottom-4 left-3 sm:left-4 right-3 sm:right-auto z-40 sm:max-w-sm bg-white/95 dark:bg-[#14171D]/95 backdrop-blur border border-stone-300 dark:border-stone-700 rounded-xl p-3.5 shadow-xl no-print"
     >
       <div className="flex items-start justify-between gap-2.5">
         <div className="flex items-center gap-2">

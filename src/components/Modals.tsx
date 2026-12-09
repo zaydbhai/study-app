@@ -1,10 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Columns2,
-  Download,
   FileText,
   Maximize2,
+  Minimize2,
   RotateCcw,
   TriangleAlert,
   X,
@@ -280,6 +282,7 @@ export const PdfViewerModal: React.FC<PdfViewerModalProps> = ({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [pdfZoom, setPdfZoom] = useState<number>(100);
+  const [isMaximized, setIsMaximized] = useState(false);
 
   useEffect(() => {
     if (!filePath) return;
@@ -289,6 +292,7 @@ export const PdfViewerModal: React.FC<PdfViewerModalProps> = ({
     setError('');
     setBlobUrl(null);
     setPdfZoom(100);
+    setIsMaximized(false);
 
     apiFetch(`/api/pdf?file=${encodeURIComponent(filePath)}`)
       .then(async (res) => {
@@ -318,19 +322,47 @@ export const PdfViewerModal: React.FC<PdfViewerModalProps> = ({
     };
   }, [filePath]);
 
+  useEffect(() => {
+    if (!filePath) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (isMaximized) {
+          setIsMaximized(false);
+        } else {
+          onClose();
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [filePath, isMaximized, onClose]);
+
   if (!filePath) return null;
 
   return (
-    <div className="fixed inset-0 bg-stone-950/70 backdrop-blur-sm z-50 flex items-center justify-center p-3 sm:p-6">
-      <div className="bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 rounded-xl max-w-6xl w-full h-[90vh] flex flex-col shadow-2xl overflow-hidden">
-        <div className="px-5 py-3 border-b border-stone-200 dark:border-stone-800 flex flex-wrap justify-between items-center gap-3">
-          <div className="min-w-0 flex items-center gap-2.5">
+    <div
+      className={`fixed inset-0 z-50 flex items-center justify-center ${
+        isMaximized ? 'bg-stone-950 p-0' : 'bg-stone-950/75 backdrop-blur-sm p-0 sm:p-5'
+      }`}
+      role="dialog"
+      aria-modal="true"
+      aria-label={title}
+    >
+      <div
+        className={`bg-white dark:bg-[#14171D] flex flex-col shadow-2xl overflow-hidden w-full ${
+          isMaximized
+            ? 'max-w-none h-[100dvh] rounded-none border-0'
+            : 'border-0 sm:border border-stone-200 dark:border-stone-800 rounded-none sm:rounded-xl max-w-6xl h-[100dvh] sm:h-[92vh]'
+        }`}
+      >
+        <div className="px-3 sm:px-5 py-2.5 sm:py-3 border-b border-stone-200 dark:border-stone-800 flex justify-between items-center gap-2 sm:gap-3 shrink-0">
+          <div className="min-w-0 flex items-center gap-2">
             <FileText className="w-4 h-4 text-[var(--accent-ink)] shrink-0" />
-            <h3 className="text-sm font-semibold text-stone-900 dark:text-stone-100 truncate">
+            <h3 className="text-xs sm:text-sm font-semibold text-stone-900 dark:text-stone-100 truncate">
               {title}
             </h3>
           </div>
-          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
             {blobUrl && (
               <>
                 <button
@@ -338,11 +370,11 @@ export const PdfViewerModal: React.FC<PdfViewerModalProps> = ({
                   disabled={pdfZoom <= 50}
                   onClick={() => setPdfZoom((z) => Math.max(50, z - 25))}
                   aria-label="Zoom out PDF"
-                  className="px-2 py-1.5 bg-[#FAF8F4] dark:bg-[#1B1F27] text-stone-800 dark:text-stone-200 text-xs font-semibold rounded-lg border border-stone-300 dark:border-stone-700 inline-flex items-center gap-1 cursor-pointer disabled:opacity-40"
+                  className="p-2 sm:px-2 sm:py-1.5 bg-[#FAF8F4] dark:bg-[#1B1F27] text-stone-800 dark:text-stone-200 text-xs font-semibold rounded-lg border border-stone-300 dark:border-stone-700 inline-flex items-center gap-1 cursor-pointer disabled:opacity-40"
                 >
                   <ZoomOut className="w-3.5 h-3.5" />
                 </button>
-                <span className="px-1.5 text-xs font-mono tabular-nums text-stone-700 dark:text-stone-300 min-w-[46px] text-center">
+                <span className="px-1 text-[11px] sm:text-xs font-mono tabular-nums text-stone-700 dark:text-stone-300 min-w-[38px] sm:min-w-[46px] text-center">
                   {pdfZoom}%
                 </span>
                 <button
@@ -350,20 +382,26 @@ export const PdfViewerModal: React.FC<PdfViewerModalProps> = ({
                   disabled={pdfZoom >= 250}
                   onClick={() => setPdfZoom((z) => Math.min(250, z + 25))}
                   aria-label="Zoom in PDF"
-                  className="px-2 py-1.5 bg-[#FAF8F4] dark:bg-[#1B1F27] text-stone-800 dark:text-stone-200 text-xs font-semibold rounded-lg border border-stone-300 dark:border-stone-700 inline-flex items-center gap-1 cursor-pointer disabled:opacity-40"
+                  className="p-2 sm:px-2 sm:py-1.5 bg-[#FAF8F4] dark:bg-[#1B1F27] text-stone-800 dark:text-stone-200 text-xs font-semibold rounded-lg border border-stone-300 dark:border-stone-700 inline-flex items-center gap-1 cursor-pointer disabled:opacity-40"
                 >
                   <ZoomIn className="w-3.5 h-3.5" />
                 </button>
-                <a
-                  href={blobUrl}
-                  download={filePath.split('/').pop() || 'paper.pdf'}
-                  className="ml-1 px-3 py-1.5 bg-[#FAF8F4] dark:bg-[#1B1F27] text-stone-800 dark:text-stone-200 text-xs font-medium rounded-lg border border-stone-300 dark:border-stone-700 inline-flex items-center gap-1.5"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  <span>Download</span>
-                </a>
               </>
             )}
+            <button
+              type="button"
+              onClick={() => setIsMaximized((m) => !m)}
+              aria-label={isMaximized ? 'Exit fullscreen' : 'Maximize paper'}
+              title={isMaximized ? 'Exit fullscreen' : 'Maximize paper'}
+              className="p-2 sm:px-2.5 sm:py-1.5 bg-[#FAF8F4] dark:bg-[#1B1F27] text-stone-800 dark:text-stone-200 text-xs font-semibold rounded-lg border border-stone-300 dark:border-stone-700 inline-flex items-center gap-1.5 cursor-pointer hover:border-[var(--accent-solid)]"
+            >
+              {isMaximized ? (
+                <Minimize2 className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
+              ) : (
+                <Maximize2 className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
+              )}
+              <span className="hidden sm:inline">{isMaximized ? 'Exit Fullscreen' : 'Maximize'}</span>
+            </button>
             <button
               type="button"
               onClick={onClose}
@@ -375,10 +413,14 @@ export const PdfViewerModal: React.FC<PdfViewerModalProps> = ({
           </div>
         </div>
 
-        <div className="flex-1 bg-[#FAF8F4] dark:bg-[#0D1015] flex items-center justify-center p-4 overflow-hidden">
+        <div
+          className={`flex-1 bg-[#FAF8F4] dark:bg-[#0D1015] flex items-center justify-center overflow-hidden ${
+            isMaximized ? 'p-0' : 'p-1.5 sm:p-4'
+          }`}
+        >
           {loading && <p className="text-sm text-stone-500">Loading document...</p>}
           {error && (
-            <div className="max-w-md text-center space-y-3 bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 rounded-xl p-6">
+            <div className="max-w-md text-center space-y-3 bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 rounded-xl p-6 m-4">
               <TriangleAlert className="w-7 h-7 text-amber-600 dark:text-amber-400 mx-auto" />
               <h4 className="text-sm font-semibold text-stone-900 dark:text-stone-100">
                 Document Not Found on Server
@@ -396,7 +438,9 @@ export const PdfViewerModal: React.FC<PdfViewerModalProps> = ({
               key={`${blobUrl}-${pdfZoom}`}
               src={`${blobUrl}#zoom=${pdfZoom}`}
               title={title}
-              className="w-full h-full rounded-lg border border-stone-200 dark:border-stone-800 bg-white"
+              className={`w-full h-full bg-white ${
+                isMaximized ? 'border-0 rounded-none' : 'rounded-lg border border-stone-200 dark:border-stone-800'
+              }`}
             />
           )}
         </div>
@@ -533,6 +577,8 @@ export const McqSolverModal: React.FC<McqSolverModalProps> = ({
   const [pdfBlobUrl, setPdfBlobUrl] = useState<string | null>(null);
   const [pdfLoading, setPdfLoading] = useState(false);
   const [pdfError, setPdfError] = useState('');
+  const [isMaximized, setIsMaximized] = useState(false);
+  const [quickQ, setQuickQ] = useState(1);
 
   useEffect(() => {
     setAnswers({});
@@ -546,7 +592,24 @@ export const McqSolverModal: React.FC<McqSolverModalProps> = ({
     setMobilePane('pdf');
     setPdfZoom(100);
     setPdfError('');
+    setIsMaximized(false);
+    setQuickQ(1);
   }, [msPath, paperKey, pdfPath]);
+
+  useEffect(() => {
+    if (!paperKey) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (isMaximized) {
+          setIsMaximized(false);
+        } else {
+          onClose();
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isMaximized, onClose, paperKey]);
 
   // Fetch paper MCQ answer key from consolidated data/mcq_answers.json via /api/mcq-answers
   useEffect(() => {
@@ -702,45 +765,82 @@ export const McqSolverModal: React.FC<McqSolverModalProps> = ({
   const percentage =
     score !== null ? Math.round((score / sheetRows.length) * 100) : null;
 
+  const safeQuickQ = Math.max(1, Math.min(sheetRows.length, quickQ));
+  const quickCorrectOpt = sheetRows[safeQuickQ - 1] || '';
+  const quickUserOpt = answers[safeQuickQ];
+
   return (
-    <div className="fixed inset-0 bg-stone-950/75 backdrop-blur-sm z-50 flex items-center justify-center p-2 sm:p-4">
+    <div
+      className={`fixed inset-0 z-50 flex items-center justify-center ${
+        isMaximized ? 'bg-stone-950 p-0' : 'bg-stone-950/75 backdrop-blur-sm p-0 sm:p-4'
+      }`}
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Interactive Solver: ${paperName}`}
+    >
       <div
-        className={`bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 rounded-xl w-full flex flex-col shadow-2xl overflow-hidden ${
-          splitActive ? 'max-w-[1440px] h-[92vh]' : 'max-w-2xl max-h-[90vh]'
+        className={`bg-white dark:bg-[#14171D] w-full flex flex-col shadow-2xl overflow-hidden ${
+          isMaximized
+            ? 'max-w-none h-[100dvh] rounded-none border-0'
+            : splitActive
+              ? 'border-0 sm:border border-stone-200 dark:border-stone-800 rounded-none sm:rounded-xl max-w-[1440px] h-[100dvh] sm:h-[92vh]'
+              : 'border-0 sm:border border-stone-200 dark:border-stone-800 rounded-none sm:rounded-xl max-w-2xl h-[100dvh] sm:h-auto sm:max-h-[90vh]'
         }`}
       >
         {/* Top Modal Header */}
-        <div className="px-4 sm:px-5 py-3 border-b border-stone-200 dark:border-stone-800 flex flex-wrap justify-between items-center gap-3 shrink-0">
+        <div className="px-3 sm:px-5 py-2.5 sm:py-3 border-b border-stone-200 dark:border-stone-800 flex justify-between items-center gap-2 sm:gap-3 shrink-0">
           <div className="min-w-0">
-            <h3 className="font-display text-sm sm:text-base font-semibold text-stone-900 dark:text-stone-100 truncate">
+            <h3 className="font-display text-xs sm:text-base font-semibold text-stone-900 dark:text-stone-100 truncate">
               Interactive Solver: {paperName}
             </h3>
-            <p className="text-[11px] text-stone-500 dark:text-stone-400">
-              {answeredCount}/{sheetRows.length} answered ·{' '}
-              {keyLoading
-                ? 'Loading MCQ answer key...'
-                : hasVerifiedKey
-                  ? `Select answers for Q1–Q${sheetRows.length} and submit to auto-grade.`
-                  : 'Answer key not yet in mcq_answers.json — fill choices & check Mark Scheme PDF.'}
+            <p className="text-[11px] text-stone-500 dark:text-stone-400 truncate">
+              {answeredCount}/{sheetRows.length} answered
+              <span className="hidden sm:inline">
+                {' '}
+                ·{' '}
+                {keyLoading
+                  ? 'Loading MCQ answer key...'
+                  : hasVerifiedKey
+                    ? `Select answers for Q1–Q${sheetRows.length} and submit to auto-grade.`
+                    : 'Answer key not yet in mcq_answers.json — fill choices & check Mark Scheme PDF.'}
+              </span>
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             {hasAnyPdf && (
               <button
                 type="button"
                 onClick={() => setShowPaper((s) => !s)}
-                className="px-2.5 py-1.5 bg-[#FAF8F4] dark:bg-[#1B1F27] border border-stone-300 dark:border-stone-700 hover:border-[var(--accent-solid)] text-stone-800 dark:text-stone-200 text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 cursor-pointer"
+                aria-label={showPaper ? 'Hide Paper PDF' : 'Show Paper PDF'}
+                className="px-2.5 py-2 sm:py-1.5 bg-[#FAF8F4] dark:bg-[#1B1F27] border border-stone-300 dark:border-stone-700 hover:border-[var(--accent-solid)] text-stone-800 dark:text-stone-200 text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 cursor-pointer"
               >
                 <Columns2 className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
-                <span>{showPaper ? 'Hide Paper PDF' : 'Show Paper PDF'}</span>
+                <span className="hidden sm:inline">
+                  {showPaper ? 'Hide Paper PDF' : 'Show Paper PDF'}
+                </span>
+                <span className="sm:hidden">{showPaper ? 'Hide' : 'PDF'}</span>
               </button>
             )}
             <button
               type="button"
+              onClick={() => setIsMaximized((m) => !m)}
+              aria-label={isMaximized ? 'Exit fullscreen' : 'Maximize paper'}
+              title={isMaximized ? 'Exit fullscreen' : 'Maximize paper'}
+              className="p-2 sm:px-2.5 sm:py-1.5 bg-[#FAF8F4] dark:bg-[#1B1F27] border border-stone-300 dark:border-stone-700 hover:border-[var(--accent-solid)] text-stone-800 dark:text-stone-200 text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              {isMaximized ? (
+                <Minimize2 className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
+              ) : (
+                <Maximize2 className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
+              )}
+              <span className="hidden sm:inline">{isMaximized ? 'Exit Fullscreen' : 'Maximize'}</span>
+            </button>
+            <button
+              type="button"
               onClick={onClose}
               aria-label="Close MCQ solver"
-              className="text-stone-500 hover:text-stone-900 dark:hover:text-white p-1.5 cursor-pointer"
+              className="text-stone-500 hover:text-stone-900 dark:hover:text-white p-2 cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
@@ -749,11 +849,11 @@ export const McqSolverModal: React.FC<McqSolverModalProps> = ({
 
         {/* Mobile pane switcher when paper PDF is visible */}
         {splitActive && (
-          <div className="lg:hidden px-4 py-2 border-b border-stone-200 dark:border-stone-800 bg-[#FAF8F4] dark:bg-[#0D1015] grid grid-cols-2 gap-1.5 shrink-0">
+          <div className="lg:hidden px-3 py-1.5 border-b border-stone-200 dark:border-stone-800 bg-[#FAF8F4] dark:bg-[#0D1015] grid grid-cols-2 gap-1.5 shrink-0">
             <button
               type="button"
               onClick={() => setMobilePane('pdf')}
-              className={`py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+              className={`py-2 rounded-lg text-xs font-semibold cursor-pointer ${
                 mobilePane === 'pdf'
                   ? 'bg-[var(--accent-solid)] text-[var(--accent-fg)]'
                   : 'bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 text-stone-700 dark:text-stone-300'
@@ -764,7 +864,7 @@ export const McqSolverModal: React.FC<McqSolverModalProps> = ({
             <button
               type="button"
               onClick={() => setMobilePane('sheet')}
-              className={`py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+              className={`py-2 rounded-lg text-xs font-semibold cursor-pointer ${
                 mobilePane === 'sheet'
                   ? 'bg-[var(--accent-solid)] text-[var(--accent-fg)]'
                   : 'bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 text-stone-700 dark:text-stone-300'
@@ -788,13 +888,13 @@ export const McqSolverModal: React.FC<McqSolverModalProps> = ({
                 mobilePane === 'pdf' ? 'flex' : 'hidden lg:flex'
               } lg:col-span-8 flex-col min-h-0 border-b lg:border-b-0 lg:border-r border-stone-200 dark:border-stone-800 bg-[#FAF8F4] dark:bg-[#0D1015]`}
             >
-              <div className="px-4 py-2 border-b border-stone-200 dark:border-stone-800 bg-white dark:bg-[#14171D] flex flex-wrap items-center justify-between gap-2 shrink-0">
-                <div className="inline-flex bg-[#FAF8F4] dark:bg-[#0D1015] p-0.5 rounded-lg border border-stone-200 dark:border-stone-800 gap-0.5">
+              <div className="px-3 sm:px-4 py-1.5 sm:py-2 border-b border-stone-200 dark:border-stone-800 bg-white dark:bg-[#14171D] flex items-center justify-between gap-2 shrink-0 overflow-x-auto no-scrollbar">
+                <div className="inline-flex bg-[#FAF8F4] dark:bg-[#0D1015] p-0.5 rounded-lg border border-stone-200 dark:border-stone-800 gap-0.5 shrink-0">
                   {resolvedQpPath && (
                     <button
                       type="button"
                       onClick={() => setDocTab('qp')}
-                      className={`px-2.5 py-1 rounded-md text-[11px] font-semibold cursor-pointer ${
+                      className={`px-2.5 py-1 rounded-md text-[11px] font-semibold whitespace-nowrap cursor-pointer ${
                         docTab === 'qp'
                           ? 'bg-[var(--accent-solid)] text-[var(--accent-fg)]'
                           : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-white'
@@ -807,7 +907,7 @@ export const McqSolverModal: React.FC<McqSolverModalProps> = ({
                     <button
                       type="button"
                       onClick={() => setDocTab('ms')}
-                      className={`px-2.5 py-1 rounded-md text-[11px] font-semibold cursor-pointer ${
+                      className={`px-2.5 py-1 rounded-md text-[11px] font-semibold whitespace-nowrap cursor-pointer ${
                         docTab === 'ms'
                           ? 'bg-[var(--accent-solid)] text-[var(--accent-fg)]'
                           : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-white'
@@ -819,17 +919,17 @@ export const McqSolverModal: React.FC<McqSolverModalProps> = ({
                 </div>
 
                 {pdfBlobUrl && (
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center gap-1.5 shrink-0">
                     <button
                       type="button"
                       disabled={pdfZoom <= 50}
                       onClick={() => setPdfZoom((z) => Math.max(50, z - 25))}
                       aria-label="Zoom out PDF"
-                      className="px-2 py-1 bg-[#FAF8F4] dark:bg-[#1B1F27] text-stone-800 dark:text-stone-200 text-xs rounded-md border border-stone-300 dark:border-stone-700 cursor-pointer disabled:opacity-40"
+                      className="p-1.5 sm:px-2 sm:py-1 bg-[#FAF8F4] dark:bg-[#1B1F27] text-stone-800 dark:text-stone-200 text-xs rounded-md border border-stone-300 dark:border-stone-700 cursor-pointer disabled:opacity-40"
                     >
                       <ZoomOut className="w-3.5 h-3.5" />
                     </button>
-                    <span className="text-[11px] font-mono tabular-nums text-stone-600 dark:text-stone-300 min-w-[42px] text-center">
+                    <span className="text-[11px] font-mono tabular-nums text-stone-600 dark:text-stone-300 min-w-[38px] sm:min-w-[42px] text-center">
                       {pdfZoom}%
                     </span>
                     <button
@@ -837,28 +937,24 @@ export const McqSolverModal: React.FC<McqSolverModalProps> = ({
                       disabled={pdfZoom >= 250}
                       onClick={() => setPdfZoom((z) => Math.min(250, z + 25))}
                       aria-label="Zoom in PDF"
-                      className="px-2 py-1 bg-[#FAF8F4] dark:bg-[#1B1F27] text-stone-800 dark:text-stone-200 text-xs rounded-md border border-stone-300 dark:border-stone-700 cursor-pointer disabled:opacity-40"
+                      className="p-1.5 sm:px-2 sm:py-1 bg-[#FAF8F4] dark:bg-[#1B1F27] text-stone-800 dark:text-stone-200 text-xs rounded-md border border-stone-300 dark:border-stone-700 cursor-pointer disabled:opacity-40"
                     >
                       <ZoomIn className="w-3.5 h-3.5" />
                     </button>
-                    <a
-                      href={pdfBlobUrl}
-                      download={activeDocPath?.split('/').pop() || 'paper.pdf'}
-                      className="ml-1 px-2.5 py-1 bg-[#FAF8F4] dark:bg-[#1B1F27] text-stone-700 dark:text-stone-300 text-[11px] font-medium rounded-md border border-stone-300 dark:border-stone-700 inline-flex items-center gap-1"
-                    >
-                      <Download className="w-3 h-3" />
-                      <span>Download</span>
-                    </a>
                   </div>
                 )}
               </div>
 
-              <div className="flex-1 min-h-0 p-2.5 flex items-center justify-center">
+              <div
+                className={`flex-1 min-h-0 flex items-center justify-center ${
+                  isMaximized ? 'p-0' : 'p-1 sm:p-2.5'
+                }`}
+              >
                 {pdfLoading && (
                   <p className="text-xs text-stone-500">Loading paper PDF...</p>
                 )}
                 {pdfError && (
-                  <div className="max-w-sm text-center space-y-2 bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 rounded-xl p-5">
+                  <div className="max-w-sm text-center space-y-2 bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 rounded-xl p-5 m-4">
                     <TriangleAlert className="w-6 h-6 text-amber-600 dark:text-amber-400 mx-auto" />
                     <p className="text-xs text-stone-600 dark:text-stone-400">{pdfError}</p>
                   </div>
@@ -868,9 +964,84 @@ export const McqSolverModal: React.FC<McqSolverModalProps> = ({
                     key={`${pdfBlobUrl}-${pdfZoom}`}
                     src={`${pdfBlobUrl}#zoom=${pdfZoom}`}
                     title={paperName}
-                    className="w-full h-full rounded-lg border border-stone-200 dark:border-stone-800 bg-white"
+                    className={`w-full h-full bg-white ${
+                      isMaximized
+                        ? 'border-0 rounded-none'
+                        : 'rounded-lg border border-stone-200 dark:border-stone-800'
+                    }`}
                   />
                 )}
+              </div>
+
+              {/* Mobile Quick Answer Strip right below PDF so students don't have to flip tabs every question */}
+              <div className="lg:hidden px-3 py-2 border-t border-stone-200 dark:border-stone-800 bg-white dark:bg-[#14171D] flex items-center justify-between gap-2 shrink-0">
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    disabled={safeQuickQ <= 1}
+                    onClick={() => setQuickQ((q) => Math.max(1, q - 1))}
+                    aria-label="Previous question"
+                    className="w-9 h-10 rounded-lg border border-stone-300 dark:border-stone-700 bg-[#FAF8F4] dark:bg-[#0D1015] text-stone-700 dark:text-stone-200 flex items-center justify-center disabled:opacity-40 cursor-pointer"
+                  >
+                    <ChevronLeft className="w-4 h-4" />
+                  </button>
+                  <span className="font-mono tabular-nums text-xs font-bold text-stone-900 dark:text-stone-100 min-w-[34px] text-center">
+                    Q{safeQuickQ}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={safeQuickQ >= sheetRows.length}
+                    onClick={() => setQuickQ((q) => Math.min(sheetRows.length, q + 1))}
+                    aria-label="Next question"
+                    className="w-9 h-10 rounded-lg border border-stone-300 dark:border-stone-700 bg-[#FAF8F4] dark:bg-[#0D1015] text-stone-700 dark:text-stone-200 flex items-center justify-center disabled:opacity-40 cursor-pointer"
+                  >
+                    <ChevronRight className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  {(['A', 'B', 'C', 'D'] as const).map((opt) => {
+                    const isSelected = quickUserOpt === opt;
+                    const isCorrectOpt = Boolean(quickCorrectOpt) && quickCorrectOpt === opt;
+                    let cls =
+                      'border-stone-300 dark:border-stone-700 bg-[#FAF8F4] dark:bg-[#0D1015] text-stone-800 dark:text-stone-200';
+                    if ((!submitted || !quickCorrectOpt) && isSelected) {
+                      cls = 'bg-[var(--accent-solid)] text-[var(--accent-fg)] border-transparent';
+                    } else if (submitted && quickCorrectOpt) {
+                      if (isCorrectOpt) {
+                        cls = isSelected
+                          ? 'bg-emerald-600 text-white border-emerald-600'
+                          : 'border-emerald-600 text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/30';
+                      } else if (isSelected && !isCorrectOpt) {
+                        cls = 'bg-rose-600 text-white border-rose-600';
+                      }
+                    }
+                    return (
+                      <button
+                        key={opt}
+                        type="button"
+                        disabled={submitted}
+                        onClick={() => {
+                          setAnswers((prev) => ({ ...prev, [safeQuickQ]: opt }));
+                          if (safeQuickQ < sheetRows.length) {
+                            setQuickQ((q) => Math.min(sheetRows.length, q + 1));
+                          }
+                        }}
+                        className={`w-10 h-10 rounded-lg border text-xs font-bold transition-colors cursor-pointer disabled:cursor-default ${cls}`}
+                      >
+                        {opt}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setMobilePane('sheet')}
+                  className="px-2.5 h-10 rounded-lg bg-[var(--accent-solid)] text-[var(--accent-fg)] text-[11px] font-semibold shrink-0 cursor-pointer"
+                >
+                  {submitted ? `${score ?? 0}/${sheetRows.length}` : 'Submit'}
+                </button>
               </div>
             </div>
           )}
@@ -922,7 +1093,7 @@ export const McqSolverModal: React.FC<McqSolverModalProps> = ({
                             type="button"
                             disabled={submitted}
                             onClick={() => setAnswers((prev) => ({ ...prev, [qNum]: opt }))}
-                            className={`w-9 py-1.5 rounded-lg border text-xs font-bold transition-colors cursor-pointer disabled:cursor-default ${btnStyle}`}
+                            className={`w-10 py-2 sm:w-9 sm:py-1.5 rounded-lg border text-xs font-bold transition-colors cursor-pointer disabled:cursor-default ${btnStyle}`}
                           >
                             {opt}
                           </button>

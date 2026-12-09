@@ -797,7 +797,7 @@ export default function App() {
       />
 
       <div className="flex-1 min-w-0 flex flex-col">
-        <main className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-5 flex-1 w-full space-y-5">
+        <main className="max-w-6xl mx-auto px-3.5 sm:px-6 lg:px-8 pt-4 sm:py-5 pb-24 lg:pb-6 flex-1 w-full space-y-5">
           {(activeTab === 'practice' || activeTab === 'notes') && (
             <div className="bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 px-3.5 py-2 rounded-xl flex items-center gap-3 no-print">
             <Search className="w-4 h-4 text-stone-400 shrink-0" />
@@ -1022,7 +1022,7 @@ export default function App() {
       {scrollState.hasOverflow && (
         <div
           aria-label="Page scroll controls"
-          className="fixed bottom-4 right-4 z-40 inline-flex items-center gap-1 bg-white/95 dark:bg-[#14171D]/95 backdrop-blur border border-stone-300 dark:border-stone-700 rounded-xl p-1 shadow-lg no-print"
+          className="hidden lg:inline-flex fixed bottom-4 right-4 z-40 items-center gap-1 bg-white/95 dark:bg-[#14171D]/95 backdrop-blur border border-stone-300 dark:border-stone-700 rounded-xl p-1 shadow-lg no-print"
         >
           <button
             type="button"

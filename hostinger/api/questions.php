@@ -217,10 +217,13 @@ function infer_topic_from_subfolder_php(string $relPath): string
         if ($folder === '') {
             continue;
         }
-        if (preg_match('/^(questions|mark_schemes|mark schemes|alevel|resources|9701|9702|9709|9608|9618|9700|9708|9609|9706|9231)$/i', $folder) === 1) {
+        if (
+            preg_match('/^(questions|mark_schemes|mark schemes|question_papers|question papers|examiner reports|grade thresholds|inserts|confidential instructions|alevel|resources|summer|winter|spring|specimen|may|june|oct|nov|feb|mar|9701|9702|9709|9608|9618|9700|9708|9609|9706|9231)$/i', $folder) === 1
+            || preg_match('/^\d{4}[_-][a-z ]+$/i', $folder) === 1
+        ) {
             continue;
         }
-        if (preg_match('/^(20\d{2}|paper\s*\d+|p\d+)$/i', $folder) === 1) {
+        if (preg_match('/^(19\d{2}|20\d{2}|paper\s*\d+|p\d+)$/i', $folder) === 1) {
             continue;
         }
         return preg_replace('/[_-]+/', ' ', $folder) ?? $folder;
@@ -228,7 +231,7 @@ function infer_topic_from_subfolder_php(string $relPath): string
     return 'Unclassified';
 }
 
-function walk_image_files_php(string $dirPath, int $maxFiles = 50000): array
+function walk_image_files_php(string $dirPath, int $maxFiles = 200000): array
 {
     $allowedExts = ['png', 'jpg', 'jpeg', 'webp', 'gif'];
     $results = [];
@@ -252,7 +255,7 @@ function walk_image_files_php(string $dirPath, int $maxFiles = 50000): array
             }
         );
         $iter = new RecursiveIteratorIterator($filterIter, RecursiveIteratorIterator::LEAVES_ONLY);
-        $iter->setMaxDepth(5);
+        $iter->setMaxDepth(8);
         foreach ($iter as $fileInfo) {
             if (count($results) >= $maxFiles) {
                 break;

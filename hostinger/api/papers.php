@@ -207,7 +207,7 @@ function scan_past_papers_index_php(bool $forceRefresh = false): array
                     $parentDir = dirname($current->getPathname());
                     if ($parentDir === $baseRoot) {
                         $lower = strtolower($name);
-                        if ($lower === 'questions' || $lower === 'alevel notes') {
+                        if ($lower === 'questions' || $lower === 'mark_schemes' || $lower === 'mark schemes' || $lower === 'alevel notes') {
                             return false;
                         }
                     }

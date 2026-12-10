@@ -102,6 +102,20 @@ END_OF_CONTENT_PATTERNS: tuple[str, ...] = (
 # Subjects removed to preserve server storage (override via --subjects if needed)
 EXCLUDED_SUBJECTS: set[str] = {"9990", "9093"}
 
+# Default 10-year window for topical cropping (raw PDFs remain untouched on disk)
+DEFAULT_MIN_YEAR: int = 2016
+
+# Lab practical papers skipped from topical cropping (keeps Maths P3/P5 & CS P3)
+PRACTICAL_PAPERS: dict[str, frozenset[str]] = {
+    "9700": frozenset({"3", "5"}),
+    "9701": frozenset({"3", "5"}),
+    "9702": frozenset({"3", "5"}),
+}
+
+SUPPORTED_IMAGE_FORMATS: tuple[str, ...] = ("webp", "png-gray", "png")
+DEFAULT_IMAGE_FORMAT: str = "webp"
+DEFAULT_WEBP_QUALITY: int = 82
+
 SESSION_NAMES: dict[str, str] = {
     "s": "Summer",
     "w": "Winter",
@@ -334,9 +348,18 @@ def parse_pdf_filename(path: Path) -> Optional[dict[str, Any]]:
 
 
 def discover_paper_pairs(
-    input_dir: Path, subjects_filter: Optional[set[str]] = None
+    input_dir: Path,
+    subjects_filter: Optional[set[str]] = None,
+    min_year: int = DEFAULT_MIN_YEAR,
+    skip_practicals: bool = True,
+    skip_stats: Optional[dict[str, int]] = None,
 ) -> dict[str, PaperPair]:
     pairs: dict[str, PaperPair] = {}
+    stats = skip_stats if skip_stats is not None else {}
+    stats.setdefault("skipped_excluded", 0)
+    stats.setdefault("skipped_old_year", 0)
+    stats.setdefault("skipped_practicals", 0)
+
     for root, dirs, files in os.walk(input_dir):
         dirs[:] = sorted(d for d in dirs if not d.startswith("."))
         for fname in sorted(files):
@@ -349,8 +372,15 @@ def discover_paper_pairs(
             if meta["subject_code"] in EXCLUDED_SUBJECTS and (
                 not subjects_filter or meta["subject_code"] not in subjects_filter
             ):
+                stats["skipped_excluded"] += 1
                 continue
             if subjects_filter and meta["subject_code"] not in subjects_filter:
+                continue
+            if min_year > 0 and int(meta["year"]) < min_year:
+                stats["skipped_old_year"] += 1
+                continue
+            if skip_practicals and meta["paper"] in PRACTICAL_PAPERS.get(meta["subject_code"], ()):
+                stats["skipped_practicals"] += 1
                 continue
 
             code = meta["paper_code"]
@@ -1242,6 +1272,54 @@ def resolve_mirrored_output_dir(
     return base_bucket_dir / pair.subject_code / str(pair.year) / pair.session
 
 
+def _format_extension(img_format: str) -> str:
+    return "webp" if img_format == "webp" else "png"
+
+
+def _save_cropped_image(
+    img: Any,
+    target: Path,
+    img_format: str = DEFAULT_IMAGE_FORMAT,
+    webp_quality: int = DEFAULT_WEBP_QUALITY,
+    keep_old_format: bool = False,
+) -> None:
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if img_format == "webp":
+        img.save(target, format="WEBP", quality=webp_quality, method=2)
+        if not keep_old_format:
+            old_png = target.with_suffix(".png")
+            if old_png.exists():
+                try:
+                    old_png.unlink()
+                except OSError:
+                    pass
+    elif img_format == "png-gray":
+        quant_method = getattr(getattr(Image, "Quantize", None), "FASTOCTREE", 2)
+        dither_none = getattr(getattr(Image, "Dither", None), "NONE", 0)
+        try:
+            gray_q = img.convert("L").quantize(colors=16, method=quant_method, dither=dither_none)
+        except Exception:
+            palette_mode = getattr(getattr(Image, "Palette", None), "ADAPTIVE", 1)
+            gray_q = img.convert("L").convert("P", palette=palette_mode, colors=16)
+        gray_q.save(target, format="PNG", compress_level=4)
+        if not keep_old_format:
+            old_webp = target.with_suffix(".webp")
+            if old_webp.exists():
+                try:
+                    old_webp.unlink()
+                except OSError:
+                    pass
+    else:
+        img.save(target, format="PNG", compress_level=2)
+        if not keep_old_format:
+            old_webp = target.with_suffix(".webp")
+            if old_webp.exists():
+                try:
+                    old_webp.unlink()
+                except OSError:
+                    pass
+
+
 def _crop_regions_to_dir(
     paper: PaperDocument,
     regions: dict[int, list[Region]],
@@ -1250,19 +1328,36 @@ def _crop_regions_to_dir(
     dpi: int,
     overwrite: bool,
     throttle_ratio: float,
+    img_format: str = DEFAULT_IMAGE_FORMAT,
+    webp_quality: int = DEFAULT_WEBP_QUALITY,
+    keep_old_format: bool = False,
 ) -> dict[int, Path]:
     saved: dict[int, Path] = {}
+    ext = _format_extension(img_format)
     for q_no, parts in regions.items():
         crop_t0 = time.monotonic()
-        target = out_dir / f"{prefix}_{paper.paper_code}_{q_no}.png"
+        target = out_dir / f"{prefix}_{paper.paper_code}_{q_no}.{ext}"
         if target.exists() and not overwrite:
+            if not keep_old_format:
+                sibling_ext = ".png" if ext == "webp" else ".webp"
+                sibling = target.with_suffix(sibling_ext)
+                if sibling.exists():
+                    try:
+                        sibling.unlink()
+                    except OSError:
+                        pass
             saved[q_no] = target
             continue
         img = paper.render_question(parts, dpi)
         if img is None:
             continue
-        target.parent.mkdir(parents=True, exist_ok=True)
-        img.save(target, format="PNG", compress_level=2)
+        _save_cropped_image(
+            img,
+            target,
+            img_format=img_format,
+            webp_quality=webp_quality,
+            keep_old_format=keep_old_format,
+        )
         saved[q_no] = target
 
         if throttle_ratio > 0:
@@ -1281,6 +1376,9 @@ def process_single_pair(
     overwrite: bool,
     prune_mcq_images: bool = False,
     throttle_ratio: float = 0.0,
+    img_format: str = DEFAULT_IMAGE_FORMAT,
+    webp_quality: int = DEFAULT_WEBP_QUALITY,
+    keep_old_format: bool = False,
 ) -> dict[str, Any]:
     ensure_imaging_deps()
     t0 = time.monotonic()
@@ -1322,7 +1420,16 @@ def process_single_pair(
                     else:
                         regions = qp_doc.find_question_regions()
                         qp_saved = _crop_regions_to_dir(
-                            qp_doc, regions, q_dir, "q", dpi, overwrite, throttle_ratio
+                            qp_doc,
+                            regions,
+                            q_dir,
+                            "q",
+                            dpi,
+                            overwrite,
+                            throttle_ratio,
+                            img_format=img_format,
+                            webp_quality=webp_quality,
+                            keep_old_format=keep_old_format,
                         )
             except Exception as exc:
                 errors.append(f"QP error ({pair.qp_path.name}): {exc}")
@@ -1352,19 +1459,29 @@ def process_single_pair(
                                     if not p_dir.exists():
                                         continue
                                     for q_no in range(1, 46):
-                                        stale = p_dir / f"ms_{pair.paper_code}_{q_no}.png"
-                                        if stale.exists():
-                                            try:
-                                                stale.unlink()
-                                                pruned_mcq_count += 1
-                                            except OSError:
-                                                pass
+                                        for stale_ext in ("png", "webp", "jpg", "jpeg"):
+                                            stale = p_dir / f"ms_{pair.paper_code}_{q_no}.{stale_ext}"
+                                            if stale.exists():
+                                                try:
+                                                    stale.unlink()
+                                                    pruned_mcq_count += 1
+                                                except OSError:
+                                                    pass
                         else:
                             regions = ms_doc.find_question_regions()
                             if regions:
                                 _, _, ms_mode = ms_doc.find_ms_markers()
                                 ms_saved = _crop_regions_to_dir(
-                                    ms_doc, regions, ms_dir, "ms", dpi, overwrite, throttle_ratio
+                                    ms_doc,
+                                    regions,
+                                    ms_dir,
+                                    "ms",
+                                    dpi,
+                                    overwrite,
+                                    throttle_ratio,
+                                    img_format=img_format,
+                                    webp_quality=webp_quality,
+                                    keep_old_format=keep_old_format,
                                 )
                             else:
                                 ms_mode = "theory_empty"
@@ -1665,6 +1782,35 @@ def main() -> None:
         default="",
         help="Optional comma-separated subject codes (e.g. 9709,9702,9701,9618).",
     )
+    parser.add_argument(
+        "--min-year",
+        type=int,
+        default=DEFAULT_MIN_YEAR,
+        help=f"Only parse papers from this year onwards (default: {DEFAULT_MIN_YEAR}; 0 = all years). Raw PDFs stay untouched.",
+    )
+    parser.add_argument(
+        "--format",
+        dest="img_format",
+        choices=SUPPORTED_IMAGE_FORMATS,
+        default=DEFAULT_IMAGE_FORMAT,
+        help=f"Output image format (default: {DEFAULT_IMAGE_FORMAT} for ~70%% smaller disk footprint; png-gray = 16-shade PNG; png = RGB PNG).",
+    )
+    parser.add_argument(
+        "--webp-quality",
+        type=int,
+        default=DEFAULT_WEBP_QUALITY,
+        help=f"WebP quality 1-100 when --format=webp (default: {DEFAULT_WEBP_QUALITY}).",
+    )
+    parser.add_argument(
+        "--include-practicals",
+        action="store_true",
+        help="Include science lab practical papers (9700/9701/9702 Papers 3 & 5), skipped by default.",
+    )
+    parser.add_argument(
+        "--keep-old-format",
+        action="store_true",
+        help="Keep older sibling .png/.webp crops when saving in a new format (deleted by default to save disk space).",
+    )
     parser.add_argument("--dpi", type=int, default=150, help="Rendering DPI (default: 150).")
     parser.add_argument(
         "--workers",
@@ -1685,11 +1831,11 @@ def main() -> None:
         help="OS scheduling niceness for workers on Unix (default: 15).",
     )
     parser.add_argument("--limit", type=int, default=0, help="Process at most N paper pairs (0 = all).")
-    parser.add_argument("--overwrite", action="store_true", help="Re-render existing PNGs.")
+    parser.add_argument("--overwrite", action="store_true", help="Re-render existing cropped images.")
     parser.add_argument(
         "--prune-mcq-images",
         action="store_true",
-        help="Delete any previously generated ms_<paper_code>_<q>.png screenshots for MCQ papers.",
+        help="Delete any previously generated ms_<paper_code>_<q>.png/.webp files for MCQ papers.",
     )
     parser.add_argument("--dry-run", action="store_true", help="Scan & report PDF pairs without rendering.")
     parser.add_argument("--inspect", type=Path, default=None, help="Inspect boundaries of one PDF and exit.")
@@ -1714,7 +1860,14 @@ def main() -> None:
     subjects_filter = (
         {s.strip() for s in args.subjects.split(",") if s.strip()} if args.subjects.strip() else None
     )
-    pairs_map = discover_paper_pairs(args.input, subjects_filter)
+    skip_stats: dict[str, int] = {}
+    pairs_map = discover_paper_pairs(
+        args.input,
+        subjects_filter,
+        min_year=max(0, int(args.min_year)),
+        skip_practicals=not args.include_practicals,
+        skip_stats=skip_stats,
+    )
     pairs = list(pairs_map.values())
     if args.limit > 0:
         pairs = pairs[: args.limit]
@@ -1725,8 +1878,16 @@ def main() -> None:
 
     print(
         f"Discovered {len(pairs)} paper codes in {args.input} "
-        f"(paired={both_count}, qp_only={qp_only_count}, ms_only={ms_only_count})"
+        f"(paired={both_count}, qp_only={qp_only_count}, ms_only={ms_only_count}; "
+        f"min_year={args.min_year or 'all'}, skip_practicals={not args.include_practicals})"
     )
+    if any(skip_stats.values()):
+        print(
+            f"Skipped PDFs (untouched on disk): "
+            f"pre-{args.min_year}={skip_stats.get('skipped_old_year', 0)}, "
+            f"practicals={skip_stats.get('skipped_practicals', 0)}, "
+            f"excluded_subjects={skip_stats.get('skipped_excluded', 0)}"
+        )
 
     if args.dry_run:
         by_subj = Counter(p.subject_code for p in pairs)
@@ -1738,6 +1899,17 @@ def main() -> None:
     if not pairs:
         print("Nothing to parse.")
         return
+
+    img_format = args.img_format
+    webp_quality = max(1, min(100, int(args.webp_quality)))
+    if img_format == "webp":
+        try:
+            from PIL import features as _pil_features
+            if not _pil_features.check("webp"):
+                print("Warning: Pillow lacks libwebp support; falling back to png-gray.", file=sys.stderr)
+                img_format = "png-gray"
+        except Exception:
+            pass
 
     all_records: list[dict[str, Any]] = []
     mcq_papers: dict[str, dict[str, str]] = {}
@@ -1753,7 +1925,8 @@ def main() -> None:
     throttle_ratio = max(0.0, float(args.throttle))
     nice_level = max(0, int(args.nice))
     print(
-        f"Parsing with {workers} worker(s) at {args.dpi} DPI "
+        f"Parsing with {workers} worker(s) at {args.dpi} DPI, format={img_format}"
+        f"{f' (q={webp_quality})' if img_format == 'webp' else ''} "
         f"(nice={nice_level}, throttle={throttle_ratio:.2f}; MCQ -> {args.out_mcq_json})..."
     )
 
@@ -1785,6 +1958,9 @@ def main() -> None:
                     args.overwrite,
                     prune_mcq_images=args.prune_mcq_images,
                     throttle_ratio=throttle_ratio,
+                    img_format=img_format,
+                    webp_quality=webp_quality,
+                    keep_old_format=args.keep_old_format,
                 )
             )
             if done_cnt % 20 == 0:
@@ -1819,6 +1995,9 @@ def main() -> None:
                         args.overwrite,
                         args.prune_mcq_images,
                         throttle_ratio,
+                        img_format,
+                        webp_quality,
+                        args.keep_old_format,
                     )
                 )
 
@@ -1844,6 +2023,9 @@ def main() -> None:
                                 args.overwrite,
                                 args.prune_mcq_images,
                                 throttle_ratio,
+                                img_format,
+                                webp_quality,
+                                args.keep_old_format,
                             )
                         )
 
@@ -1851,6 +2033,10 @@ def main() -> None:
     mcq_merge_stats = merge_mcq_answers_json(args.out_mcq_json, mcq_papers)
     report = {
         "input_dir": str(args.input),
+        "min_year": args.min_year,
+        "skip_practicals": not args.include_practicals,
+        "image_format": img_format,
+        "skipped_pdfs": skip_stats,
         "paper_codes_total": len(pairs),
         "paired": both_count,
         "qp_only": qp_only_count,

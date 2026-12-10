@@ -75,7 +75,7 @@ FRONT_MATTER_PATTERNS: tuple[str, ...] = (
 )
 
 MS_NUMBER_MAX_X_RATIO: float = 0.30
-MS_X_WINDOW_PT: tuple[float, float] = (-10.0, 40.0)
+MS_X_WINDOW_PT: tuple[float, float] = (-12.0, 55.0)
 
 MCQ_MIN_ROWS: int = 10
 
@@ -227,7 +227,10 @@ def ensure_imaging_deps(show_mupdf_errors: Optional[bool] = None) -> None:
         configure_mupdf_logging(_SHOW_MUPDF_ERRORS)
         return
     try:
-        import fitz as _fitz  # PyMuPDF
+        try:
+            import pymupdf as _fitz  # PyMuPDF (>=1.24)
+        except ImportError:
+            import fitz as _fitz  # PyMuPDF fallback
         from PIL import Image as _Image
     except ImportError as exc:
         print(
@@ -875,15 +878,15 @@ class PaperDocument:
         for sp in pg.spans:
             if not sp.is_horizontal:
                 continue
-            if sp.text.strip().lower() != "question" or sp.x0 > pg.width * MS_NUMBER_MAX_X_RATIO:
+            if sp.text.strip().lower() not in ("question", "qu") or sp.x0 > pg.width * MS_NUMBER_MAX_X_RATIO:
                 continue
             mid = (sp.y0 + sp.y1) / 2.0
             row = {
                 o.text.strip().lower()
                 for o in pg.spans
-                if o.is_horizontal and o.x0 > sp.x1 and abs((o.y0 + o.y1) / 2.0 - mid) <= 3.5
+                if o.is_horizontal and o.x0 > sp.x1 and abs((o.y0 + o.y1) / 2.0 - mid) <= 6.5
             }
-            if row & {"answer", "marks", "guidance"}:
+            if row & {"answer", "answers", "marks", "mark", "guidance", "indicative"}:
                 return sp.x0, sp.y1
         return None
 
@@ -931,42 +934,43 @@ class PaperDocument:
     def _ms_candidates_legacy(self) -> tuple[list[_Candidate], dict[int, float]]:
         """
         Fallback ONLY when zero 'Question | Answer | Marks' table headers exist
-        across the entire MS PDF (2006–2016 Cambridge Maths & Science mark schemes).
+        across the entire MS PDF (e.g. 2016-2019 Maths 9709/9231 & pre-2017 MSs).
+        Checks ONLY body text (never running top headers like 'Mark Scheme / PUBLISHED').
         """
         cands: list[_Candidate] = []
         min_y_map: dict[int, float] = {}
 
         for page_no in range(self.page_count):
             pg = self.page_info(page_no)
-            upper = pg.text.upper()
+            body_lines = [ln for ln in pg.lines if TOP_MARGIN_PT <= ln[0] <= pg.height - BOTTOM_MARGIN_PT]
+            body_upper = "\n".join(ln[3] for ln in body_lines).upper()
 
-            has_q1_sub = any(
-                re.match(r"^(?:Q\s*)?1\s*\([a-z]\)", ln[3].strip(), re.I)
-                for ln in pg.lines
-                if TOP_MARGIN_PT <= ln[0] <= pg.height - BOTTOM_MARGIN_PT
+            has_q_marker_in_body = any(
+                re.match(r"^(?:Q\s*)?\d{1,2}\s*(?:\([a-z0-9ivx]+\)|\.?$)", ln[3].strip(), re.I)
+                for ln in body_lines
             )
             if (
-                "GENERIC MARKING PRINCIPLE" in upper
-                or "MARK SCHEME ABBREVIATIONS" in upper
-                or ("PUBLISHED" in upper and "MARK SCHEME" in upper and not has_q1_sub)
-            ):
+                "GENERIC MARKING PRINCIPLE" in body_upper
+                or "MARK SCHEME ABBREVIATIONS" in body_upper
+                or "THIS DOCUMENT CONSISTS OF" in body_upper
+            ) and not has_q_marker_in_body:
                 continue
-            if page_no == 0 and "MARK SCHEME" in upper and not has_q1_sub:
+            if page_no == 0 and ("SYLLABUS" in body_upper or "MAXIMUM MARK" in body_upper) and not has_q_marker_in_body:
                 continue
             if self._is_skippable_spacer_page(pg.text):
                 continue
 
             notes_bottom = TOP_MARGIN_PT
-            if "MARK SCHEME NOTES" in upper or "SPECIAL CASE" in upper:
-                for y0, y1, _, ln_txt in pg.lines:
+            if page_no <= 1 and ("MARK SCHEME NOTES" in body_upper or "TYPES OF MARK" in body_upper or "SPECIAL CASE" in body_upper):
+                for y0, y1, _, ln_txt in body_lines:
                     if any(
                         k in ln_txt.upper()
-                        for k in ("MARK SCHEME NOTES", "ABBREVIATIONS", "TYPES OF MARK", "FOLLOW THROUGH")
+                        for k in ("MARK SCHEME NOTES", "ABBREVIATIONS", "TYPES OF MARK", "FOLLOW THROUGH", "SPECIAL CASE", "EXAMPLE:")
                     ):
                         notes_bottom = max(notes_bottom, y1 + 4.0)
             min_y_map[page_no] = notes_bottom
 
-            x_limit = pg.width * 0.165
+            x_limit = pg.width * 0.18
             y_max = pg.height - BOTTOM_MARGIN_PT
             spans = _coalesce_margin_digits(pg.spans, max_x1=pg.width * 0.22)
 
@@ -981,8 +985,7 @@ class PaperDocument:
                 if not (1 <= q_num <= 25):
                     continue
                 is_bare = tok.rstrip(".") == str(q_num)
-                min_gap = 8.0 if (is_bare and not sp.bold) else 2.5
-                if not _has_text_right(spans, sp, y_tol=9.0, min_gap=min_gap, guard_math_ops=is_bare):
+                if not _has_text_right(spans, sp, y_tol=9.0, min_gap=2.0, guard_math_ops=is_bare):
                     continue
                 cands.append(_Candidate(q_num, page_no, sp.y0, sp.x0, sp.bold, tok))
 
@@ -990,11 +993,10 @@ class PaperDocument:
 
     def find_ms_markers(self) -> tuple[list[Marker], dict[int, float], str]:
         cands, min_y_map = self._ms_candidates_modern()
-        mode = "theory"
         if cands:
             chain = select_best_chain(cands)
             markers = [Marker(question_no=c.number, page=c.page, y=c.y, x0=c.x0, label=c.label) for c in chain]
-            return markers, min_y_map, mode
+            return markers, min_y_map, "theory"
 
         cands, min_y_map = self._ms_candidates_legacy()
         if cands:
@@ -1210,16 +1212,18 @@ def extract_mcq_answers_from_doc(paper: PaperDocument) -> dict[int, str]:
         except TypeError:
             words = page.get_text("words")
 
-        # 1. Exact single-column match from zaydbhai/data-parser: "12 B 1"
+        # 1. Exact single-column match from zaydbhai/data-parser: "12 B 1" (or "12 B")
+        page_hits: dict[int, str] = {}
         for row_str in _group_word_rows(words):
-            m = _MCQ_ROW_RE.match(row_str.strip())
+            s = row_str.strip()
+            m = _MCQ_ROW_RE.match(s) or _MCQ_LEGACY_PAIR_RE.match(s)
             if m:
                 q_no = int(m.group(1))
                 if 1 <= q_no <= 45:
-                    answers.setdefault(q_no, m.group(2).upper())
+                    page_hits.setdefault(q_no, m.group(2).upper())
 
-        # 2. Split-column fallback for 2-column legacy MCQ tables ("1 B 1   21 A 1" or "1 B   21 A")
-        if len(answers) < MCQ_MIN_ROWS:
+        # 2. Split-column fallback per page for 2-column MCQ tables ("1 B 1   21 A 1" or "1 B   21 A")
+        if len(page_hits) < 5:
             for band_words in (
                 [wd for wd in words if wd[0] < w * 0.48 and h * 0.05 <= wd[1] <= h * 0.94],
                 [wd for wd in words if wd[0] >= w * 0.48 and h * 0.05 <= wd[1] <= h * 0.94],
@@ -1229,7 +1233,10 @@ def extract_mcq_answers_from_doc(paper: PaperDocument) -> dict[int, str]:
                     if m2:
                         q_no = int(m2.group(1))
                         if 1 <= q_no <= 45:
-                            answers.setdefault(q_no, m2.group(2).upper())
+                            page_hits.setdefault(q_no, m2.group(2).upper())
+
+        for q_no, ans in page_hits.items():
+            answers.setdefault(q_no, ans)
 
     return dict(sorted(answers.items())) if len(answers) >= MCQ_MIN_ROWS else {}
 
@@ -1944,6 +1951,26 @@ def main() -> None:
             mismatches.append(res["mismatch"])
         all_errors.extend(res["errors"])
 
+    def _fmt_dur(sec: float) -> str:
+        s = max(0, int(round(sec)))
+        h, rem = divmod(s, 3600)
+        m, s_rem = divmod(rem, 60)
+        if h > 0:
+            return f"{h}h {m:02d}m"
+        if m > 0:
+            return f"{m}m {s_rem:02d}s"
+        return f"{s_rem}s"
+
+    def _print_progress(done: int, total: int, elapsed: float) -> None:
+        eta_str = _fmt_dur((elapsed / done) * (total - done)) if done > 0 and total > done else "0s"
+        print(
+            f"  [{done}/{total}] Qs={total_qp} | MatchedMS={total_ms + total_mcq} "
+            f"(TheoryMS={total_ms}, MCQ_keys={total_mcq}) | Mismatches={len(mismatches)} | "
+            f"Elapsed={_fmt_dur(elapsed)} | ETA={eta_str}",
+            flush=True,
+        )
+
+    run_t0 = time.monotonic()
     done_cnt = 0
     if workers == 1:
         _init_worker(nice_level, args.show_mupdf_errors)
@@ -1968,10 +1995,7 @@ def main() -> None:
                 if throttle_ratio > 0:
                     time.sleep(min(2.0, 0.8 * throttle_ratio))
             if done_cnt % 25 == 0 or done_cnt == len(pairs):
-                print(
-                    f"  [{done_cnt}/{len(pairs)}] Qs={total_qp} TheoryMS={total_ms} MCQ_keys={total_mcq}",
-                    flush=True,
-                )
+                _print_progress(done_cnt, len(pairs), time.monotonic() - run_t0)
     else:
         max_in_flight = max(workers * 3, 6)
         pair_iter = iter(pairs)
@@ -2007,10 +2031,7 @@ def main() -> None:
                     done_cnt += 1
                     _consume_result(fut.result())
                     if done_cnt % 25 == 0 or done_cnt == len(pairs):
-                        print(
-                            f"  [{done_cnt}/{len(pairs)}] Qs={total_qp} TheoryMS={total_ms} MCQ_keys={total_mcq}",
-                            flush=True,
-                        )
+                        _print_progress(done_cnt, len(pairs), time.monotonic() - run_t0)
                     nxt_pair = next(pair_iter, None)
                     if nxt_pair is not None:
                         in_flight.add(

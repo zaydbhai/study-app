@@ -1,16 +1,17 @@
 #!/usr/bin/env python3
 """
-Cambridge A-Level Past Paper Question & Mark Scheme Parser
-==========================================================
-Recursively scans a directory of Cambridge International A-Level PDFs
-(both pre-2010 1-digit papers like 9709_s07_qp_1.pdf and modern 2-digit
-variants like 9709_s21_qp_12.pdf), crops clean PNG screenshots mirroring the
-source PDF subfolder structure:
-  - <out-resources>/questions/<rel_paper_dir>/q_<id>.png      (all papers)
-  - <out-resources>/mark_schemes/<rel_paper_dir>/ms_<id>.png (theory papers only)
-Extracts MCQ answer keys into a consolidated JSON file (data/mcq_answers.json)
-without generating per-question MCQ mark-scheme PNGs, and merges everything
-non-destructively into data/questions.json (preserving existing Gemini topic tags).
+Cambridge A-Level Past Paper Question & Mark Scheme Parser (Standalone)
+======================================================================
+Strictly separated from any AI topic categorizer. Recursively scans Cambridge
+A-Level QP/MS PDFs (supporting both pre-2010 1-digit and modern 2-digit
+variants), detects question boundaries using the layout/clustering/region logic
+from zaydbhai/data-parser with dedicated fixes for Maths (9709/9231), pre-2010
+legacy mark schemes, and MCQ Question 9->10 transitions:
+
+  - <out-resources>/questions/<rel_paper_dir>/q_<paper_code>_<q>.png
+  - <out-resources>/mark_schemes/<rel_paper_dir>/ms_<paper_code>_<q>.png (theory only)
+  - Consolidated MCQ answer keys in data/mcq_answers.json (never generates MS PNGs for MCQ)
+  - Non-destructive merge into data/questions.json (preserves existing topic tags)
 """
 
 from __future__ import annotations
@@ -44,8 +45,97 @@ from typing import Any, Optional
 # Deferred heavy imports so --help and --dry-run work even before pip install.
 fitz = None
 Image = None
-ImageDraw = None
 _SHOW_MUPDF_ERRORS = False
+
+# ---------------------------------------------------------------------------
+# Cambridge Layout Constants & Heuristics (aligned with zaydbhai/data-parser)
+# ---------------------------------------------------------------------------
+
+TOP_MARGIN_PT: float = 60.0
+BOTTOM_MARGIN_PT: float = 60.0
+CROP_LEFT_PT: float = 30.0
+CROP_RIGHT_MARGIN_PT: float = 25.0  # Excludes right-edge "DO NOT WRITE IN THIS MARGIN"
+
+QP_NUMBER_MAX_X_RATIO: float = 0.14
+QP_X_TOLERANCE_PT: float = 8.0
+
+FRONT_MATTER_MIN_HITS: int = 2
+FRONT_MATTER_PATTERNS: tuple[str, ...] = (
+    r"read these instructions first",
+    r"candidate\s+name",
+    r"centre\s+number",
+    r"candidate\s+number",
+    r"^\s*instructions\s*$",
+    r"^\s*information\s*$",
+    r"answer all questions",
+    r"do not use staples",
+    r"dark blue or black pen",
+    r"do not write in any barcodes",
+    r"the total mark for this paper",
+)
+
+MS_NUMBER_MAX_X_RATIO: float = 0.30
+MS_X_WINDOW_PT: tuple[float, float] = (-10.0, 40.0)
+
+MCQ_MIN_ROWS: int = 10
+
+CROP_PAD_PT: float = 6.0
+MIN_REGION_HEIGHT_PT: float = 12.0
+TRIM_PAD_PX: int = 16
+WHITE_THRESHOLD: int = 245
+
+QUESTION_TOTAL_PATTERN: str = r"^\[total:\s*\d+\]$"
+TOTAL_PAD_PT: float = 6.0
+
+END_OF_CONTENT_PATTERNS: tuple[str, ...] = (
+    r"\bblank page\b",
+    r"permission to reproduce",
+    r"cambridge (?:assessment )?international education is part of",
+    r"^\s*the periodic table of elements\s*$",
+    r"^\s*data sheet\s*$",
+    r"^\s*additional page\s*$",
+    r"if you use the following lined page",
+    r"^\s*mathematical formulae\s*$",
+    r"^\s*list of formulae\s*$",
+)
+
+# Subjects removed to preserve server storage (override via --subjects if needed)
+EXCLUDED_SUBJECTS: set[str] = {"9990", "9093"}
+
+SESSION_NAMES: dict[str, str] = {
+    "s": "Summer",
+    "w": "Winter",
+    "m": "Spring",
+    "y": "Specimen",
+}
+
+PDF_NAME_RE = re.compile(
+    r"^(\d{4})_([smwy]\d{2})_(qp|ms)_(\d{1,2})(?:[_-].*)?$",
+    re.IGNORECASE,
+)
+
+_QP_NUMBER_RE = re.compile(r"^(\d{1,2})\.?$")
+_MS_NUMBER_RE = re.compile(
+    r"^(?:Q\s*)?(\d{1,2})(?:\s*(?:\([a-z0-9ivx]+\))+|\s+[ivx]+\b|\.?)$",
+    re.IGNORECASE,
+)
+_MCQ_ROW_RE = re.compile(r"^(\d{1,2})\s+([A-E])\s+(\d{1,2})$", re.IGNORECASE)
+_MCQ_LEGACY_PAIR_RE = re.compile(r"^(\d{1,2})\s+([A-E])(?:\s+(\d{1,2}))?$", re.IGNORECASE)
+
+_FRONT_RES = [re.compile(p, re.IGNORECASE | re.MULTILINE) for p in FRONT_MATTER_PATTERNS]
+_END_RES = [re.compile(p, re.IGNORECASE | re.MULTILINE) for p in END_OF_CONTENT_PATTERNS]
+_TOTAL_RE = re.compile(QUESTION_TOTAL_PATTERN, re.IGNORECASE)
+_NEXT_PAGE_NOTE_RE = re.compile(
+    r"^question\s+\d{1,2}\s+(?:starts|continues)\s+on\s+the\s+next\s+page",
+    re.IGNORECASE,
+)
+
+_LUT_CACHE: dict[int, list[int]] = {}
+
+
+# ---------------------------------------------------------------------------
+# MuPDF Logging Control & Pre-Validation
+# ---------------------------------------------------------------------------
 
 
 def configure_mupdf_logging(show_errors: bool = False) -> None:
@@ -116,15 +206,15 @@ def _validate_pdf_file(pdf_path: Path) -> Optional[str]:
 
 
 def ensure_imaging_deps(show_mupdf_errors: Optional[bool] = None) -> None:
-    global fitz, Image, ImageDraw, _SHOW_MUPDF_ERRORS
+    global fitz, Image, _SHOW_MUPDF_ERRORS
     if show_mupdf_errors is not None:
         _SHOW_MUPDF_ERRORS = bool(show_mupdf_errors)
-    if fitz is not None and Image is not None and ImageDraw is not None:
+    if fitz is not None and Image is not None:
         configure_mupdf_logging(_SHOW_MUPDF_ERRORS)
         return
     try:
         import fitz as _fitz  # PyMuPDF
-        from PIL import Image as _Image, ImageDraw as _ImageDraw
+        from PIL import Image as _Image
     except ImportError as exc:
         print(
             "\nMissing required Python packages for PDF parsing/cropping.\n"
@@ -136,55 +226,12 @@ def ensure_imaging_deps(show_mupdf_errors: Optional[bool] = None) -> None:
         sys.exit(2)
     fitz = _fitz
     Image = _Image
-    ImageDraw = _ImageDraw
     configure_mupdf_logging(_SHOW_MUPDF_ERRORS)
 
 
-PDF_NAME_RE = re.compile(
-    r"^(\d{4})_([smwy]\d{2})_(qp|ms)_(\d{1,2})(?:[_-].*)?$",
-    re.IGNORECASE,
-)
-
-SESSION_NAMES = {
-    "s": "Summer",
-    "w": "Winter",
-    "m": "Spring",
-    "y": "Specimen",
-}
-
-QP_SKIP_MARKERS = (
-    "BLANK PAGE",
-    "ADDITIONAL PAGE",
-    "MATHEMATICAL FORMULAE",
-    "LIST OF FORMULAE",
-    "DATA BOOKLET",
-    "THE PERIODIC TABLE",
-    "IMPORTANT VALUES, CONSTANTS AND STANDARDS",
-)
-
-QP_COVER_MARKERS = (
-    "READ THESE INSTRUCTIONS",
-    "INSTRUCTIONS",
-    "THIS DOCUMENT CONSISTS OF",
-    "DO NOT WRITE IN ANY BARCODES",
-)
-
-MS_COVER_ONLY_MARKERS = (
-    "GENERIC MARKING PRINCIPLE",
-    "MARK SCHEME ABBREVIATIONS",
-    "THIS DOCUMENT CONSISTS OF",
-    "PUBLISHED",
-)
-
-# Matches strict Cambridge MS question labels in the Question column:
-# 1, 1(a), 1(a)(i), 1 (a) (i), 1(i), 2(b), Q1(a), 1.
-MS_Q_LABEL_RE = re.compile(
-    r"^(?:Q\s*)?(\d{1,2})(?:\s*(?:\([a-z0-9ivx]+\))+|\s+[ivx]+\b|\.?)$",
-    re.IGNORECASE,
-)
-
-# Bare integer label for QP left margin (optionally trailing period)
-QP_Q_LABEL_RE = re.compile(r"^(\d{1,2})\.?$")
+# ---------------------------------------------------------------------------
+# Data Structures
+# ---------------------------------------------------------------------------
 
 
 @dataclass
@@ -200,46 +247,58 @@ class PaperPair:
     ms_path: Optional[Path] = None
 
 
-@dataclass
-class QuestionBoundary:
-    question_no: int
-    page_idx: int
-    y0: float
-    x0: float
-    label: str = ""
-    score: float = 0.0
-    is_bold: bool = False
-
-
-@dataclass
-class SpanItem:
-    text: str
+@dataclass(frozen=True)
+class _Span:
     x0: float
     y0: float
     x1: float
     y1: float
-    size: float
-    flags: int
-    font: str
-    is_horizontal: bool
-
-    @property
-    def is_bold(self) -> bool:
-        if self.flags & 16:
-            return True
-        fl = self.font.lower()
-        return any(tok in fl for tok in ("bold", "black", "heavy", "demi", "-bd", "cmbx", "medi"))
+    text: str
+    bold: bool
+    is_horizontal: bool = True
 
 
 @dataclass
-class RowLine:
-    y0: float
-    y1: float
-    spans: list[SpanItem] = field(default_factory=list)
+class _PageInfo:
+    width: float
+    height: float
+    spans: list[_Span]
+    lines: list[tuple[float, float, float, str]]  # (y0, y1, x0, text)
 
     @property
     def text(self) -> str:
-        return " ".join(s.text.strip() for s in self.spans if s.text.strip())
+        return "\n".join(line[3] for line in self.lines)
+
+
+@dataclass(frozen=True)
+class _Candidate:
+    number: int
+    page: int
+    y: float
+    x0: float
+    bold: bool = False
+    label: str = ""
+
+
+@dataclass(frozen=True)
+class Marker:
+    question_no: int
+    page: int
+    y: float
+    x0: float = 0.0
+    label: str = ""
+
+
+@dataclass(frozen=True)
+class Region:
+    page: int
+    y0: float
+    y1: float
+
+
+# ---------------------------------------------------------------------------
+# Discovery & Filename Parsing
+# ---------------------------------------------------------------------------
 
 
 def parse_pdf_filename(path: Path) -> Optional[dict[str, Any]]:
@@ -272,9 +331,6 @@ def parse_pdf_filename(path: Path) -> Optional[dict[str, Any]]:
         "paper": paper,
         "variant": variant,
     }
-
-
-EXCLUDED_SUBJECTS = {"9990", "9093"}
 
 
 def discover_paper_pairs(
@@ -315,91 +371,101 @@ def discover_paper_pairs(
     return dict(sorted(pairs.items()))
 
 
-def extract_page_spans(page: Any) -> list[SpanItem]:
-    text_flags = (
-        getattr(fitz, "TEXT_PRESERVE_LIGATURES", 1)
-        | getattr(fitz, "TEXT_PRESERVE_WHITESPACE", 2)
-    )
+# ---------------------------------------------------------------------------
+# PDF Page Extraction (from zaydbhai/data-parser: TEXT_MEDIABOX_CLIP, 1 pass)
+# ---------------------------------------------------------------------------
+
+
+def _is_span_bold(span_dict: dict[str, Any]) -> bool:
+    if bool(span_dict.get("flags", 0) & 16):
+        return True
+    font_lower = str(span_dict.get("font", "")).lower()
+    return any(tok in font_lower for tok in ("bold", "black", "heavy", "demi", "-bd", "cmbx"))
+
+
+def build_page_info(page: Any) -> _PageInfo:
+    """Single-pass extraction without image decoding (fast + quiet MuPDF)."""
+    text_flags = getattr(fitz, "TEXT_MEDIABOX_CLIP", 0)
     try:
-        raw = page.get_text("dict", flags=text_flags)
+        data = page.get_text("dict", flags=text_flags)
     except TypeError:
-        raw = page.get_text("dict")
-    items: list[SpanItem] = []
-    for block in raw.get("blocks", []):
+        data = page.get_text("dict")
+
+    spans: list[_Span] = []
+    lines: list[tuple[float, float, float, str]] = []
+
+    for block in data.get("blocks", []):
         if block.get("type", 0) != 0:
             continue
         for line in block.get("lines", []):
             direction = line.get("dir", (1.0, 0.0))
             is_horiz = abs(direction[0] - 1.0) < 0.15 and abs(direction[1]) < 0.15
-            for span in line.get("spans", []):
-                txt = span.get("text", "")
-                if not txt or not txt.strip():
+            text = ""
+            prev_x1: Optional[float] = None
+            for sp in line.get("spans", []):
+                raw = str(sp.get("text", ""))
+                if not raw.strip():
                     continue
-                x0, y0, x1, y1 = span.get("bbox", (0, 0, 0, 0))
-                items.append(
-                    SpanItem(
-                        text=txt,
-                        x0=float(x0),
-                        y0=float(y0),
-                        x1=float(x1),
-                        y1=float(y1),
-                        size=float(span.get("size", 10.0)),
-                        flags=int(span.get("flags", 0)),
-                        font=str(span.get("font", "")),
+                x0, y0, x1, y1 = (float(v) for v in sp.get("bbox", (0, 0, 0, 0)))
+                spans.append(
+                    _Span(
+                        x0=x0,
+                        y0=y0,
+                        x1=x1,
+                        y1=y1,
+                        text=raw,
+                        bold=_is_span_bold(sp),
                         is_horizontal=is_horiz,
                     )
                 )
-    return items
+                if prev_x1 is not None and x0 - prev_x1 > 1.0:
+                    text += " "
+                text += raw.strip()
+                prev_x1 = x1
+            if text:
+                lx0, ly0, _, ly1 = (float(v) for v in line.get("bbox", (0, 0, 0, 0)))
+                lines.append((ly0, ly1, lx0, text))
+
+    lines.sort(key=lambda t: (round(t[0]), t[2]))
+    return _PageInfo(
+        width=float(page.rect.width),
+        height=float(page.rect.height),
+        spans=spans,
+        lines=lines,
+    )
 
 
-def group_spans_into_rows(spans: list[SpanItem], y_tol: float = 3.2) -> list[RowLine]:
+def _coalesce_margin_digits(spans: list[_Span], max_x1: float) -> list[_Span]:
+    """
+    Rejoins split question digits in the left margin (e.g. '1' + '0' -> '10',
+    or '10' + '.' -> '10.') on the same baseline so Q10..Q40 are never missed
+    after Question 9 in MCQ or Maths papers.
+    """
     horiz = [s for s in spans if s.is_horizontal]
-    if not horiz:
-        return []
-    horiz.sort(key=lambda s: (s.y0, s.x0))
-    rows: list[RowLine] = []
-    for sp in horiz:
-        if rows and abs(sp.y0 - rows[-1].y0) <= y_tol:
-            rows[-1].spans.append(sp)
-            rows[-1].y1 = max(rows[-1].y1, sp.y1)
-        else:
-            rows.append(RowLine(y0=sp.y0, y1=sp.y1, spans=[sp]))
-    for r in rows:
-        r.spans.sort(key=lambda s: s.x0)
-    return rows
-
-
-def coalesce_left_gutter_digits(spans: list[SpanItem], max_x1: float) -> list[SpanItem]:
-    """
-    Combines split consecutive digit/period spans in the left question-number gutter
-    (e.g. '1' + '0' -> '10', or '10' + '.' -> '10.') so two-digit question numbers
-    like Q10..Q40 never fail matching as '1' followed closely by '0'.
-    """
-    if len(spans) < 2:
-        return spans
-    merged: list[SpanItem] = [spans[0]]
-    for sp in spans[1:]:
+    if len(horiz) < 2:
+        return horiz
+    horiz.sort(key=lambda s: (round(s.y0, 1), s.x0))
+    merged: list[_Span] = [horiz[0]]
+    for sp in horiz[1:]:
         prev = merged[-1]
         prev_t = prev.text.strip()
         cur_t = sp.text.strip()
-        gap = sp.x0 - prev.x1
         if (
-            prev.x1 <= max_x1
+            abs(sp.y0 - prev.y0) <= 2.8
+            and prev.x1 <= max_x1
             and sp.x1 <= max_x1
-            and gap <= 3.5
+            and -1.0 <= (sp.x0 - prev.x1) <= 3.5
             and re.fullmatch(r"\d{1,2}", prev_t)
             and re.fullmatch(r"(?:\d|\.)", cur_t)
             and len(prev_t + cur_t.rstrip(".")) <= 2
         ):
-            merged[-1] = SpanItem(
-                text=prev_t + cur_t,
+            merged[-1] = _Span(
                 x0=prev.x0,
                 y0=min(prev.y0, sp.y0),
                 x1=max(prev.x1, sp.x1),
                 y1=max(prev.y1, sp.y1),
-                size=max(prev.size, sp.size),
-                flags=prev.flags | sp.flags,
-                font=prev.font or sp.font,
+                text=prev_t + cur_t,
+                bold=prev.bold or sp.bold,
                 is_horizontal=True,
             )
         else:
@@ -407,322 +473,118 @@ def coalesce_left_gutter_digits(spans: list[SpanItem], max_x1: float) -> list[Sp
     return merged
 
 
-def compute_mask_rects_for_page(page: Any, spans: list[SpanItem]) -> list[tuple[float, float, float, float]]:
+def _has_text_right(
+    pg_spans: list[_Span],
+    span: _Span,
+    *,
+    y_tol: float = 9.0,
+    min_gap: float = 1.8,
+    guard_math_ops: bool = True,
+) -> bool:
     """
-    Returns PDF-coordinate rectangles to white-out before cropping:
-    - Outer-margin rotated text (e.g. 'DO NOT WRITE IN THIS MARGIN' / barcodes)
-    - Top running header and bottom running footer ('© UCLES', '[Turn over', page numbers)
-    Note: Rotated graph axis labels inside the main page body are preserved!
+    True if another span sits to the right of `span` on/near its baseline.
+    Uses y_tol=9.0 so Maths integrals/fractions next to '3' are accepted while
+    guarding against equation coefficients ('2x + y', '1/x') right next to digits.
     """
-    rect = page.rect
-    w, h = float(rect.width), float(rect.height)
-    masks: list[tuple[float, float, float, float]] = [
-        (0.0, 0.0, w, h * 0.052),
-        (0.0, h * 0.938, w, h),
-    ]
-    for sp in spans:
-        if not sp.is_horizontal and (sp.x0 < w * 0.048 or sp.x1 > w * 0.952):
-            masks.append((max(0.0, sp.x0 - 2), max(0.0, sp.y0 - 2), min(w, sp.x1 + 2), min(h, sp.y1 + 2)))
-    return masks
+    mid = (span.y0 + span.y1) / 2.0
+    nearest_same_line: Optional[_Span] = None
+    nearest_dx = 1e9
+    found_right = False
 
-
-def render_masked_page_image(
-    page: Any,
-    dpi: int,
-    masks: list[tuple[float, float, float, float]],
-) -> Any:
-    """
-    Rasterizes a PDF page once at the requested DPI and paints white-out masks
-    onto it, so multiple question slices on the same page can be cropped via PIL
-    without re-invoking MuPDF per question.
-    """
-    zoom = dpi / 72.0
-    mat = fitz.Matrix(zoom, zoom)
-    pix = page.get_pixmap(matrix=mat, alpha=False)
-    img = Image.frombytes("RGB", [pix.width, pix.height], pix.samples)
-
-    if masks:
-        draw = ImageDraw.Draw(img)
-        for mx0, my0, mx1, my1 in masks:
-            px0 = max(0, int(mx0 * zoom))
-            py0 = max(0, int(my0 * zoom))
-            px1 = min(img.width, int(mx1 * zoom) + 1)
-            py1 = min(img.height, int(my1 * zoom) + 1)
-            if px1 > px0 and py1 > py0:
-                draw.rectangle([px0, py0, px1, py1], fill=(255, 255, 255))
-    return img
-
-
-def slice_masked_page_image(
-    page_img: Any,
-    crop_rect: tuple[float, float, float, float],
-    dpi: int,
-) -> Any:
-    if page_img is None:
-        return None
-    x0, y0, x1, y1 = crop_rect
-    if (x1 - x0) < 10 or (y1 - y0) < 6:
-        return None
-    zoom = dpi / 72.0
-    px0 = max(0, int(x0 * zoom))
-    py0 = max(0, int(y0 * zoom))
-    px1 = min(page_img.width, int(x1 * zoom) + 1)
-    py1 = min(page_img.height, int(y1 * zoom) + 1)
-    if (px1 - px0) < 8 or (py1 - py0) < 6:
-        return None
-    return page_img.crop((px0, py0, px1, py1))
-
-
-_LUT_CACHE: dict[int, list[int]] = {}
-
-
-def _get_ink_lut(white_thresh: int) -> list[int]:
-    lut = _LUT_CACHE.get(white_thresh)
-    if lut is None:
-        lut = [255 if v < white_thresh else 0 for v in range(256)]
-        _LUT_CACHE[white_thresh] = lut
-    return lut
-
-
-def trim_vertical_whitespace(img: Any, pad_px: int = 12, white_thresh: int = 247) -> Optional[Any]:
-    if img is None:
-        return None
-    gray = img.convert("L")
-    w, h = gray.size
-    if w == 0 or h == 0:
-        return None
-
-    # C-level LUT threshold + bounding box scan (avoids pure-Python pixel loops)
-    bbox = gray.point(_get_ink_lut(white_thresh)).getbbox()
-    if bbox is None:
-        return None
-    _, top, _, bottom_excl = bbox
-
-    crop_top = max(0, top - pad_px)
-    crop_bottom = min(h, bottom_excl + pad_px)
-    if crop_bottom - crop_top < 8:
-        return None
-    return img.crop((0, crop_top, w, crop_bottom))
-
-
-def stitch_vertical_images(slices: list[Any], gap_px: int = 10) -> Optional[Any]:
-    cleaned: list[Any] = []
-    for idx, sl in enumerate(slices):
-        trimmed = trim_vertical_whitespace(sl, pad_px=10 if idx > 0 else 12)
-        if trimmed is not None and trimmed.height >= 10:
-            cleaned.append(trimmed)
-    if not cleaned:
-        return None
-    if len(cleaned) == 1:
-        return trim_vertical_whitespace(cleaned[0], pad_px=14)
-
-    max_w = max(im.width for im in cleaned)
-    total_h = sum(im.height for im in cleaned) + gap_px * (len(cleaned) - 1)
-    canvas = Image.new("RGB", (max_w, total_h), (255, 255, 255))
-    y_cursor = 0
-    for im in cleaned:
-        canvas.paste(im, (0, y_cursor))
-        y_cursor += im.height + gap_px
-    return trim_vertical_whitespace(canvas, pad_px=14)
-
-
-# ---------------------------------------------------------------------------
-# Question Paper (QP) Detection — Hardened against Maths (9709 / 9231) Errors
-# ---------------------------------------------------------------------------
-
-
-def classify_qp_page(page_idx: int, page: Any, rows: list[RowLine]) -> dict[str, Any]:
-    h = float(page.rect.height)
-    body_rows = [r for r in rows if h * 0.052 <= r.y0 <= h * 0.938]
-    full_upper = " ".join(r.text for r in body_rows).upper()
-
-    word_count = len(full_upper.split())
-    for marker in QP_SKIP_MARKERS:
-        if marker in full_upper:
-            if marker in ("BLANK PAGE", "ADDITIONAL PAGE") and word_count < 45:
-                return {"skip": True, "reason": marker.lower(), "min_y": h * 0.055}
-            if marker not in ("BLANK PAGE", "ADDITIONAL PAGE"):
-                return {"skip": True, "reason": marker.lower(), "min_y": h * 0.055}
-
-    # Detect cover / instructions block (common on Page 1 of every QP)
-    if page_idx == 0 and any(m in full_upper for m in QP_COVER_MARKERS):
-        instr_bottom = 0.0
-        has_question_marks_below = False
-        for r in body_rows:
-            ru = r.text.upper()
-            if any(
-                k in ru
-                for k in (
-                    "INSTRUCTIONS",
-                    "INFORMATION",
-                    "ADVICE",
-                    "DO NOT WRITE",
-                    "THIS DOCUMENT CONSISTS",
-                    "ANSWER ALL QUESTIONS",
-                    "ELECTRONIC CALCULATOR",
-                    "TOTAL MARK",
-                    "NO ADDITIONAL MATERIALS",
-                )
-            ):
-                instr_bottom = max(instr_bottom, r.y1)
-        # Check if there are actual mark brackets like [3] or MCQ options below instr_bottom
-        for r in body_rows:
-            if r.y0 > instr_bottom + 8 and re.search(r"\[\d+\]\s*$|\b[ABCD]\s+", r.text):
-                has_question_marks_below = True
-                break
-        if not has_question_marks_below:
-            return {"skip": True, "reason": "cover_page", "min_y": h}
-        return {"skip": False, "reason": "cover+q1", "min_y": max(h * 0.055, instr_bottom + 6)}
-
-    return {"skip": False, "reason": "normal", "min_y": h * 0.055}
-
-
-def extract_qp_candidates(doc: Any) -> tuple[list[QuestionBoundary], dict[int, dict[str, Any]]]:
-    """
-    Scans all QP pages and collects candidate left-gutter question start markers,
-    then picks the cleanest monotonically increasing sequence aligned with the
-    question-number column.
-    """
-    page_info: dict[int, dict[str, Any]] = {}
-    all_candidates: list[QuestionBoundary] = []
-
-    for page_idx in range(len(doc)):
-        page = doc[page_idx]
-        w = float(page.rect.width)
-        h = float(page.rect.height)
-        spans = extract_page_spans(page)
-        rows = group_spans_into_rows(spans)
-        cls = classify_qp_page(page_idx, page, rows)
-        page_info[page_idx] = {
-            "skip": cls["skip"],
-            "reason": cls["reason"],
-            "min_y": cls["min_y"],
-            "max_y": h * 0.935,
-            "width": w,
-            "height": h,
-            "masks": compute_mask_rects_for_page(page, spans),
-        }
-        if cls["skip"]:
+    for other in pg_spans:
+        if other is span or not other.is_horizontal:
             continue
+        o_mid = (other.y0 + other.y1) / 2.0
+        dy = abs(o_mid - mid)
+        dx = other.x0 - span.x1
+        if dy <= 4.5 and dx >= -0.5 and dx < nearest_dx:
+            nearest_dx = dx
+            nearest_same_line = other
+        if dx >= min_gap and dy <= y_tol:
+            found_right = True
 
-        min_y = cls["min_y"]
-        max_y = h * 0.935
+    if not found_right:
+        return False
 
-        for row in rows:
-            if row.y0 < min_y or row.y1 > max_y or not row.spans:
-                continue
+    if guard_math_ops and nearest_same_line is not None:
+        nxt_txt = nearest_same_line.text.strip()
+        gap = nearest_same_line.x0 - span.x1
+        if gap < min_gap:
+            return False
+        if nxt_txt and nxt_txt[0] in "/=+−-×÷^,)" and gap < 14.0:
+            return False
+        if gap < 6.0 and re.match(r"^(?:[a-z]\b|x\d|y\d)", nxt_txt, re.I) and not span.bold:
+            return False
 
-            row_spans = coalesce_left_gutter_digits(row.spans, max_x1=w * 0.175)
-            first = row_spans[0]
-            # Must be in the left question-number gutter
-            if not (w * 0.035 <= first.x0 <= w * 0.145):
-                continue
-            if not (8.2 <= first.size <= 16.5):
-                continue
-
-            tok = first.text.strip()
-            m = QP_Q_LABEL_RE.match(tok)
-            nxt_span = row_spans[1] if len(row_spans) > 1 else None
-            inline_stem_txt = ""
-
-            if not m:
-                # Handle PDFs where Q10..Q40 and leading stem text share one span (e.g. '10  Which...')
-                inline_m = re.match(r"^(\d{1,2})\.?[\s\u00a0]+(\S.*)$", tok)
-                if inline_m and first.x0 <= w * 0.13:
-                    candidate_q = int(inline_m.group(1))
-                    rest = inline_m.group(2).strip()
-                    if 1 <= candidate_q <= 50 and rest and rest[0] not in "/=+−-×÷^,)." and (
-                        first.is_bold or re.search(r"^\d{1,2}\.?[\s\u00a0]{2,}", tok)
-                    ):
-                        if not re.match(r"^(cm|mm|km|kg|mg|mol|dm|ms|hz|pa|kw|mw|ev)\b", rest, re.I):
-                            m = inline_m
-                            inline_stem_txt = rest
-                if not m:
-                    continue
-            elif first.x1 > w * 0.175:
-                continue
-
-            q_num = int(m.group(1))
-            if not (1 <= q_num <= 50):
-                continue
-
-            # Horizontal separation from stem text (rejects equations like '1/x', '1 + y', '1x')
-            # Note: two-digit labels ('10'..'40') are ~6pt wider than '1'..'9', which shrinks
-            # nxt.x0 - first.x1 even when the stem starts in the exact same left column!
-            if nxt_span is not None and not inline_stem_txt:
-                gap = nxt_span.x0 - first.x1
-                start_offset = nxt_span.x0 - first.x0
-                nxt_txt = nxt_span.text.strip()
-                if nxt_txt and nxt_txt[0] in "/=+−-×÷^,)":
-                    continue
-                min_gap = 2.0 if q_num >= 10 else 4.2
-                if gap < min_gap:
-                    continue
-                if start_offset < (11.5 if q_num >= 10 else 9.0) and gap < 6.0:
-                    continue
-                # Guard against body equations indented near margin
-                if nxt_span.x0 < w * 0.095 and gap < 5.0:
-                    continue
-
-            if not first.is_bold and not (w * 0.042 <= first.x0 <= w * 0.125):
-                continue
-
-            all_candidates.append(
-                QuestionBoundary(
-                    question_no=q_num,
-                    page_idx=page_idx,
-                    y0=first.y0,
-                    x0=first.x0,
-                    label=tok if len(tok) <= 8 else str(q_num),
-                    is_bold=first.is_bold,
-                )
-            )
-
-    selected = select_monotonic_sequence(all_candidates, max_step=3)
-    return selected, page_info
+    return True
 
 
-def select_monotonic_sequence(
-    candidates: list[QuestionBoundary], max_step: int = 3
-) -> list[QuestionBoundary]:
+def _dominant_band(cands: list[_Candidate], tol: float) -> Optional[float]:
+    """x-position shared by the most *distinct* question numbers (ties -> furthest left)."""
+    best_key: Optional[tuple[int, float]] = None
+    best_x: Optional[float] = None
+    for c in cands:
+        distinct = {d.number for d in cands if abs(d.x0 - c.x0) <= tol}
+        key = (len(distinct), -c.x0)
+        if best_key is None or key > best_key:
+            best_key, best_x = key, c.x0
+    return best_x
+
+
+# ---------------------------------------------------------------------------
+# Monotonic Chain Selection (Strict Original + Gap Recovery for Maths)
+# ---------------------------------------------------------------------------
+
+
+def _chain_strict(cands: list[_Candidate]) -> list[_Candidate]:
+    """Original exact 1, 2, 3, ... strict sequence."""
+    chain: list[_Candidate] = []
+    expected = 1
+    for c in sorted(cands, key=lambda c: (c.page, c.y, c.x0)):
+        if c.number == expected:
+            chain.append(c)
+            expected += 1
+    return chain
+
+
+def _chain_dp(
+    cands: list[_Candidate],
+    anchor_x: Optional[float] = None,
+    max_step: int = 2,
+) -> list[_Candidate]:
     """
-    Dynamic programming sequence selector favoring:
-    1. Longest chain of +1 increments starting at Q1
-    2. Alignment with the modal x0 question-number column
-    3. Bold question-number typography (while never discarding non-bold matches)
+    Weighted DP monotonic sequence selector.
+    - Gives exact same output as `_chain_strict` whenever 1..N are all present.
+    - Safely recovers across 1 missed question (diff == 2) so a missed Maths Q5
+      NEVER causes Q4 to swallow the entire rest of the PDF!
     """
-    if not candidates:
+    if not cands:
         return []
-
-    # Sort reading order
-    ordered = sorted(candidates, key=lambda c: (c.page_idx, round(c.y0, 1), c.x0))
-
-    # Estimate modal left-column x0 across candidates (prefer bold low questions when present)
-    bold_samples = [round(c.x0) for c in ordered if c.is_bold and c.question_no <= 15]
-    x_samples = bold_samples or [round(c.x0) for c in ordered if c.question_no <= 15]
-    anchor_x = Counter(x_samples).most_common(1)[0][0] if x_samples else ordered[0].x0
-
+    ordered = sorted(cands, key=lambda c: (c.page, round(c.y, 1), c.x0))
     n = len(ordered)
     dp_score = [0.0] * n
     dp_prev = [-1] * n
 
     for i in range(n):
         ci = ordered[i]
-        align_bonus = 3.0 if abs(ci.x0 - anchor_x) <= 8.0 else (-4.0 if abs(ci.x0 - anchor_x) > 16.0 else 0.0)
-        bold_bonus = 2.5 if ci.is_bold else 0.0
-        start_bonus = 6.0 if ci.question_no == 1 else (1.0 if ci.question_no <= 3 else -4.0)
+        align_bonus = (
+            4.0
+            if anchor_x is not None and abs(ci.x0 - anchor_x) <= QP_X_TOLERANCE_PT
+            else (-5.0 if anchor_x is not None and abs(ci.x0 - anchor_x) > 16.0 else 0.0)
+        )
+        bold_bonus = 2.5 if ci.bold else 0.0
+        start_bonus = 12.0 if ci.number == 1 else (2.0 if ci.number == 2 else -10.0)
         best_s = start_bonus + align_bonus + bold_bonus
         best_p = -1
 
         for j in range(i):
             cj = ordered[j]
-            diff = ci.question_no - cj.question_no
+            diff = ci.number - cj.number
             if diff <= 0 or diff > max_step:
                 continue
-            # Must advance in document reading order
-            if ci.page_idx == cj.page_idx and ci.y0 <= cj.y0 + 10.0:
+            if ci.page == cj.page and ci.y <= cj.y + 8.0:
                 continue
-            step_score = 5.0 if diff == 1 else (1.0 if diff == 2 else -3.5)
+            step_score = 12.0 if diff == 1 else 2.0
             cand_s = dp_score[j] + step_score + align_bonus + bold_bonus
             if cand_s > best_s:
                 best_s = cand_s
@@ -732,444 +594,614 @@ def select_monotonic_sequence(
         dp_prev[i] = best_p
 
     end_idx = max(range(n), key=lambda k: dp_score[k])
-    chain: list[QuestionBoundary] = []
+    chain: list[_Candidate] = []
     cur = end_idx
     while cur != -1:
         chain.append(ordered[cur])
         cur = dp_prev[cur]
     chain.reverse()
 
-    # Deduplicate if somehow same q_no appears twice
-    dedup: list[QuestionBoundary] = []
+    # Guard against spurious chains that start at high numbers with barely any items
+    if chain and chain[0].number > 3 and len(chain) < 3:
+        return []
+
+    dedup: list[_Candidate] = []
     seen: set[int] = set()
-    for b in chain:
-        if b.question_no not in seen:
-            seen.add(b.question_no)
-            dedup.append(b)
+    for c in chain:
+        if c.number not in seen:
+            seen.add(c.number)
+            dedup.append(c)
     return dedup
 
 
-def crop_questions_from_qp(
-    doc: Any,
-    boundaries: list[QuestionBoundary],
-    page_info: dict[int, dict[str, Any]],
-    paper_code: str,
-    out_dir: Path,
-    dpi: int,
-    overwrite: bool,
-    throttle_ratio: float = 0.0,
-) -> dict[int, Path]:
-    if not boundaries:
-        return {}
+def select_best_chain(cands: list[_Candidate], anchor_x: Optional[float] = None) -> list[_Candidate]:
+    strict = _chain_strict(cands)
+    dp = _chain_dp(cands, anchor_x=anchor_x, max_step=2)
 
-    last_valid_page = max((idx for idx, info in page_info.items() if not info["skip"]), default=len(doc) - 1)
-    saved: dict[int, Path] = {}
-    page_img_cache: dict[int, Any] = {}
+    if not dp:
+        return strict
+    if not strict:
+        return dp
 
-    try:
-        for idx, b in enumerate(boundaries):
-            crop_t0 = time.monotonic()
-            out_path = out_dir / f"q_{paper_code}_{b.question_no}.png"
-            if out_path.exists() and not overwrite:
-                saved[b.question_no] = out_path
-                continue
-
-            if idx + 1 < len(boundaries):
-                nxt = boundaries[idx + 1]
-                end_page = nxt.page_idx
-                end_y = nxt.y0 - 6.0
-            else:
-                end_page = last_valid_page
-                end_y = page_info[end_page]["max_y"]
-
-            slices: list[Any] = []
-            for p in range(b.page_idx, end_page + 1):
-                info = page_info[p]
-                if info["skip"]:
-                    continue
-                w = info["width"]
-                clip_x0 = w * 0.032
-                clip_x1 = w * 0.968
-                y_start = max(info["min_y"], b.y0 - 6.0) if p == b.page_idx else info["min_y"]
-                y_stop = min(info["max_y"], end_y) if p == end_page else info["max_y"]
-                if y_stop - y_start < 12.0:
-                    continue
-                if p not in page_img_cache:
-                    page_img_cache[p] = render_masked_page_image(doc[p], dpi, info["masks"])
-                im = slice_masked_page_image(page_img_cache[p], (clip_x0, y_start, clip_x1, y_stop), dpi)
-                if im is not None:
-                    slices.append(im)
-
-            final_img = stitch_vertical_images(slices)
-            if final_img is not None:
-                out_path.parent.mkdir(parents=True, exist_ok=True)
-                final_img.save(out_path, format="PNG", compress_level=2)
-                saved[b.question_no] = out_path
-
-            if throttle_ratio > 0:
-                crop_elapsed = time.monotonic() - crop_t0
-                micro_sleep = min(0.12, crop_elapsed * throttle_ratio)
-                if micro_sleep >= 0.004:
-                    time.sleep(micro_sleep)
-    finally:
-        page_img_cache.clear()
-
-    return saved
+    # If strict already captured everything cleanly (no missed questions skipped ahead), keep strict
+    max_strict = strict[-1].number
+    later_valid = [c.number for c in cands if c.number > max_strict + 1]
+    if len(dp) > len(strict) + 1 or (len(strict) <= 2 and len(dp) >= 3) or later_valid:
+        if len(dp) > len(strict):
+            return dp
+    return strict
 
 
 # ---------------------------------------------------------------------------
-# Mark Scheme (MS) Detection — MCQ Tables + Legacy & Modern Theory Tables
+# PaperDocument — Core Detector + Page Image Cache + Two-Pass Trim
 # ---------------------------------------------------------------------------
 
 
-def detect_mcq_mark_scheme(doc: Any) -> dict[int, dict[str, Any]]:
-    """
-    Detects MCQ Answer Key tables across pages.
-    Returns {q_no: {"answer": "A"|"B"|"C"|"D", "page_idx": int, "crop": (x0, y0, x1, y1)}}
-    only when confident (>= 15 unique MCQ rows and overwhelmingly single-letter answers).
-    """
-    extracted: dict[int, dict[str, Any]] = {}
+class PaperDocument:
+    """One open PDF with single-pass text extraction and cached cropped page rasters."""
 
-    for page_idx in range(len(doc)):
-        page = doc[page_idx]
-        w = float(page.rect.width)
-        h = float(page.rect.height)
-        spans = extract_page_spans(page)
-        rows = group_spans_into_rows(spans)
-        body_text = " ".join(r.text.upper() for r in rows if r.y0 > h * 0.05)
+    def __init__(self, path: Path, paper_code: str, kind: str) -> None:
+        self.path = path
+        self.paper_code = paper_code
+        self.kind = kind  # "qp" or "ms"
+        self.doc = fitz.open(path)
+        self._pages: dict[int, _PageInfo] = {}
+        self._rendered_pages: dict[tuple[int, int], Any] = {}
 
-        if "GENERIC MARKING PRINCIPLE" in body_text and "QUESTION" not in body_text:
-            continue
+    def __enter__(self) -> "PaperDocument":
+        return self
 
-        # Find column pairs from headers containing "Question" + ("Answer" or "Key")
-        col_pairs: list[tuple[float, float]] = []
-        for row in rows:
-            if row.y0 < h * 0.05 or row.y1 > h * 0.90:
+    def __exit__(self, *exc: Any) -> None:
+        self.close()
+
+    def close(self) -> None:
+        self._rendered_pages.clear()
+        self._pages.clear()
+        if self.doc is not None:
+            self.doc.close()
+            self.doc = None
+        tools = getattr(fitz, "TOOLS", None)
+        shrink = getattr(tools, "store_shrink", None) if tools is not None else None
+        if callable(shrink):
+            try:
+                shrink(100)
+            except Exception:
+                pass
+        gc.collect()
+
+    @property
+    def page_count(self) -> int:
+        return len(self.doc)
+
+    def page_info(self, page_no: int) -> _PageInfo:
+        cached = self._pages.get(page_no)
+        if cached is None:
+            cached = build_page_info(self.doc[page_no])
+            self._pages[page_no] = cached
+        return cached
+
+    # -- Front matter & End-of-content checks -------------------------------
+
+    @staticmethod
+    def _is_front_matter(text: str) -> bool:
+        hits = sum(1 for rx in _FRONT_RES if rx.search(text))
+        return hits >= FRONT_MATTER_MIN_HITS
+
+    @staticmethod
+    def _is_end_of_content_page(text: str) -> bool:
+        return any(rx.search(text) for rx in _END_RES)
+
+    @staticmethod
+    def _is_skippable_spacer_page(text: str) -> bool:
+        upper = text.upper()
+        words = len(upper.split())
+        if ("BLANK PAGE" in upper or "ADDITIONAL PAGE" in upper) and words < 45:
+            return True
+        if any(rx.search(text) for rx in _END_RES) and words < 120:
+            return True
+        return False
+
+    def _qp_page_start_y(self, page_no: int) -> Optional[float]:
+        """
+        Returns minimum content y on a leading page, or None to skip the whole page.
+        Modern cover pages return None. Pre-2010 Maths/Science papers that print
+        instructions on top of Page 1 and start Q1 below return `instr_bottom`.
+        """
+        pg = self.page_info(page_no)
+        text = pg.text
+        if not self._is_front_matter(text):
+            return TOP_MARGIN_PT
+
+        instr_bottom = 0.0
+        has_question_marks_below = False
+        for y0, y1, _, line_txt in pg.lines:
+            if y0 < TOP_MARGIN_PT or y1 > pg.height - BOTTOM_MARGIN_PT:
                 continue
-            q_xs = [s.x0 for s in row.spans if s.text.strip().lower().startswith("question")]
-            a_xs = [
-                s.x0
-                for s in row.spans
-                if s.text.strip().lower() in ("answer", "key")
-            ]
-            if q_xs and a_xs:
-                for qx in q_xs:
-                    # Closest answer header to the right of qx
-                    right_as = [ax for ax in a_xs if 20.0 <= ax - qx <= 185.0]
-                    if right_as:
-                        col_pairs.append((qx, min(right_as)))
-
-        for row in rows:
-            if row.y0 < h * 0.07 or row.y1 > h * 0.94:
-                continue
-            sp = coalesce_left_gutter_digits(row.spans, max_x1=w * 0.90)
-            for i, s_q in enumerate(sp):
-                m_q = re.match(r"^(\d{1,2})\.?$", s_q.text.strip())
-                if not m_q:
-                    continue
-                q_no = int(m_q.group(1))
-                if not (1 <= q_no <= 40):
-                    continue
-                if col_pairs and not any(abs(s_q.x0 - qx) <= 45.0 for qx, _ in col_pairs):
-                    continue
-
-                # Search nearby right span for A/B/C/D
-                for j in range(i + 1, len(sp)):
-                    s_a = sp[j]
-                    dx = s_a.x0 - s_q.x0
-                    if dx < 18.0:
-                        continue
-                    if dx > 195.0:
-                        break
-                    ans_txt = s_a.text.strip().upper()
-                    if ans_txt in ("A", "B", "C", "D"):
-                        # Avoid grabbing table's Marks "1" if there's an answer already
-                        if q_no not in extracted:
-                            crop_x0 = max(w * 0.03, s_q.x0 - 28.0)
-                            crop_x1 = min(w * 0.97, s_a.x1 + 95.0)
-                            extracted[q_no] = {
-                                "answer": ans_txt,
-                                "page_idx": page_idx,
-                                "crop": (crop_x0, max(h * 0.05, s_q.y0 - 7.0), crop_x1, min(h * 0.94, s_q.y1 + 7.0)),
-                            }
-                        break
-
-    if len(extracted) >= 15:
-        return dict(sorted(extracted.items()))
-    return {}
-
-
-def is_ms_front_matter_page(page_idx: int, rows: list[RowLine], page_h: float) -> dict[str, Any]:
-    body_rows = [r for r in rows if page_h * 0.05 <= r.y0 <= page_h * 0.938]
-    upper_text = " ".join(r.text.upper() for r in body_rows)
-
-    has_table_header = False
-    table_header_bottom = page_h * 0.055
-    answer_header_x: Optional[float] = None
-
-    for r in body_rows:
-        lower_tokens = [s.text.strip().lower() for s in r.spans]
-        joined = " ".join(lower_tokens)
-        if "question" in joined and any(k in joined for k in ("answer", "marks", "guidance", "key")):
-            has_table_header = True
-            table_header_bottom = max(table_header_bottom, r.y1)
-            for s in r.spans:
-                st = s.text.strip().lower()
-                if st in ("answer", "guidance", "marks") and s.x0 > 60.0:
-                    if st == "answer":
-                        answer_header_x = s.x0
-                    elif answer_header_x is None:
-                        answer_header_x = s.x0
-
-    if page_idx == 0 and not has_table_header:
-        if any(m in upper_text for m in MS_COVER_ONLY_MARKERS) or "MARK SCHEME" in upper_text:
-            return {
-                "skip": True,
-                "reason": "ms_cover",
-                "min_y": page_h,
-                "table_header_bottom": table_header_bottom,
-                "answer_header_x": answer_header_x,
-            }
-
-    if (
-        "GENERIC MARKING PRINCIPLE" in upper_text
-        or "MARK SCHEME ABBREVIATIONS" in upper_text
-        or "ANNOTATIONS" in upper_text
-    ) and not has_table_header:
-        # Check if there's an explicit Q1(a) row on this page anyway
-        has_q_sub = any(re.match(r"^1\s*\([a-z]\)", r.spans[0].text.strip(), re.I) for r in body_rows if r.spans)
-        if not has_q_sub:
-            return {
-                "skip": True,
-                "reason": "ms_notes_page",
-                "min_y": page_h,
-                "table_header_bottom": table_header_bottom,
-                "answer_header_x": answer_header_x,
-            }
-
-    # Handle legacy pages that have "Mark Scheme Notes" on the top half and Q1 below
-    notes_bottom = page_h * 0.055
-    if "MARK SCHEME NOTES" in upper_text or "SPECIAL CASE" in upper_text:
-        for r in body_rows:
+            lu = line_txt.upper()
             if any(
-                k in r.text.upper()
-                for k in ("MARK SCHEME NOTES", "ABBREVIATIONS", "TYPES OF MARK", "FOLLOW THROUGH")
+                tok in lu
+                for tok in (
+                    "READ THESE INSTRUCTIONS",
+                    "INSTRUCTIONS",
+                    "INFORMATION",
+                    "ADVICE",
+                    "CANDIDATE NAME",
+                    "CENTRE NUMBER",
+                    "DO NOT WRITE",
+                    "THIS DOCUMENT CONSISTS",
+                    "ANSWER ALL QUESTIONS",
+                    "TOTAL MARK",
+                    "ELECTRONIC CALCULATOR",
+                    "NO ADDITIONAL MATERIALS",
+                )
             ):
-                notes_bottom = max(notes_bottom, r.y1 + 4)
+                instr_bottom = max(instr_bottom, y1)
 
-    return {
-        "skip": False,
-        "reason": "ms_table" if has_table_header else "ms_legacy",
-        "min_y": max(page_h * 0.055, table_header_bottom + 2 if has_table_header else notes_bottom),
-        "table_header_bottom": table_header_bottom,
-        "has_table_header": has_table_header,
-        "answer_header_x": answer_header_x,
-    }
+        for y0, y1, _, line_txt in pg.lines:
+            if y0 > instr_bottom + 8.0 and y1 <= pg.height - BOTTOM_MARGIN_PT:
+                if re.search(r"\[\d+\]\s*$|\b[A-D]\s+\S+", line_txt):
+                    has_question_marks_below = True
+                    break
+
+        if not has_question_marks_below:
+            return None
+        return max(TOP_MARGIN_PT, instr_bottom + 4.0)
+
+    def _leading_qp_start(self) -> tuple[int, dict[int, float]]:
+        min_y_by_page: dict[int, float] = {}
+        first_active = self.page_count
+        for p in range(self.page_count):
+            start_y = self._qp_page_start_y(p)
+            if start_y is None:
+                continue
+            min_y_by_page[p] = start_y
+            if p < first_active:
+                first_active = p
+            if not self._is_front_matter(self.page_info(p).text):
+                break
+        return first_active, min_y_by_page
+
+    # -- QP candidate collection & markers ----------------------------------
+
+    def _qp_candidates(self) -> tuple[list[_Candidate], dict[int, float]]:
+        first_active, min_y_map = self._leading_qp_start()
+        cands: list[_Candidate] = []
+
+        for page_no in range(first_active, self.page_count):
+            pg = self.page_info(page_no)
+            if page_no not in min_y_map and self._is_front_matter(pg.text) and page_no <= 2:
+                sy = self._qp_page_start_y(page_no)
+                if sy is None:
+                    continue
+                min_y_map[page_no] = sy
+            if self._is_skippable_spacer_page(pg.text):
+                continue
+
+            x_limit = pg.width * QP_NUMBER_MAX_X_RATIO
+            y_min = min_y_map.get(page_no, TOP_MARGIN_PT)
+            y_max = pg.height - BOTTOM_MARGIN_PT
+            spans = _coalesce_margin_digits(pg.spans, max_x1=pg.width * 0.175)
+
+            for span in spans:
+                if span.x0 > x_limit or not (y_min <= span.y0 <= y_max):
+                    continue
+                tok = span.text.strip()
+                match = _QP_NUMBER_RE.match(tok)
+                if match:
+                    q_num = int(match.group(1))
+                    if not (1 <= q_num <= 50):
+                        continue
+                    min_gap = 1.6 if q_num >= 10 else 3.0
+                    if not _has_text_right(spans, span, y_tol=9.0, min_gap=min_gap):
+                        continue
+                    cands.append(_Candidate(q_num, page_no, span.y0, span.x0, span.bold, tok))
+                    continue
+
+                # Fallback for inline spans where number and stem text were glued ("10  Which...")
+                inline_m = re.match(r"^(\d{1,2})\.?[\s\u00a0]+(\S.*)$", tok)
+                if inline_m and span.x0 <= pg.width * 0.13:
+                    q_num = int(inline_m.group(1))
+                    rest = inline_m.group(2).strip()
+                    if (
+                        1 <= q_num <= 50
+                        and rest
+                        and rest[0] not in "/=+−-×÷^,)."
+                        and (span.bold or re.search(r"^\d{1,2}\.?[\s\u00a0]{2,}", tok))
+                        and not re.match(r"^(cm|mm|km|kg|mg|mol|dm|ms|hz|pa|kw|mw|ev)\b", rest, re.I)
+                    ):
+                        cands.append(_Candidate(q_num, page_no, span.y0, span.x0, span.bold, str(q_num)))
+
+        return cands, min_y_map
+
+    def find_qp_markers(self) -> tuple[list[Marker], dict[int, float]]:
+        cands, min_y_map = self._qp_candidates()
+        if not cands:
+            return [], min_y_map
+
+        # Exact 2-tier model from zaydbhai/data-parser:
+        # Tier 1: bold candidates clustered around dominant column
+        # Tier 2: all candidates clustered around dominant column
+        tiers = [[c for c in cands if c.bold], cands]
+        best: list[_Candidate] = []
+        for tier in tiers:
+            if not tier:
+                continue
+            centre = _dominant_band(tier, QP_X_TOLERANCE_PT)
+            if centre is None:
+                continue
+            aligned = [c for c in tier if abs(c.x0 - centre) <= QP_X_TOLERANCE_PT]
+            chain = select_best_chain(aligned, anchor_x=centre)
+            if len(chain) > len(best):
+                best = chain
+
+        markers = [Marker(question_no=c.number, page=c.page, y=c.y, x0=c.x0, label=c.label) for c in best]
+        return markers, min_y_map
+
+    # -- MS candidate collection & markers ----------------------------------
+
+    @staticmethod
+    def _ms_header(pg: _PageInfo) -> Optional[tuple[float, float]]:
+        """(x0, bottom) of the 'Question | Answer | Marks' table header row."""
+        for sp in pg.spans:
+            if not sp.is_horizontal:
+                continue
+            if sp.text.strip().lower() != "question" or sp.x0 > pg.width * MS_NUMBER_MAX_X_RATIO:
+                continue
+            mid = (sp.y0 + sp.y1) / 2.0
+            row = {
+                o.text.strip().lower()
+                for o in pg.spans
+                if o.is_horizontal and o.x0 > sp.x1 and abs((o.y0 + o.y1) / 2.0 - mid) <= 3.5
+            }
+            if row & {"answer", "marks", "guidance"}:
+                return sp.x0, sp.y1
+        return None
+
+    def _ms_candidates_modern(self) -> tuple[list[_Candidate], dict[int, float]]:
+        """Exact header-anchored MS detector from zaydbhai/data-parser + split-span coalescing."""
+        cands: list[_Candidate] = []
+        min_y_map: dict[int, float] = {}
+        header_x: Optional[float] = None
+        lo, hi = MS_X_WINDOW_PT
+
+        for page_no in range(self.page_count):
+            pg = self.page_info(page_no)
+            header = self._ms_header(pg)
+            if header_x is None:
+                if header is None:
+                    continue
+                header_x = header[0]
+
+            if self._is_skippable_spacer_page(pg.text):
+                continue
+
+            y_min = header[1] if header else TOP_MARGIN_PT
+            min_y_map[page_no] = max(TOP_MARGIN_PT, y_min)
+            y_max = pg.height - BOTTOM_MARGIN_PT
+            x_limit = pg.width * MS_NUMBER_MAX_X_RATIO
+            spans = _coalesce_margin_digits(pg.spans, max_x1=x_limit)
+
+            for sp in spans:
+                if sp.x0 > x_limit or not (y_min <= sp.y0 <= y_max):
+                    continue
+                if not (header_x + lo <= sp.x0 <= header_x + hi):
+                    continue
+                tok = sp.text.strip()
+                m = _MS_NUMBER_RE.match(tok)
+                if not m:
+                    continue
+                if not _has_text_right(spans, sp, y_tol=9.0, min_gap=-0.5, guard_math_ops=False):
+                    continue
+                q_num = int(m.group(1))
+                if 1 <= q_num <= 30:
+                    cands.append(_Candidate(q_num, page_no, sp.y0, sp.x0, sp.bold, tok))
+
+        return cands, min_y_map
+
+    def _ms_candidates_legacy(self) -> tuple[list[_Candidate], dict[int, float]]:
+        """
+        Fallback ONLY when zero 'Question | Answer | Marks' table headers exist
+        across the entire MS PDF (2006–2016 Cambridge Maths & Science mark schemes).
+        """
+        cands: list[_Candidate] = []
+        min_y_map: dict[int, float] = {}
+
+        for page_no in range(self.page_count):
+            pg = self.page_info(page_no)
+            upper = pg.text.upper()
+
+            has_q1_sub = any(
+                re.match(r"^(?:Q\s*)?1\s*\([a-z]\)", ln[3].strip(), re.I)
+                for ln in pg.lines
+                if TOP_MARGIN_PT <= ln[0] <= pg.height - BOTTOM_MARGIN_PT
+            )
+            if (
+                "GENERIC MARKING PRINCIPLE" in upper
+                or "MARK SCHEME ABBREVIATIONS" in upper
+                or ("PUBLISHED" in upper and "MARK SCHEME" in upper and not has_q1_sub)
+            ):
+                continue
+            if page_no == 0 and "MARK SCHEME" in upper and not has_q1_sub:
+                continue
+            if self._is_skippable_spacer_page(pg.text):
+                continue
+
+            notes_bottom = TOP_MARGIN_PT
+            if "MARK SCHEME NOTES" in upper or "SPECIAL CASE" in upper:
+                for y0, y1, _, ln_txt in pg.lines:
+                    if any(
+                        k in ln_txt.upper()
+                        for k in ("MARK SCHEME NOTES", "ABBREVIATIONS", "TYPES OF MARK", "FOLLOW THROUGH")
+                    ):
+                        notes_bottom = max(notes_bottom, y1 + 4.0)
+            min_y_map[page_no] = notes_bottom
+
+            x_limit = pg.width * 0.165
+            y_max = pg.height - BOTTOM_MARGIN_PT
+            spans = _coalesce_margin_digits(pg.spans, max_x1=pg.width * 0.22)
+
+            for sp in spans:
+                if sp.x0 < pg.width * 0.025 or sp.x0 > x_limit or not (notes_bottom <= sp.y0 <= y_max):
+                    continue
+                tok = sp.text.strip()
+                m = _MS_NUMBER_RE.match(tok)
+                if not m:
+                    continue
+                q_num = int(m.group(1))
+                if not (1 <= q_num <= 25):
+                    continue
+                is_bare = tok.rstrip(".") == str(q_num)
+                min_gap = 8.0 if (is_bare and not sp.bold) else 2.5
+                if not _has_text_right(spans, sp, y_tol=9.0, min_gap=min_gap, guard_math_ops=is_bare):
+                    continue
+                cands.append(_Candidate(q_num, page_no, sp.y0, sp.x0, sp.bold, tok))
+
+        return cands, min_y_map
+
+    def find_ms_markers(self) -> tuple[list[Marker], dict[int, float], str]:
+        cands, min_y_map = self._ms_candidates_modern()
+        mode = "theory"
+        if cands:
+            chain = select_best_chain(cands)
+            markers = [Marker(question_no=c.number, page=c.page, y=c.y, x0=c.x0, label=c.label) for c in chain]
+            return markers, min_y_map, mode
+
+        cands, min_y_map = self._ms_candidates_legacy()
+        if cands:
+            centre = _dominant_band(cands, QP_X_TOLERANCE_PT * 1.5)
+            aligned = [c for c in cands if centre is None or abs(c.x0 - centre) <= QP_X_TOLERANCE_PT * 1.5]
+            chain = select_best_chain(aligned or cands, anchor_x=centre)
+            markers = [Marker(question_no=c.number, page=c.page, y=c.y, x0=c.x0, label=c.label) for c in chain]
+            return markers, min_y_map, "theory_legacy"
+
+        return [], {}, "theory_empty"
+
+    # -- Region calculation (exact [Total: N] + end-of-content safety) ------
+
+    def _last_content_page(self, start_page: int) -> int:
+        last = start_page
+        for page_no in range(start_page + 1, self.page_count):
+            text = self.page_info(page_no).text
+            if self._is_end_of_content_page(text):
+                break
+            last = page_no
+        return last
+
+    def _total_lines(self, first_page: int, last_page: int) -> list[tuple[int, float]]:
+        found: list[tuple[int, float]] = []
+        for page_no in range(first_page, last_page + 1):
+            for _, y1, _, text in self.page_info(page_no).lines:
+                if _TOTAL_RE.match(text.strip()):
+                    found.append((page_no, y1))
+        return found
+
+    def _inline_end_marker_y(self, page_no: int, y_min: float, y_max: float) -> Optional[float]:
+        """Stops a slice above footer notices like 'BLANK PAGE' or 'Question N starts on...'."""
+        cut_y: Optional[float] = None
+        for y0, _, _, text in self.page_info(page_no).lines:
+            if y0 < y_min or y0 > y_max:
+                continue
+            stripped = text.strip()
+            if _NEXT_PAGE_NOTE_RE.match(stripped) or any(rx.search(stripped) for rx in _END_RES):
+                cut_y = y0 - CROP_PAD_PT
+                break
+        return cut_y
+
+    def find_question_regions(self) -> dict[int, list[Region]]:
+        if self.kind == "qp":
+            markers, min_y_map = self.find_qp_markers()
+        else:
+            markers, min_y_map, _ = self.find_ms_markers()
+
+        if not markers:
+            return {}
+
+        final_page = self._last_content_page(markers[-1].page)
+        totals = self._total_lines(markers[0].page, final_page) if self.kind == "qp" else []
+        regions: dict[int, list[Region]] = {}
+
+        for i, current in enumerate(markers):
+            nxt = markers[i + 1] if i + 1 < len(markers) else None
+            start = (current.page, current.y)
+            limit = (nxt.page, nxt.y) if nxt else (final_page + 1, 0.0)
+            mine = [t for t in totals if start <= (t[0], t[1]) < limit]
+
+            if mine:
+                end_page, end_y = mine[-1][0], mine[-1][1] + TOTAL_PAD_PT
+            elif nxt:
+                end_page, end_y = nxt.page, nxt.y - CROP_PAD_PT
+            else:
+                end_page, end_y = final_page, None
+
+            parts: list[Region] = []
+            for page_no in range(current.page, min(end_page, self.page_count - 1) + 1):
+                pg = self.page_info(page_no)
+                if page_no > current.page and self._is_skippable_spacer_page(pg.text):
+                    if nxt is None:
+                        break
+                    continue
+                if page_no > current.page and nxt is None and self._is_end_of_content_page(pg.text):
+                    break
+
+                page_top = min_y_map.get(page_no, TOP_MARGIN_PT)
+                y0 = max(page_top, current.y - CROP_PAD_PT) if page_no == current.page else page_top
+                y1 = pg.height - BOTTOM_MARGIN_PT
+                if page_no == end_page and end_y is not None:
+                    y1 = min(y1, end_y)
+
+                inline_cut = self._inline_end_marker_y(page_no, y0 + 8.0, y1)
+                if inline_cut is not None:
+                    y1 = min(y1, inline_cut)
+
+                if y1 - y0 >= MIN_REGION_HEIGHT_PT:
+                    parts.append(Region(page=page_no, y0=y0, y1=y1))
+
+            if parts:
+                regions[current.question_no] = parts
+
+        return regions
+
+    # -- Cached single-render-per-page rasterizer + PIL cropper -------------
+
+    def _get_page_crop_band(self, page_no: int, dpi: int) -> Any:
+        key = (page_no, dpi)
+        cached = self._rendered_pages.get(key)
+        if cached is not None:
+            return cached
+
+        page = self.doc[page_no]
+        pg = self.page_info(page_no)
+        zoom = dpi / 72.0
+        clip = fitz.Rect(
+            CROP_LEFT_PT,
+            TOP_MARGIN_PT,
+            max(CROP_LEFT_PT + 10.0, pg.width - CROP_RIGHT_MARGIN_PT),
+            max(TOP_MARGIN_PT + 10.0, pg.height - BOTTOM_MARGIN_PT),
+        )
+        pix = page.get_pixmap(matrix=fitz.Matrix(zoom, zoom), clip=clip, alpha=False)
+        img = Image.frombytes("RGB", [pix.width, pix.height], pix.samples)
+        self._rendered_pages[key] = img
+        return img
+
+    def render_question(self, parts: list[Region], dpi: int) -> Optional[Any]:
+        zoom = dpi / 72.0
+        pieces: list[Any] = []
+        for reg in parts:
+            band = self._get_page_crop_band(reg.page, dpi)
+            py0 = max(0, int((reg.y0 - TOP_MARGIN_PT) * zoom))
+            py1 = min(band.height, int((reg.y1 - TOP_MARGIN_PT) * zoom) + 1)
+            if py1 - py0 < 6:
+                continue
+            sliced = band.crop((0, py0, band.width, py1))
+            trimmed = _trim_whitespace(sliced, vertical_only=True)
+            if trimmed is not None:
+                pieces.append(trimmed)
+        if not pieces:
+            return None
+        return _trim_whitespace(_stitch_vertically(pieces), vertical_only=False)
 
 
-def extract_ms_theory_boundaries(doc: Any) -> tuple[list[QuestionBoundary], dict[int, dict[str, Any]]]:
+# ---------------------------------------------------------------------------
+# Fast LUT Whitespace Trim & Vertical Stitch (matches zaydbhai/data-parser)
+# ---------------------------------------------------------------------------
+
+
+def _get_ink_lut(white_thresh: int) -> list[int]:
+    lut = _LUT_CACHE.get(white_thresh)
+    if lut is None:
+        lut = [255 if p < white_thresh else 0 for p in range(256)]
+        _LUT_CACHE[white_thresh] = lut
+    return lut
+
+
+def _trim_whitespace(img: Any, *, vertical_only: bool = False) -> Optional[Any]:
+    if img is None:
+        return None
+    bbox = img.convert("L").point(_get_ink_lut(WHITE_THRESHOLD)).getbbox()
+    if bbox is None:
+        return None
+    left, top, right, bottom = bbox
+    if vertical_only:
+        left, right = 0, img.width
+    crop_box = (
+        max(0, left - TRIM_PAD_PX),
+        max(0, top - TRIM_PAD_PX),
+        min(img.width, right + TRIM_PAD_PX),
+        min(img.height, bottom + TRIM_PAD_PX),
+    )
+    if crop_box[3] - crop_box[1] < 8 or crop_box[2] - crop_box[0] < 8:
+        return None
+    return img.crop(crop_box)
+
+
+def _stitch_vertically(images: list[Any]) -> Any:
+    if len(images) == 1:
+        return images[0]
+    width = max(im.width for im in images)
+    height = sum(im.height for im in images)
+    canvas = Image.new("RGB", (width, height), (255, 255, 255))
+    y = 0
+    for im in images:
+        canvas.paste(im, (0, y))
+        y += im.height
+    return canvas
+
+
+# ---------------------------------------------------------------------------
+# MCQ Answer Key Extraction (JSON-only, Zero MS PNGs)
+# ---------------------------------------------------------------------------
+
+
+def _group_word_rows(words: list[Any], tol: float = 3.0) -> list[str]:
+    rows: list[list[Any]] = []
+    for w in sorted(words, key=lambda w: (w[1], w[0])):
+        if rows and abs(rows[-1][0] - w[1]) <= tol:
+            rows[-1][1].append(w)
+        else:
+            rows.append([w[1], [w]])
+    return [" ".join(str(x[4]) for x in sorted(r[1], key=lambda w: w[0])) for r in rows]
+
+
+def extract_mcq_answers_from_doc(paper: PaperDocument) -> dict[int, str]:
     """
-    Extracts top-level question start boundaries for both Legacy (2006–2016)
-    and Modern (2017–2026) Cambridge Theory/Maths Mark Schemes.
-    Multiple sub-parts under the same top-level question (e.g. 1(a), 1(b), 1(c))
-    stay grouped under Question 1.
+    Extracts MCQ answer keys (`Question | Answer | Marks` rows AND two-column
+    legacy Cambridge MCQ key tables) purely as `{question_no: letter}` without
+    rendering MS PNGs.
     """
-    page_info: dict[int, dict[str, Any]] = {}
-    raw_markers: list[QuestionBoundary] = []
+    answers: dict[int, str] = {}
+    text_flags = getattr(fitz, "TEXT_MEDIABOX_CLIP", 0)
 
-    for page_idx in range(len(doc)):
-        page = doc[page_idx]
+    for page_no in range(paper.page_count):
+        page = paper.doc[page_no]
         w = float(page.rect.width)
         h = float(page.rect.height)
-        spans = extract_page_spans(page)
-        rows = group_spans_into_rows(spans)
-        cls = is_ms_front_matter_page(page_idx, rows, h)
-        masks = compute_mask_rects_for_page(page, spans)
+        try:
+            words = page.get_text("words", flags=text_flags)
+        except TypeError:
+            words = page.get_text("words")
 
-        # Fallback Question column limit: dynamic from "Answer" header if found
-        default_q_max_x = w * (0.145 if w > h else 0.185)
-        q_col_max_x = (cls["answer_header_x"] - 8.0) if cls["answer_header_x"] else default_q_max_x
+        # 1. Exact single-column match from zaydbhai/data-parser: "12 B 1"
+        for row_str in _group_word_rows(words):
+            m = _MCQ_ROW_RE.match(row_str.strip())
+            if m:
+                q_no = int(m.group(1))
+                if 1 <= q_no <= 45:
+                    answers.setdefault(q_no, m.group(2).upper())
 
-        page_info[page_idx] = {
-            "skip": cls["skip"],
-            "reason": cls["reason"],
-            "min_y": cls["min_y"],
-            "max_y": h * 0.935,
-            "width": w,
-            "height": h,
-            "masks": masks,
-            "q_col_max_x": q_col_max_x,
-        }
-        if cls["skip"]:
-            continue
+        # 2. Split-column fallback for 2-column legacy MCQ tables ("1 B 1   21 A 1" or "1 B   21 A")
+        if len(answers) < MCQ_MIN_ROWS:
+            for band_words in (
+                [wd for wd in words if wd[0] < w * 0.48 and h * 0.05 <= wd[1] <= h * 0.94],
+                [wd for wd in words if wd[0] >= w * 0.48 and h * 0.05 <= wd[1] <= h * 0.94],
+            ):
+                for row_str in _group_word_rows(band_words):
+                    m2 = _MCQ_LEGACY_PAIR_RE.match(row_str.strip())
+                    if m2:
+                        q_no = int(m2.group(1))
+                        if 1 <= q_no <= 45:
+                            answers.setdefault(q_no, m2.group(2).upper())
 
-        min_y = cls["min_y"]
-        max_y = h * 0.935
-
-        for row in rows:
-            if row.y0 < min_y or row.y1 > max_y:
-                continue
-
-            # Gather tokens in the Question column only, stopping at big horizontal gaps
-            q_spans: list[SpanItem] = []
-            for sp in row.spans:
-                if sp.x0 > q_col_max_x:
-                    break
-                if sp.x0 < w * 0.028:
-                    continue
-                if q_spans and (sp.x0 - q_spans[-1].x1) > 14.0:
-                    break
-                q_spans.append(sp)
-
-            if not q_spans:
-                continue
-
-            label_text = "".join(
-                (" " + s.text.strip() if idx > 0 and (s.x0 - q_spans[idx - 1].x1) > 2.5 else s.text.strip())
-                for idx, s in enumerate(q_spans)
-            ).strip()
-
-            m = MS_Q_LABEL_RE.match(label_text)
-            if not m:
-                continue
-
-            q_num = int(m.group(1))
-            if not (1 <= q_num <= 25):
-                continue
-
-            # Extra check on bare numbers without sub-part parens when no table header was seen:
-            # ensure there's reasonable separation or bold/column alignment so answer numbers don't leak in.
-            is_bare = label_text.rstrip(".") == str(q_num)
-            if is_bare and not cls.get("has_table_header"):
-                first_sp = q_spans[0]
-                if len(row.spans) > len(q_spans):
-                    next_sp = row.spans[len(q_spans)]
-                    if (next_sp.x0 - first_sp.x1) < 8.0 and not first_sp.is_bold:
-                        continue
-
-            raw_markers.append(
-                QuestionBoundary(
-                    question_no=q_num,
-                    page_idx=page_idx,
-                    y0=q_spans[0].y0,
-                    x0=q_spans[0].x0,
-                    label=label_text,
-                )
-            )
-
-    # Collapse consecutive sub-parts with the same q_num (keep only the FIRST occurrence
-    # of each top-level question when following monotonic ascending order)
-    grouped: list[QuestionBoundary] = []
-    current_q = 0
-    for m in sorted(raw_markers, key=lambda c: (c.page_idx, round(c.y0, 1), c.x0)):
-        if current_q == 0:
-            if 1 <= m.question_no <= 2:
-                grouped.append(m)
-                current_q = m.question_no
-        elif m.question_no == current_q:
-            # Sub-part like 1(b), 1(c) -> still inside current_q
-            continue
-        elif current_q < m.question_no <= current_q + 2:
-            grouped.append(m)
-            current_q = m.question_no
-
-    return grouped, page_info
-
-
-def crop_ms_from_doc(
-    doc: Any,
-    paper_code: str,
-    out_dir: Path,
-    dpi: int,
-    overwrite: bool,
-    prune_mcq_images: bool = False,
-    legacy_flat_dir: Optional[Path] = None,
-    throttle_ratio: float = 0.0,
-) -> tuple[dict[int, Path], dict[int, str], list[QuestionBoundary], str, int]:
-    """
-    Processes a Mark Scheme PDF (auto-detecting MCQ vs Theory).
-    For MCQ mark schemes, ONLY text answer keys are extracted (no per-question
-    PNG screenshots are rendered or saved).
-    Returns: (saved_paths_by_q, mcq_answers_by_q, boundaries, mode, pruned_mcq_count)
-    """
-    mcq_map = detect_mcq_mark_scheme(doc)
-    if mcq_map:
-        answers: dict[int, str] = {q_no: info["answer"] for q_no, info in mcq_map.items()}
-        pruned_count = 0
-        if prune_mcq_images:
-            dirs_to_prune = [out_dir]
-            if legacy_flat_dir and legacy_flat_dir != out_dir:
-                dirs_to_prune.append(legacy_flat_dir)
-            for p_dir in dirs_to_prune:
-                if not p_dir.exists():
-                    continue
-                for q_no in range(1, 46):
-                    stale_png = p_dir / f"ms_{paper_code}_{q_no}.png"
-                    if stale_png.exists():
-                        try:
-                            stale_png.unlink()
-                            pruned_count += 1
-                        except OSError:
-                            pass
-        return {}, answers, [], "mcq", pruned_count
-
-    boundaries, page_info = extract_ms_theory_boundaries(doc)
-    if not boundaries:
-        return {}, {}, [], "theory_empty", 0
-
-    last_valid_page = max((idx for idx, info in page_info.items() if not info["skip"]), default=len(doc) - 1)
-    saved = {}
-    page_img_cache: dict[int, Any] = {}
-
-    try:
-        for idx, b in enumerate(boundaries):
-            crop_t0 = time.monotonic()
-            out_path = out_dir / f"ms_{paper_code}_{b.question_no}.png"
-            if out_path.exists() and not overwrite:
-                saved[b.question_no] = out_path
-                continue
-
-            if idx + 1 < len(boundaries):
-                nxt = boundaries[idx + 1]
-                end_page = nxt.page_idx
-                end_y = nxt.y0 - 5.0
-            else:
-                end_page = last_valid_page
-                end_y = page_info[end_page]["max_y"]
-
-            slices: list[Any] = []
-            for p in range(b.page_idx, end_page + 1):
-                info = page_info[p]
-                if info["skip"]:
-                    continue
-                w = info["width"]
-                clip_x0 = w * 0.028
-                clip_x1 = w * 0.972
-                y_start = max(info["min_y"], b.y0 - 6.0) if p == b.page_idx else info["min_y"]
-                y_stop = min(info["max_y"], end_y) if p == end_page else info["max_y"]
-                if y_stop - y_start < 12.0:
-                    continue
-                if p not in page_img_cache:
-                    page_img_cache[p] = render_masked_page_image(doc[p], dpi, info["masks"])
-                im = slice_masked_page_image(page_img_cache[p], (clip_x0, y_start, clip_x1, y_stop), dpi)
-                if im is not None:
-                    slices.append(im)
-
-            final_img = stitch_vertical_images(slices)
-            if final_img is not None:
-                out_path.parent.mkdir(parents=True, exist_ok=True)
-                final_img.save(out_path, format="PNG", compress_level=2)
-                saved[b.question_no] = out_path
-
-            if throttle_ratio > 0:
-                crop_elapsed = time.monotonic() - crop_t0
-                micro_sleep = min(0.12, crop_elapsed * throttle_ratio)
-                if micro_sleep >= 0.004:
-                    time.sleep(micro_sleep)
-    finally:
-        page_img_cache.clear()
-
-    return saved, {}, boundaries, "theory", 0
+    return dict(sorted(answers.items())) if len(answers) >= MCQ_MIN_ROWS else {}
 
 
 # ---------------------------------------------------------------------------
@@ -1195,8 +1227,7 @@ def resolve_mirrored_output_dir(
 ) -> Path:
     """
     Mirrors the input directory structure (e.g. 9700_Biology/2006/Summer) inside
-    questions/ and mark_schemes/ instead of dumping tens of thousands of PNGs flat.
-    Strips redundant leaf names ('Question Papers' / 'Mark Schemes') when present.
+    questions/ and mark_schemes/, stripping leaf 'Question Papers' / 'Mark Schemes'.
     """
     if pdf_path is not None:
         try:
@@ -1209,6 +1240,37 @@ def resolve_mirrored_output_dir(
         except ValueError:
             pass
     return base_bucket_dir / pair.subject_code / str(pair.year) / pair.session
+
+
+def _crop_regions_to_dir(
+    paper: PaperDocument,
+    regions: dict[int, list[Region]],
+    out_dir: Path,
+    prefix: str,
+    dpi: int,
+    overwrite: bool,
+    throttle_ratio: float,
+) -> dict[int, Path]:
+    saved: dict[int, Path] = {}
+    for q_no, parts in regions.items():
+        crop_t0 = time.monotonic()
+        target = out_dir / f"{prefix}_{paper.paper_code}_{q_no}.png"
+        if target.exists() and not overwrite:
+            saved[q_no] = target
+            continue
+        img = paper.render_question(parts, dpi)
+        if img is None:
+            continue
+        target.parent.mkdir(parents=True, exist_ok=True)
+        img.save(target, format="PNG", compress_level=2)
+        saved[q_no] = target
+
+        if throttle_ratio > 0:
+            crop_elapsed = time.monotonic() - crop_t0
+            micro_sleep = min(0.12, crop_elapsed * throttle_ratio)
+            if micro_sleep >= 0.004:
+                time.sleep(micro_sleep)
+    return saved
 
 
 def process_single_pair(
@@ -1254,20 +1316,13 @@ def process_single_pair(
         else:
             _drain_mupdf_warnings()
             try:
-                with fitz.open(pair.qp_path) as doc:
-                    if len(doc) == 0:
+                with PaperDocument(pair.qp_path, pair.paper_code, "qp") as qp_doc:
+                    if qp_doc.page_count == 0:
                         errors.append(f"QP error ({pair.qp_path.name}): PDF has 0 pages")
                     else:
-                        bounds, p_info = extract_qp_candidates(doc)
-                        qp_saved = crop_questions_from_qp(
-                            doc,
-                            bounds,
-                            p_info,
-                            pair.paper_code,
-                            q_dir,
-                            dpi,
-                            overwrite,
-                            throttle_ratio=throttle_ratio,
+                        regions = qp_doc.find_question_regions()
+                        qp_saved = _crop_regions_to_dir(
+                            qp_doc, regions, q_dir, "q", dpi, overwrite, throttle_ratio
                         )
             except Exception as exc:
                 errors.append(f"QP error ({pair.qp_path.name}): {exc}")
@@ -1282,20 +1337,37 @@ def process_single_pair(
         else:
             _drain_mupdf_warnings()
             try:
-                with fitz.open(pair.ms_path) as doc:
-                    if len(doc) == 0:
+                with PaperDocument(pair.ms_path, pair.paper_code, "ms") as ms_doc:
+                    if ms_doc.page_count == 0:
                         errors.append(f"MS error ({pair.ms_path.name}): PDF has 0 pages")
                     else:
-                        ms_saved, mcq_answers, _, ms_mode, pruned_mcq_count = crop_ms_from_doc(
-                            doc,
-                            pair.paper_code,
-                            ms_dir,
-                            dpi,
-                            overwrite,
-                            prune_mcq_images=prune_mcq_images,
-                            legacy_flat_dir=ms_root,
-                            throttle_ratio=throttle_ratio,
-                        )
+                        mcq_answers = extract_mcq_answers_from_doc(ms_doc)
+                        if mcq_answers:
+                            ms_mode = "mcq"
+                            if prune_mcq_images:
+                                dirs_to_prune = [ms_dir]
+                                if ms_root != ms_dir:
+                                    dirs_to_prune.append(ms_root)
+                                for p_dir in dirs_to_prune:
+                                    if not p_dir.exists():
+                                        continue
+                                    for q_no in range(1, 46):
+                                        stale = p_dir / f"ms_{pair.paper_code}_{q_no}.png"
+                                        if stale.exists():
+                                            try:
+                                                stale.unlink()
+                                                pruned_mcq_count += 1
+                                            except OSError:
+                                                pass
+                        else:
+                            regions = ms_doc.find_question_regions()
+                            if regions:
+                                _, _, ms_mode = ms_doc.find_ms_markers()
+                                ms_saved = _crop_regions_to_dir(
+                                    ms_doc, regions, ms_dir, "ms", dpi, overwrite, throttle_ratio
+                                )
+                            else:
+                                ms_mode = "theory_empty"
             except Exception as exc:
                 errors.append(f"MS error ({pair.ms_path.name}): {exc}")
             finally:
@@ -1342,7 +1414,6 @@ def process_single_pair(
             "ms_mode": ms_mode,
         }
 
-    # Thermal duty-cycle breather between papers so CPU package temps stay cool
     if throttle_ratio > 0:
         elapsed = time.monotonic() - t0
         sleep_sec = min(2.5, elapsed * throttle_ratio)
@@ -1397,7 +1468,6 @@ def merge_questions_json(out_json: Path, new_records: list[dict[str, Any]]) -> d
         qid = str(rec["id"])
         if qid in by_id:
             cur = by_id[qid]
-            # Preserve existing classification / topic / tag_source (e.g. Gemini)
             existing_topic = str(cur.get("topic") or "").strip()
             existing_source = str(cur.get("tag_source") or "").strip()
             preserved_topic = (
@@ -1410,9 +1480,7 @@ def merge_questions_json(out_json: Path, new_records: list[dict[str, Any]]) -> d
                 if existing_source and existing_source != "parser"
                 else rec.get("tag_source", "parser")
             )
-
             merged = {**cur, **rec}
-            # MCQ items no longer use per-question MS PNGs
             if rec.get("answer") and "ms_image_path" not in rec:
                 merged.pop("ms_image_path", None)
             merged["topic"] = preserved_topic
@@ -1443,18 +1511,6 @@ def merge_mcq_answers_json(
     out_mcq_json: Path,
     new_mcq_papers: dict[str, dict[str, str]],
 ) -> dict[str, int]:
-    """
-    Merges MCQ paper answer keys into a consolidated JSON file:
-    {
-      "version": 1,
-      "updatedAt": "...",
-      "paperCount": N,
-      "answerCount": M,
-      "papers": {
-        "9701_s24_11": { "1": "C", "2": "C", ... }
-      }
-    }
-    """
     papers: dict[str, dict[str, str]] = {}
     if out_mcq_json.exists():
         try:
@@ -1472,7 +1528,7 @@ def merge_mcq_answers_json(
                 clean_map: dict[str, str] = {}
                 for k, v in p_map.items():
                     ans = str(v).strip().upper()
-                    if str(k).isdigit() and ans in ("A", "B", "C", "D"):
+                    if str(k).isdigit() and ans in ("A", "B", "C", "D", "E"):
                         clean_map[str(int(str(k)))] = ans
                 if clean_map:
                     papers[p_code] = clean_map
@@ -1487,7 +1543,7 @@ def merge_mcq_answers_json(
         clean_new = {
             str(int(k)): str(v).strip().upper()
             for k, v in ans_map.items()
-            if str(k).isdigit() and str(v).strip().upper() in ("A", "B", "C", "D")
+            if str(k).isdigit() and str(v).strip().upper() in ("A", "B", "C", "D", "E")
         }
         if not clean_new:
             continue
@@ -1541,43 +1597,37 @@ def inspect_pdf(pdf_path: Path, show_mupdf_errors: bool = False) -> None:
     meta = parse_pdf_filename(pdf_path)
     print(f"Inspecting: {pdf_path}")
     print(f"Parsed filename metadata: {meta}")
-    with fitz.open(pdf_path) as doc:
-        print(f"Pages: {len(doc)}")
-        if meta and meta["doc_type"] == "ms":
-            mcq = detect_mcq_mark_scheme(doc)
+    kind = meta["doc_type"] if meta else "qp"
+    paper_code = meta["paper_code"] if meta else pdf_path.stem
+
+    with PaperDocument(pdf_path, paper_code, kind) as doc:
+        print(f"Pages: {doc.page_count}")
+        if kind == "ms":
+            mcq = extract_mcq_answers_from_doc(doc)
             if mcq:
                 print(f"Detected MCQ Mark Scheme ({len(mcq)} answers; JSON-only, no PNG screenshots):")
-                print(" ", {k: v["answer"] for k, v in mcq.items()})
+                print(" ", mcq)
                 return
-            bounds, p_info = extract_ms_theory_boundaries(doc)
-            print("Detected Theory Mark Scheme pages:")
-            for p_idx, info in sorted(p_info.items()):
-                print(
-                    f"  Page {p_idx + 1}: skip={info['skip']} ({info['reason']}) "
-                    f"min_y={info['min_y']:.1f} q_col_max_x={info['q_col_max_x']:.1f}"
-                )
-            print(f"Detected MS Question Boundaries ({len(bounds)}):")
-            for b in bounds:
-                print(
-                    f"  Q{b.question_no:>2} | Page {b.page_idx + 1} | y={b.y0:.1f} x={b.x0:.1f} | label={b.label!r}"
-                )
+            markers, _, mode = doc.find_ms_markers()
+            regions = doc.find_question_regions()
+            print(f"Detected Theory Mark Scheme ({mode}) markers ({len(markers)}):")
+            for m in markers:
+                regs = regions.get(m.question_no, [])
+                span_desc = ", ".join(f"p{r.page + 1}:[{r.y0:.0f}..{r.y1:.0f}]" for r in regs)
+                print(f"  Q{m.question_no:>2} | Page {m.page + 1} | y={m.y:.1f} x={m.x0:.1f} | {span_desc}")
         else:
-            bounds, p_info = extract_qp_candidates(doc)
-            print("Detected Question Paper pages:")
-            for p_idx, info in sorted(p_info.items()):
-                print(
-                    f"  Page {p_idx + 1}: skip={info['skip']} ({info['reason']}) min_y={info['min_y']:.1f}"
-                )
-            print(f"Detected QP Question Boundaries ({len(bounds)}):")
-            for b in bounds:
-                print(
-                    f"  Q{b.question_no:>2} | Page {b.page_idx + 1} | y={b.y0:.1f} x={b.x0:.1f} | label={b.label!r}"
-                )
+            markers, _ = doc.find_qp_markers()
+            regions = doc.find_question_regions()
+            print(f"Detected QP markers ({len(markers)}):")
+            for m in markers:
+                regs = regions.get(m.question_no, [])
+                span_desc = ", ".join(f"p{r.page + 1}:[{r.y0:.0f}..{r.y1:.0f}]" for r in regs)
+                print(f"  Q{m.question_no:>2} | Page {m.page + 1} | y={m.y:.1f} x={m.x0:.1f} | {span_desc}")
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description="Parse Cambridge A-Level QP and MS PDFs into question/MS PNGs and data/questions.json."
+        description="Standalone Cambridge A-Level QP/MS PDF parser (PNG screenshots + consolidated MCQ JSON)."
     )
     parser.add_argument(
         "--input",
@@ -1620,7 +1670,7 @@ def main() -> None:
         "--workers",
         type=int,
         default=1,
-        help="Parallel worker processes (default: 1 to keep CPU temperatures low; raise to 2-3 if desired).",
+        help="Parallel worker processes (default: 1 to keep CPU temperatures low).",
     )
     parser.add_argument(
         "--throttle",

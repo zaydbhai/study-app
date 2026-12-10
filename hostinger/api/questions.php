@@ -552,7 +552,7 @@ foreach ($allQuestions as $q) {
         $subjectSet[(string) $q['subject_code']] = true;
     }
 }
-$availableSubjects = array_keys($subjectSet);
+$availableSubjects = array_map('strval', array_keys($subjectSet));
 sort($availableSubjects, SORT_STRING);
 
 $subjectQuestions = filter_questions_php($allQuestions, $subjectCode, 'all', [], $allowedComponents);

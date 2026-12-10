@@ -25,7 +25,7 @@ import {
   getComponentsForCurriculum,
   groupAndFilterGeneratorTopics,
 } from '../../data/studyData';
-import { SUBJECT_CATALOG } from '../../data/subjects';
+import { SUBJECT_CATALOG, SUBJECT_NAMES } from '../../data/subjects';
 import type {
   MistakeTag,
   MistakeTagEntry,
@@ -373,7 +373,9 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
           loaded: true,
           datasetAvailable: nextAvailable,
           sourceMode: payload.sourceMode ?? (nextAvailable ? 'dataset' : 'none'),
-          availableSubjects: payload.availableSubjects ?? [],
+          availableSubjects: Array.from(
+            new Set((payload.availableSubjects ?? []).map((c) => String(c).trim()).filter(Boolean))
+          ),
           availableTopics: payload.availableTopics ?? [],
           topicCounts: payload.topicCounts ?? {},
           topicMsCounts: payload.topicMsCounts ?? {},
@@ -668,7 +670,9 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
           loaded: true,
           datasetAvailable: true,
           sourceMode: payload.sourceMode ?? 'dataset',
-          availableSubjects: payload.availableSubjects ?? [],
+          availableSubjects: Array.from(
+            new Set((payload.availableSubjects ?? []).map((c) => String(c).trim()).filter(Boolean))
+          ),
           availableTopics: payload.availableTopics ?? [],
           topicCounts: nextTopicCounts,
           topicMsCounts: nextTopicMsCounts,
@@ -901,13 +905,23 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
                 {s.label}
               </option>
             ))}
-            {serverMeta.availableSubjects
-              .filter((code) => !SUBJECT_CATALOG.some((s) => s.code === code))
-              .map((code) => (
-                <option key={code} value={code}>
-                  Subject {code}
-                </option>
-              ))}
+            {Array.from(
+              new Set(
+                serverMeta.availableSubjects
+                  .map((c) => String(c).trim())
+                  .filter(
+                    (code) =>
+                      Boolean(code) &&
+                      code !== '9990' &&
+                      code !== '9093' &&
+                      !SUBJECT_CATALOG.some((s) => s.code === code)
+                  )
+              )
+            ).map((code) => (
+              <option key={code} value={code}>
+                {SUBJECT_NAMES[code] || `Subject ${code}`}
+              </option>
+            ))}
           </select>
         </div>
 

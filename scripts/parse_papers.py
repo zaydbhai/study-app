@@ -75,7 +75,7 @@ FRONT_MATTER_PATTERNS: tuple[str, ...] = (
 )
 
 MS_NUMBER_MAX_X_RATIO: float = 0.30
-MS_X_WINDOW_PT: tuple[float, float] = (-12.0, 55.0)
+MS_X_WINDOW_PT: tuple[float, float] = (-36.0, 42.0)
 
 MCQ_MIN_ROWS: int = 10
 
@@ -130,9 +130,15 @@ PDF_NAME_RE = re.compile(
 
 _QP_NUMBER_RE = re.compile(r"^(\d{1,2})\.?$")
 _MS_NUMBER_RE = re.compile(
-    r"^(?:Q\s*)?(\d{1,2})(?:\s*(?:\([a-z0-9ivx]+\))+|\s+[ivx]+\b|\.?)$",
+    r"^(?:(?:question(?:\s+no\.?)?|qu\.?|q\.?)\s*)?(\d{1,2})(?:[a-z](?:\([a-z0-9ivx]+\))*|(?:\s*\([a-z0-9ivx]+\))+|\s+(?:i|ii|iii|iv|v|vi)\b|\.?)$",
     re.IGNORECASE,
 )
+_MS_INLINE_RE = re.compile(
+    r"^(?P<qprefix>(?:question(?:\s+no\.?)?|qu\.?|q\.?)\s*)?(?P<num>\d{1,2})(?P<subpart>[a-z](?:\([a-z0-9ivx]+\))*|(?:\s*\([a-z0-9ivx]+\))+|\.?)(?P<sep>[\s\u00a0]+)(?P<rest>\S.*)$",
+    re.IGNORECASE,
+)
+_MS_Q_HEADER_RE = re.compile(r"^(?:question(?:\s+no\.?)?|qu\.?|q\.?)$", re.IGNORECASE)
+_MS_COL_HEADER_RE = re.compile(r"^(?:answers?|marks?|guidance|indicative|partial|notes?|comments?|scheme|solutions?)\b", re.IGNORECASE)
 _MCQ_ROW_RE = re.compile(r"^(\d{1,2})\s+([A-E])\s+(\d{1,2})$", re.IGNORECASE)
 _MCQ_LEGACY_PAIR_RE = re.compile(r"^(\d{1,2})\s+([A-E])(?:\s+(\d{1,2}))?$", re.IGNORECASE)
 
@@ -281,6 +287,7 @@ class _PageInfo:
     height: float
     spans: list[_Span]
     lines: list[tuple[float, float, float, str]]  # (y0, y1, x0, text)
+    image_boxes: list[tuple[float, float, float, float]] = field(default_factory=list)
 
     @property
     def text(self) -> str:
@@ -426,9 +433,18 @@ def build_page_info(page: Any) -> _PageInfo:
 
     spans: list[_Span] = []
     lines: list[tuple[float, float, float, str]] = []
+    image_boxes: list[tuple[float, float, float, float]] = []
 
     for block in data.get("blocks", []):
-        if block.get("type", 0) != 0:
+        btype = block.get("type", 0)
+        if btype == 1:
+            bbox = block.get("bbox", (0, 0, 0, 0))
+            if len(bbox) == 4:
+                bx0, by0, bx1, by1 = (float(v) for v in bbox)
+                if bx1 - bx0 >= 4.0 and by1 - by0 >= 4.0:
+                    image_boxes.append((bx0, by0, bx1, by1))
+            continue
+        if btype != 0:
             continue
         for line in block.get("lines", []):
             direction = line.get("dir", (1.0, 0.0))
@@ -465,6 +481,7 @@ def build_page_info(page: Any) -> _PageInfo:
         height=float(page.rect.height),
         spans=spans,
         lines=lines,
+        image_boxes=image_boxes,
     )
 
 
@@ -513,11 +530,11 @@ def _has_text_right(
     y_tol: float = 9.0,
     min_gap: float = 1.8,
     guard_math_ops: bool = True,
+    image_boxes: Optional[list[tuple[float, float, float, float]]] = None,
 ) -> bool:
     """
-    True if another span sits to the right of `span` on/near its baseline.
-    Uses y_tol=9.0 so Maths integrals/fractions next to '3' are accepted while
-    guarding against equation coefficients ('2x + y', '1/x') right next to digits.
+    True if another text span or pasted equation/diagram image block sits to
+    the right of `span` within `y_tol`.
     """
     mid = (span.y0 + span.y1) / 2.0
     nearest_same_line: Optional[_Span] = None
@@ -535,6 +552,12 @@ def _has_text_right(
             nearest_same_line = other
         if dx >= min_gap and dy <= y_tol:
             found_right = True
+
+    if not found_right and image_boxes:
+        for bx0, by0, _, by1 in image_boxes:
+            if bx0 - span.x1 >= min_gap and by0 <= mid + y_tol and by1 >= mid - y_tol:
+                found_right = True
+                break
 
     if not found_right:
         return False
@@ -583,13 +606,13 @@ def _chain_strict(cands: list[_Candidate]) -> list[_Candidate]:
 def _chain_dp(
     cands: list[_Candidate],
     anchor_x: Optional[float] = None,
-    max_step: int = 2,
+    max_step: int = 3,
 ) -> list[_Candidate]:
     """
     Weighted DP monotonic sequence selector.
     - Gives exact same output as `_chain_strict` whenever 1..N are all present.
-    - Safely recovers across 1 missed question (diff == 2) so a missed Maths Q5
-      NEVER causes Q4 to swallow the entire rest of the PDF!
+    - Safely recovers across 1-2 missed questions (diff <= max_step) so a missed
+      Maths label never causes the preceding question to swallow the rest of the PDF.
     """
     if not cands:
         return []
@@ -617,7 +640,7 @@ def _chain_dp(
                 continue
             if ci.page == cj.page and ci.y <= cj.y + 8.0:
                 continue
-            step_score = 12.0 if diff == 1 else 2.0
+            step_score = 12.0 if diff == 1 else (1.5 if diff == 2 else -7.0)
             cand_s = dp_score[j] + step_score + align_bonus + bold_bonus
             if cand_s > best_s:
                 best_s = cand_s
@@ -649,14 +672,14 @@ def _chain_dp(
 
 def select_best_chain(cands: list[_Candidate], anchor_x: Optional[float] = None) -> list[_Candidate]:
     strict = _chain_strict(cands)
-    dp = _chain_dp(cands, anchor_x=anchor_x, max_step=2)
+    dp = _chain_dp(cands, anchor_x=anchor_x, max_step=3)
 
     if not dp:
         return strict
     if not strict:
         return dp
 
-    # If strict already captured everything cleanly (no missed questions skipped ahead), keep strict
+    # If strict already captured everything cleanly, keep strict; otherwise use DP recovery
     max_strict = strict[-1].number
     later_valid = [c.number for c in cands if c.number > max_strict + 1]
     if len(dp) > len(strict) + 1 or (len(strict) <= 2 and len(dp) >= 3) or later_valid:
@@ -725,12 +748,12 @@ class PaperDocument:
         return any(rx.search(text) for rx in _END_RES)
 
     @staticmethod
-    def _is_skippable_spacer_page(text: str) -> bool:
+    def _is_skippable_spacer_page(text: str, *, is_ms: bool = False) -> bool:
         upper = text.upper()
         words = len(upper.split())
         if ("BLANK PAGE" in upper or "ADDITIONAL PAGE" in upper) and words < 45:
             return True
-        if any(rx.search(text) for rx in _END_RES) and words < 120:
+        if not is_ms and any(rx.search(text) for rx in _END_RES) and words < 120:
             return True
         return False
 
@@ -873,68 +896,164 @@ class PaperDocument:
     # -- MS candidate collection & markers ----------------------------------
 
     @staticmethod
-    def _ms_header(pg: _PageInfo) -> Optional[tuple[float, float]]:
-        """(x0, bottom) of the 'Question | Answer | Marks' table header row."""
+    def _match_ms_inline(span: _Span) -> Optional[tuple[int, str]]:
+        tok = span.text.strip()
+        m = _MS_INLINE_RE.match(tok)
+        if not m:
+            return None
+        q_num = int(m.group("num"))
+        if not (1 <= q_num <= 30):
+            return None
+        qprefix = (m.group("qprefix") or "").strip()
+        subpart = (m.group("subpart") or "").strip()
+        sep = m.group("sep") or ""
+        rest = m.group("rest").strip()
+        if not rest:
+            return None
+        has_subpart = bool(subpart and subpart != ".")
+        if not has_subpart and not qprefix:
+            if rest[0] in "/=+−-×÷^,).":
+                return None
+            if re.match(r"^(?:marks?|points?|pts?|%)\b", rest, re.I):
+                return None
+            if re.match(r"^(?:cm|mm|km|kg|mg|mol|dm|ms|hz|pa|kw|mw|ev)\b", rest, re.I):
+                return None
+            if not (span.bold or len(sep) >= 2):
+                return None
+        return q_num, f"{q_num}{subpart}" if has_subpart else str(q_num)
+
+    @staticmethod
+    def _ms_header(pg: _PageInfo) -> Optional[tuple[float, float, Optional[float]]]:
+        """
+        (q_x0, row_bottom_y1, answer_col_x0) of the 'Question | Answer | Marks'
+        table header row. Guards strictly against body prose on Generic Marking
+        Principle / Notes pages that happen to contain the words 'question' & 'marks'.
+        """
         for sp in pg.spans:
             if not sp.is_horizontal:
                 continue
-            if sp.text.strip().lower() not in ("question", "qu") or sp.x0 > pg.width * MS_NUMBER_MAX_X_RATIO:
+            if sp.x0 > pg.width * MS_NUMBER_MAX_X_RATIO:
                 continue
+            if not (TOP_MARGIN_PT <= sp.y0 <= pg.height - BOTTOM_MARGIN_PT):
+                continue
+            if not _MS_Q_HEADER_RE.match(sp.text.strip()):
+                continue
+
             mid = (sp.y0 + sp.y1) / 2.0
-            row = {
-                o.text.strip().lower()
+            # Must be the leftmost token on its baseline inside the table header
+            has_left_text = any(
+                o is not sp
+                and o.is_horizontal
+                and abs((o.y0 + o.y1) / 2.0 - mid) <= 6.5
+                and o.x1 <= sp.x0 + 1.0
+                and o.x0 >= CROP_LEFT_PT * 0.4
                 for o in pg.spans
-                if o.is_horizontal and o.x0 > sp.x1 and abs((o.y0 + o.y1) / 2.0 - mid) <= 6.5
-            }
-            if row & {"answer", "answers", "marks", "mark", "guidance", "indicative"}:
-                return sp.x0, sp.y1
+            )
+            if has_left_text:
+                continue
+
+            same_baseline = [
+                o
+                for o in pg.spans
+                if o.is_horizontal and abs((o.y0 + o.y1) / 2.0 - mid) <= 6.5
+            ]
+            # Prose rows have long spans or many words on the baseline
+            if any(len(o.text.strip()) > 38 for o in same_baseline):
+                continue
+            baseline_words = sum(len(o.text.split()) for o in same_baseline)
+            if baseline_words > 12:
+                continue
+
+            # Collect column headers to the right (wider dy allows 2-line "Partial\nMarks")
+            row_right = [
+                o
+                for o in pg.spans
+                if o.is_horizontal
+                and o.x0 > sp.x1 + 2.0
+                and abs((o.y0 + o.y1) / 2.0 - mid) <= 14.0
+                and len(o.text.strip()) <= 38
+            ]
+            col_hits = [o for o in row_right if _MS_COL_HEADER_RE.match(o.text.strip())]
+            if not col_hits:
+                continue
+
+            answer_x0 = min(o.x0 for o in col_hits)
+            row_bottom = max([sp.y1] + [o.y1 for o in col_hits])
+            return sp.x0, row_bottom, answer_x0
         return None
 
     def _ms_candidates_modern(self) -> tuple[list[_Candidate], dict[int, float]]:
-        """Exact header-anchored MS detector from zaydbhai/data-parser + split-span coalescing."""
+        """Header-anchored MS detector with dynamic per-page header tracking & Answer-column bound."""
         cands: list[_Candidate] = []
         min_y_map: dict[int, float] = {}
         header_x: Optional[float] = None
-        lo, hi = MS_X_WINDOW_PT
+        answer_x0: Optional[float] = None
 
         for page_no in range(self.page_count):
             pg = self.page_info(page_no)
             header = self._ms_header(pg)
-            if header_x is None:
-                if header is None:
-                    continue
-                header_x = header[0]
+            if header is not None:
+                header_x, y_min, answer_x0 = header
+            elif header_x is None:
+                continue
+            else:
+                y_min = TOP_MARGIN_PT
 
-            if self._is_skippable_spacer_page(pg.text):
+            if self._is_skippable_spacer_page(pg.text, is_ms=True):
                 continue
 
-            y_min = header[1] if header else TOP_MARGIN_PT
+            if header is None:
+                upper = pg.text.upper()
+                if (
+                    "GENERIC MARKING PRINCIPLE" in upper
+                    or "MARK SCHEME ABBREVIATIONS" in upper
+                    or "THIS DOCUMENT CONSISTS OF" in upper
+                ):
+                    continue
+
             min_y_map[page_no] = max(TOP_MARGIN_PT, y_min)
             y_max = pg.height - BOTTOM_MARGIN_PT
             x_limit = pg.width * MS_NUMBER_MAX_X_RATIO
-            spans = _coalesce_margin_digits(pg.spans, max_x1=x_limit)
+            col_min_x = max(pg.width * 0.015, header_x - 36.0)
+            col_max_x = min(
+                x_limit,
+                header_x + 72.0,
+                (answer_x0 - 5.0) if answer_x0 is not None else (header_x + MS_X_WINDOW_PT[1]),
+            )
+            if col_max_x < col_min_x + 14.0:
+                col_max_x = min(x_limit, col_min_x + 48.0)
+
+            spans = _coalesce_margin_digits(pg.spans, max_x1=min(x_limit, col_max_x + 14.0))
 
             for sp in spans:
-                if sp.x0 > x_limit or not (y_min <= sp.y0 <= y_max):
-                    continue
-                if not (header_x + lo <= sp.x0 <= header_x + hi):
+                if not (col_min_x <= sp.x0 <= col_max_x) or not (y_min <= sp.y0 <= y_max):
                     continue
                 tok = sp.text.strip()
                 m = _MS_NUMBER_RE.match(tok)
-                if not m:
+                if m:
+                    q_num = int(m.group(1))
+                    if 1 <= q_num <= 30 and _has_text_right(
+                        spans,
+                        sp,
+                        y_tol=36.0,
+                        min_gap=-0.5,
+                        guard_math_ops=False,
+                        image_boxes=pg.image_boxes,
+                    ):
+                        cands.append(_Candidate(q_num, page_no, sp.y0, sp.x0, sp.bold, tok))
                     continue
-                if not _has_text_right(spans, sp, y_tol=9.0, min_gap=-0.5, guard_math_ops=False):
-                    continue
-                q_num = int(m.group(1))
-                if 1 <= q_num <= 30:
-                    cands.append(_Candidate(q_num, page_no, sp.y0, sp.x0, sp.bold, tok))
+
+                inline = self._match_ms_inline(sp)
+                if inline is not None:
+                    q_num, label = inline
+                    cands.append(_Candidate(q_num, page_no, sp.y0, sp.x0, sp.bold, label))
 
         return cands, min_y_map
 
     def _ms_candidates_legacy(self) -> tuple[list[_Candidate], dict[int, float]]:
         """
-        Fallback ONLY when zero 'Question | Answer | Marks' table headers exist
-        across the entire MS PDF (e.g. 2016-2019 Maths 9709/9231 & pre-2017 MSs).
+        Fallback for un-tabled / legacy MS PDFs (e.g. 2016-2021 Maths 9709/9231
+        or pre-2017 MSs without 'Question | Answer | Marks' table headers).
         Checks ONLY body text (never running top headers like 'Mark Scheme / PUBLISHED').
         """
         cands: list[_Candidate] = []
@@ -943,26 +1062,34 @@ class PaperDocument:
         for page_no in range(self.page_count):
             pg = self.page_info(page_no)
             body_lines = [ln for ln in pg.lines if TOP_MARGIN_PT <= ln[0] <= pg.height - BOTTOM_MARGIN_PT]
-            body_upper = "\n".join(ln[3] for ln in body_lines).upper()
+            body_text = "\n".join(ln[3] for ln in body_lines)
+            body_upper = body_text.upper()
 
+            has_mark_codes = bool(re.search(r"\b(?:M1|A1|B1|SC|AG|FT)\b", body_text))
             has_q_marker_in_body = any(
-                re.match(r"^(?:Q\s*)?\d{1,2}\s*(?:\([a-z0-9ivx]+\)|\.?$)", ln[3].strip(), re.I)
+                re.match(
+                    r"^(?:(?:question(?:\s+no\.?)?|qu\.?|q\.?)\s*)?\d{1,2}\s*(?:\([a-z0-9ivx]+\)|\.?(?:\s+|$))",
+                    ln[3].strip(),
+                    re.I,
+                )
                 for ln in body_lines
             )
             if (
                 "GENERIC MARKING PRINCIPLE" in body_upper
                 or "MARK SCHEME ABBREVIATIONS" in body_upper
                 or "THIS DOCUMENT CONSISTS OF" in body_upper
-            ) and not has_q_marker_in_body:
+            ) and not (has_q_marker_in_body and has_mark_codes):
                 continue
-            if page_no == 0 and ("SYLLABUS" in body_upper or "MAXIMUM MARK" in body_upper) and not has_q_marker_in_body:
+            if page_no == 0 and ("SYLLABUS" in body_upper or "MAXIMUM MARK" in body_upper) and not (
+                has_q_marker_in_body and has_mark_codes
+            ):
                 continue
-            if self._is_skippable_spacer_page(pg.text):
+            if self._is_skippable_spacer_page(pg.text, is_ms=True):
                 continue
 
             notes_bottom = TOP_MARGIN_PT
             if page_no <= 1 and ("MARK SCHEME NOTES" in body_upper or "TYPES OF MARK" in body_upper or "SPECIAL CASE" in body_upper):
-                for y0, y1, _, ln_txt in body_lines:
+                for _, y1, _, ln_txt in body_lines:
                     if any(
                         k in ln_txt.upper()
                         for k in ("MARK SCHEME NOTES", "ABBREVIATIONS", "TYPES OF MARK", "FOLLOW THROUGH", "SPECIAL CASE", "EXAMPLE:")
@@ -970,41 +1097,77 @@ class PaperDocument:
                         notes_bottom = max(notes_bottom, y1 + 4.0)
             min_y_map[page_no] = notes_bottom
 
-            x_limit = pg.width * 0.18
+            x_min = pg.width * 0.015
+            x_limit = pg.width * 0.22
             y_max = pg.height - BOTTOM_MARGIN_PT
-            spans = _coalesce_margin_digits(pg.spans, max_x1=pg.width * 0.22)
+            spans = _coalesce_margin_digits(pg.spans, max_x1=pg.width * 0.25)
 
             for sp in spans:
-                if sp.x0 < pg.width * 0.025 or sp.x0 > x_limit or not (notes_bottom <= sp.y0 <= y_max):
+                if sp.x0 < x_min or sp.x0 > x_limit or not (notes_bottom <= sp.y0 <= y_max):
                     continue
                 tok = sp.text.strip()
                 m = _MS_NUMBER_RE.match(tok)
-                if not m:
+                if m:
+                    q_num = int(m.group(1))
+                    if 1 <= q_num <= 25:
+                        is_bare = tok.rstrip(".") == str(q_num)
+                        guard_ops = is_bare and sp.x0 > pg.width * 0.11
+                        if _has_text_right(
+                            spans,
+                            sp,
+                            y_tol=36.0,
+                            min_gap=1.5,
+                            guard_math_ops=guard_ops,
+                            image_boxes=pg.image_boxes,
+                        ):
+                            cands.append(_Candidate(q_num, page_no, sp.y0, sp.x0, sp.bold, tok))
                     continue
-                q_num = int(m.group(1))
-                if not (1 <= q_num <= 25):
-                    continue
-                is_bare = tok.rstrip(".") == str(q_num)
-                if not _has_text_right(spans, sp, y_tol=9.0, min_gap=2.0, guard_math_ops=is_bare):
-                    continue
-                cands.append(_Candidate(q_num, page_no, sp.y0, sp.x0, sp.bold, tok))
+
+                inline = self._match_ms_inline(sp)
+                if inline is not None and inline[0] <= 25 and sp.x0 <= pg.width * 0.16:
+                    q_num, label = inline
+                    cands.append(_Candidate(q_num, page_no, sp.y0, sp.x0, sp.bold, label))
 
         return cands, min_y_map
 
-    def find_ms_markers(self) -> tuple[list[Marker], dict[int, float], str]:
-        cands, min_y_map = self._ms_candidates_modern()
-        if cands:
-            chain = select_best_chain(cands)
-            markers = [Marker(question_no=c.number, page=c.page, y=c.y, x0=c.x0, label=c.label) for c in chain]
-            return markers, min_y_map, "theory"
+    @staticmethod
+    def _pick_ms_chain(cands: list[_Candidate], band_tol: float) -> list[_Candidate]:
+        if not cands:
+            return []
+        tiers = [[c for c in cands if c.bold], cands]
+        best: list[_Candidate] = []
+        for tier in tiers:
+            if not tier:
+                continue
+            centre = _dominant_band(tier, band_tol)
+            if centre is not None:
+                aligned = [c for c in tier if abs(c.x0 - centre) <= band_tol]
+                chain_aligned = select_best_chain(aligned, anchor_x=centre)
+                if len(chain_aligned) > len(best):
+                    best = chain_aligned
+            chain_all = select_best_chain(tier, anchor_x=centre)
+            if len(chain_all) > len(best):
+                best = chain_all
+        return best
 
-        cands, min_y_map = self._ms_candidates_legacy()
-        if cands:
-            centre = _dominant_band(cands, QP_X_TOLERANCE_PT * 1.5)
-            aligned = [c for c in cands if centre is None or abs(c.x0 - centre) <= QP_X_TOLERANCE_PT * 1.5]
-            chain = select_best_chain(aligned or cands, anchor_x=centre)
-            markers = [Marker(question_no=c.number, page=c.page, y=c.y, x0=c.x0, label=c.label) for c in chain]
-            return markers, min_y_map, "theory_legacy"
+    def find_ms_markers(self) -> tuple[list[Marker], dict[int, float], str]:
+        mod_cands, mod_min_y = self._ms_candidates_modern()
+        mod_chain = self._pick_ms_chain(mod_cands, band_tol=14.0)
+
+        if len(mod_chain) >= 4:
+            markers = [Marker(question_no=c.number, page=c.page, y=c.y, x0=c.x0, label=c.label) for c in mod_chain]
+            return markers, mod_min_y, "theory"
+
+        leg_cands, leg_min_y = self._ms_candidates_legacy()
+        leg_chain = self._pick_ms_chain(leg_cands, band_tol=QP_X_TOLERANCE_PT * 1.5)
+
+        if len(leg_chain) > len(mod_chain):
+            markers = [Marker(question_no=c.number, page=c.page, y=c.y, x0=c.x0, label=c.label) for c in leg_chain]
+            return markers, leg_min_y, "theory_legacy"
+
+        if mod_chain:
+            markers = [Marker(question_no=c.number, page=c.page, y=c.y, x0=c.x0, label=c.label) for c in mod_chain]
+            return markers, mod_min_y, "theory"
 
         return [], {}, "theory_empty"
 
@@ -1039,17 +1202,19 @@ class PaperDocument:
                 break
         return cut_y
 
-    def find_question_regions(self) -> dict[int, list[Region]]:
-        if self.kind == "qp":
+    def find_question_regions_with_mode(self) -> tuple[dict[int, list[Region]], str]:
+        is_ms = self.kind != "qp"
+        if not is_ms:
             markers, min_y_map = self.find_qp_markers()
+            mode = "qp"
         else:
-            markers, min_y_map, _ = self.find_ms_markers()
+            markers, min_y_map, mode = self.find_ms_markers()
 
         if not markers:
-            return {}
+            return {}, mode
 
         final_page = self._last_content_page(markers[-1].page)
-        totals = self._total_lines(markers[0].page, final_page) if self.kind == "qp" else []
+        totals = self._total_lines(markers[0].page, final_page) if not is_ms else []
         regions: dict[int, list[Region]] = {}
 
         for i, current in enumerate(markers):
@@ -1068,7 +1233,7 @@ class PaperDocument:
             parts: list[Region] = []
             for page_no in range(current.page, min(end_page, self.page_count - 1) + 1):
                 pg = self.page_info(page_no)
-                if page_no > current.page and self._is_skippable_spacer_page(pg.text):
+                if page_no > current.page and self._is_skippable_spacer_page(pg.text, is_ms=is_ms):
                     if nxt is None:
                         break
                     continue
@@ -1091,6 +1256,10 @@ class PaperDocument:
             if parts:
                 regions[current.question_no] = parts
 
+        return regions, mode
+
+    def find_question_regions(self) -> dict[int, list[Region]]:
+        regions, _ = self.find_question_regions_with_mode()
         return regions
 
     # -- Cached single-render-per-page rasterizer + PIL cropper -------------
@@ -1475,9 +1644,8 @@ def process_single_pair(
                                                 except OSError:
                                                     pass
                         else:
-                            regions = ms_doc.find_question_regions()
+                            regions, ms_mode = ms_doc.find_question_regions_with_mode()
                             if regions:
-                                _, _, ms_mode = ms_doc.find_ms_markers()
                                 ms_saved = _crop_regions_to_dir(
                                     ms_doc,
                                     regions,
@@ -1733,12 +1901,25 @@ def inspect_pdf(pdf_path: Path, show_mupdf_errors: bool = False) -> None:
                 print(" ", mcq)
                 return
             markers, _, mode = doc.find_ms_markers()
-            regions = doc.find_question_regions()
+            regions, _ = doc.find_question_regions_with_mode()
             print(f"Detected Theory Mark Scheme ({mode}) markers ({len(markers)}):")
             for m in markers:
                 regs = regions.get(m.question_no, [])
                 span_desc = ", ".join(f"p{r.page + 1}:[{r.y0:.0f}..{r.y1:.0f}]" for r in regs)
-                print(f"  Q{m.question_no:>2} | Page {m.page + 1} | y={m.y:.1f} x={m.x0:.1f} | {span_desc}")
+                print(f"  Q{m.question_no:>2} ({m.label}) | Page {m.page + 1} | y={m.y:.1f} x={m.x0:.1f} | {span_desc}")
+            print("Per-page MS header detection:")
+            for p_idx in range(doc.page_count):
+                pg = doc.page_info(p_idx)
+                hdr = doc._ms_header(pg)
+                print(f"  Page {p_idx + 1}: header={hdr}, image_blocks={len(pg.image_boxes)}")
+                if len(markers) <= 2:
+                    sample_left = [
+                        (round(sp.x0, 1), round(sp.y0, 1), sp.bold, sp.text.strip()[:30])
+                        for sp in pg.spans
+                        if sp.x0 <= pg.width * 0.35 and TOP_MARGIN_PT <= sp.y0 <= pg.height - BOTTOM_MARGIN_PT
+                    ][:10]
+                    if sample_left:
+                        print(f"    left spans: {sample_left}")
         else:
             markers, _ = doc.find_qp_markers()
             regions = doc.find_question_regions()

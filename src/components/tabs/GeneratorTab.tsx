@@ -756,7 +756,7 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
   };
 
   const selectClass =
-    'w-full bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-300 dark:border-stone-700 text-xs rounded-lg px-2.5 py-2 text-stone-900 dark:text-stone-100 focus:outline-none focus:border-[var(--accent-solid)]';
+    'w-full bg-[#EDEBE4]/70 dark:bg-[#141615] border border-[#D8D5CB] dark:border-[#2B2F2C] text-xs rounded-lg px-2.5 py-2 text-[#1E211E] dark:text-[#ECEBE6] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-solid)]/35 focus:border-[var(--accent-solid)]';
 
   const serverFilteredStats = useMemo(() => {
     const activeSet =
@@ -801,12 +801,12 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
 
   return (
     <section className="space-y-4">
-      <div className="border-b border-stone-200 dark:border-stone-800 pb-3 flex flex-col sm:flex-row sm:items-end justify-between gap-3 no-print">
+      <div className="border-b border-[#E4E2DA] dark:border-[#2B2F2C] pb-3 flex flex-col sm:flex-row sm:items-end justify-between gap-3 no-print">
         <div>
-          <p className="text-[11px] font-mono uppercase tracking-widest text-stone-500 dark:text-stone-400">
+          <p className="text-[11px] font-mono uppercase tracking-widest text-[#5A5F58] dark:text-[#9C9F97]">
             Custom Worksheets &amp; Mistake Deck
           </p>
-          <h2 className="font-display text-xl sm:text-2xl font-semibold text-stone-900 dark:text-stone-50 mt-0.5">
+          <h2 className="font-display text-xl sm:text-2xl font-medium tracking-[-0.015em] text-[#1E211E] dark:text-[#ECEBE6] mt-0.5">
             Topical Past Paper Generator
           </h2>
         </div>
@@ -816,7 +816,7 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
             <div
               role="group"
               aria-label="Curriculum track filter"
-              className="inline-flex bg-white dark:bg-[#14171D] p-0.5 rounded-lg border border-stone-300 dark:border-stone-700 gap-0.5"
+              className="inline-flex bg-[#EDEBE4] dark:bg-[#141615] p-0.5 rounded-lg border border-[#E4E2DA] dark:border-[#2B2F2C] gap-0.5"
             >
               {(
                 [
@@ -831,8 +831,8 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
                   onClick={() => onChangeStudyLevel(opt.id)}
                   className={`px-2.5 py-1 rounded-md text-[11px] font-semibold whitespace-nowrap cursor-pointer transition-colors ${
                     studyLevel === opt.id
-                      ? 'bg-[var(--accent-solid)] text-[var(--accent-fg)]'
-                      : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-white'
+                      ? 'bg-[#FFFFFF] dark:bg-[#1B1E1C] text-[var(--accent-ink)] shadow-xs'
+                      : 'text-[#5A5F58] dark:text-[#9C9F97] hover:text-[#1E211E] dark:hover:text-[#ECEBE6]'
                   }`}
                 >
                   {opt.label}
@@ -845,7 +845,7 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
             <button
               type="button"
               onClick={() => setFiltersExpanded((prev) => !prev)}
-              className="px-3 py-1.5 bg-white dark:bg-[#14171D] hover:border-[var(--accent-solid)] text-stone-800 dark:text-stone-200 text-xs font-semibold rounded-lg border border-stone-300 dark:border-stone-700 inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+              className="px-3 py-1.5 bg-[#FFFFFF] dark:bg-[#1B1E1C] hover:border-[var(--accent-solid)] text-[#1E211E] dark:text-[#ECEBE6] text-xs font-semibold rounded-lg border border-[#D8D5CB] dark:border-[#2B2F2C] inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
             >
               <SlidersHorizontal className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
               <span>{filtersExpanded ? 'Hide Setup' : 'Edit Filters'}</span>
@@ -857,7 +857,7 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
               type="button"
               disabled={rescanning}
               onClick={() => void fetchServerSummary(true)}
-              className="px-3 py-1.5 bg-white dark:bg-[#14171D] hover:border-[var(--accent-solid)] text-stone-800 dark:text-stone-200 text-xs font-semibold rounded-lg border border-stone-300 dark:border-stone-700 inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-60"
+              className="px-3 py-1.5 bg-[#FFFFFF] dark:bg-[#1B1E1C] hover:border-[var(--accent-solid)] text-[#1E211E] dark:text-[#ECEBE6] text-xs font-semibold rounded-lg border border-[#D8D5CB] dark:border-[#2B2F2C] inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-60"
             >
               <RefreshCw className={`w-3.5 h-3.5 text-[var(--accent-ink)] ${rescanning ? 'animate-spin' : ''}`} />
               <span>{rescanning ? 'Rescanning...' : 'Rescan Resources'}</span>
@@ -868,14 +868,14 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
             <button
               type="button"
               onClick={() => setLocalDataset(null)}
-              className="px-3 py-1.5 bg-white dark:bg-[#14171D] hover:border-rose-400 text-stone-700 dark:text-stone-300 text-xs font-semibold rounded-lg border border-stone-300 dark:border-stone-700 inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+              className="px-3 py-1.5 bg-[#FFFFFF] dark:bg-[#1B1E1C] hover:border-[#B83232] text-[#5A5F58] dark:text-[#9C9F97] text-xs font-semibold rounded-lg border border-[#D8D5CB] dark:border-[#2B2F2C] inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
             >
               <X className="w-3.5 h-3.5" />
               <span>Use Server PNGs</span>
             </button>
           )}
 
-          <label className="px-3 py-1.5 bg-white dark:bg-[#14171D] hover:border-[var(--accent-solid)] text-stone-800 dark:text-stone-200 text-xs font-semibold rounded-lg border border-stone-300 dark:border-stone-700 inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer">
+          <label className="px-3 py-1.5 bg-[#FFFFFF] dark:bg-[#1B1E1C] hover:border-[var(--accent-solid)] text-[#1E211E] dark:text-[#ECEBE6] text-xs font-semibold rounded-lg border border-[#D8D5CB] dark:border-[#2B2F2C] inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer">
             <Upload className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
             <span>{localDataset ? `Loaded (${localDataset.length} Qs)` : 'Load questions.json'}</span>
             <input type="file" accept=".json" onChange={handleUploadLocalQuestions} className="hidden" />
@@ -884,13 +884,13 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
       </div>
 
       {missingServerDataset && mode !== 'review' && (
-        <div className="bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-700/40 p-4 rounded-xl text-xs text-amber-900 dark:text-amber-200 no-print">
+        <div className="bg-[#FDF8EE] dark:bg-[#281F12] border border-[#EAD4B0] dark:border-[#594322] p-4 rounded-[10px] text-xs text-[#B4690E] dark:text-[#E3A04F] no-print">
           No question bank was found on the server yet. Place your exam PNGs in <code className="font-mono">resources/Alevel/questions/</code> and mark schemes in <code className="font-mono">resources/Alevel/mark_schemes/</code> (or upload <code className="font-mono">questions.json</code> using <strong>Load questions.json</strong> above).
         </div>
       )}
 
       {(filtersExpanded || generatedQuestions.length === 0) && (
-        <div className="bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 p-4 sm:p-5 rounded-xl grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5 no-print">
+        <div className="bg-[#FFFFFF] dark:bg-[#1B1E1C] border border-[#E4E2DA] dark:border-[#2B2F2C] shadow-[0_2px_8px_rgba(24,24,21,0.04)] p-4 sm:p-5 rounded-[10px] grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5 no-print">
         <div>
           <label className="block text-[11px] font-medium text-stone-500 dark:text-stone-400 mb-1">
             Subject
@@ -985,20 +985,20 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
           </button>
 
           {topicPickerOpen && (
-            <div className="absolute left-0 w-full sm:w-80 top-full mt-1.5 z-40 bg-white dark:bg-[#14171D] border border-stone-300 dark:border-stone-700 rounded-xl shadow-lg overflow-hidden">
-              <div className="p-2.5 border-b border-stone-200 dark:border-stone-800 space-y-2">
+            <div className="absolute left-0 w-full sm:w-80 top-full mt-1.5 z-40 bg-[#FFFFFF] dark:bg-[#1B1E1C] border border-[#D8D5CB] dark:border-[#2B2F2C] rounded-[10px] shadow-lg overflow-hidden">
+              <div className="p-2.5 border-b border-[#E4E2DA] dark:border-[#2B2F2C] space-y-2">
                 <input
                   type="text"
                   value={topicSearch}
                   onChange={(e) => setTopicSearch(e.target.value)}
                   placeholder="Filter topics..."
-                  className="w-full bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-300 dark:border-stone-700 text-xs rounded-lg px-2.5 py-1.5 text-stone-900 dark:text-stone-100 focus:outline-none focus:border-[var(--accent-solid)]"
+                  className="w-full bg-[#EDEBE4]/70 dark:bg-[#141615] border border-[#D8D5CB] dark:border-[#2B2F2C] text-xs rounded-lg px-2.5 py-1.5 text-[#1E211E] dark:text-[#ECEBE6] focus:outline-none focus:border-[var(--accent-solid)]"
                 />
                 <div className="flex items-center justify-between gap-2 text-[11px]">
                   <button
                     type="button"
                     onClick={() => setSelectedTopics([])}
-                    className="px-2 py-1 rounded-md border border-stone-200 dark:border-stone-700 text-stone-700 dark:text-stone-300 hover:border-[var(--accent-solid)] cursor-pointer"
+                    className="px-2 py-1 rounded-md border border-[#E4E2DA] dark:border-[#2B2F2C] text-[#5A5F58] dark:text-[#9C9F97] hover:border-[var(--accent-solid)] cursor-pointer"
                   >
                     All Topics (Clear)
                   </button>
@@ -1010,7 +1010,7 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
                       );
                       setSelectedTopics(next);
                     }}
-                    className="px-2 py-1 rounded-md border border-stone-200 dark:border-stone-700 text-[var(--accent-ink)] hover:border-[var(--accent-solid)] cursor-pointer"
+                    className="px-2 py-1 rounded-md border border-[#E4E2DA] dark:border-[#2B2F2C] text-[var(--accent-ink)] hover:border-[var(--accent-solid)] cursor-pointer"
                   >
                     Select {topicSearch.trim() ? 'Filtered' : 'All'} ({filteredTopicOptions.length})
                   </button>
@@ -1025,10 +1025,10 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
                       setSelectedTopics([]);
                       setTopicPickerOpen(false);
                     }}
-                    className={`w-full px-3 py-2 text-left text-xs flex items-center justify-between gap-2 border-b border-stone-100 dark:border-stone-800/70 hover:bg-[#FAF8F4] dark:hover:bg-[#1B1F27] cursor-pointer ${
+                    className={`w-full px-3 py-2 text-left text-xs flex items-center justify-between gap-2 border-b border-[#E4E2DA] dark:border-[#2B2F2C] hover:bg-[#FAF9F5] dark:hover:bg-[#222623] cursor-pointer ${
                       selectedTopics.length === 0
-                        ? 'font-semibold text-[var(--accent-ink)] bg-[#FAF8F4] dark:bg-[#1B1F27]'
-                        : 'text-stone-700 dark:text-stone-300'
+                        ? 'font-semibold text-[var(--accent-ink)] bg-[var(--accent-wash)]'
+                        : 'text-[#5A5F58] dark:text-[#9C9F97]'
                     }`}
                   >
                     <span>All Topics ({allowedCurriculumTopics.length})</span>
@@ -1037,16 +1037,16 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
                 )}
 
                 {visibleGroupedSections.length === 0 ? (
-                  <div className="px-3 py-4 text-xs text-stone-500 text-center">
+                  <div className="px-3 py-4 text-xs text-[#5A5F58] dark:text-[#9C9F97] text-center">
                     No topics match &ldquo;{topicSearch}&rdquo;
                   </div>
                 ) : (
                   visibleGroupedSections.map((sec) => (
                     <div key={sec.section}>
-                      <div className="px-3 py-1.5 text-[10px] font-mono uppercase tracking-wider text-stone-500 dark:text-stone-400 bg-[#FAF8F4] dark:bg-[#0D1015] border-y border-stone-200/80 dark:border-stone-800 sticky top-0">
+                      <div className="px-3 py-1.5 text-[10px] font-mono uppercase tracking-wider text-[#5A5F58] dark:text-[#9C9F97] bg-[#FAF9F5] dark:bg-[#171A18] border-y border-[#E4E2DA] dark:border-[#2B2F2C] sticky top-0">
                         {sec.section}
                       </div>
-                      <div className="divide-y divide-stone-100 dark:divide-stone-800/70">
+                      <div className="divide-y divide-[#E4E2DA]/60 dark:divide-[#2B2F2C]/60">
                         {sec.topics.map((t) => {
                           const isChecked = selectedTopicSet.has(t.trim().toLowerCase());
                           const topicCount = activeTopicCounts[t];
@@ -1055,24 +1055,24 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
                               key={t}
                               type="button"
                               onClick={() => toggleTopicSelection(t)}
-                              className={`w-full px-3 py-2 text-left text-xs flex items-center gap-2.5 hover:bg-[#FAF8F4] dark:hover:bg-[#1B1F27] cursor-pointer ${
+                              className={`w-full px-3 py-2 text-left text-xs flex items-center gap-2.5 hover:bg-[#FAF9F5] dark:hover:bg-[#222623] cursor-pointer ${
                                 isChecked
-                                  ? 'bg-[#FAF8F4]/70 dark:bg-[#1B1F27]/70 text-stone-900 dark:text-stone-100 font-medium'
-                                  : 'text-stone-700 dark:text-stone-300'
+                                  ? 'bg-[var(--accent-wash)] text-[#1E211E] dark:text-[#ECEBE6] font-medium'
+                                  : 'text-[#5A5F58] dark:text-[#9C9F97]'
                               }`}
                             >
                               <span
                                 className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 ${
                                   isChecked
                                     ? 'bg-[var(--accent-solid)] border-[var(--accent-solid)] text-[var(--accent-fg)]'
-                                    : 'border-stone-300 dark:border-stone-600 bg-white dark:bg-[#0D1015]'
+                                    : 'border-[#D8D5CB] dark:border-[#2B2F2C] bg-[#FFFFFF] dark:bg-[#141615]'
                                 }`}
                               >
                                 {isChecked && <Check className="w-3 h-3" />}
                               </span>
                               <span className="flex-1 leading-snug">{t}</span>
                               {topicCount !== undefined && (
-                                <span className="text-[11px] font-mono tabular-nums text-stone-400 shrink-0">
+                                <span className="text-[11px] font-mono tabular-nums text-[#7B8077] shrink-0">
                                   {topicCount}
                                 </span>
                               )}
@@ -1085,7 +1085,7 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
                 )}
               </div>
 
-              <div className="px-3 py-2 border-t border-stone-200 dark:border-stone-800 bg-[#FAF8F4] dark:bg-[#0D1015] flex items-center justify-between text-[11px] text-stone-500 dark:text-stone-400">
+              <div className="px-3 py-2 border-t border-[#E4E2DA] dark:border-[#2B2F2C] bg-[#FAF9F5] dark:bg-[#171A18] flex items-center justify-between text-[11px] text-[#5A5F58] dark:text-[#9C9F97]">
                 <span>
                   {selectedTopics.length === 0
                     ? 'Including all topics'
@@ -1145,13 +1145,13 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
                   key={t}
                   type="button"
                   onClick={() => toggleTopicSelection(t)}
-                  className="px-2.5 py-1 bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-300 dark:border-stone-700 hover:border-rose-400 text-stone-800 dark:text-stone-200 text-[11px] font-medium rounded-lg inline-flex items-center gap-1.5 cursor-pointer"
+                  className="px-2.5 py-1 bg-[#FAF9F5] dark:bg-[#141615] border border-[#D8D5CB] dark:border-[#2B2F2C] hover:border-[#B83232] text-[#1E211E] dark:text-[#ECEBE6] text-[11px] font-medium rounded-lg inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   <span>{t}</span>
                   {topicCount !== undefined && (
-                    <span className="font-mono text-[10px] text-stone-400">({topicCount})</span>
+                    <span className="font-mono text-[10px] text-[#5A5F58] dark:text-[#9C9F97]">({topicCount})</span>
                   )}
-                  <X className="w-3 h-3 text-stone-400" />
+                  <X className="w-3 h-3 text-[#7B8077]" />
                 </button>
               );
             })}
@@ -1159,7 +1159,7 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
               <button
                 type="button"
                 onClick={() => setSelectedTopics([])}
-                className="px-2 py-1 text-[11px] font-medium text-stone-500 hover:text-stone-900 dark:hover:text-stone-200 cursor-pointer"
+                className="px-2 py-1 text-[11px] font-medium text-[#5A5F58] dark:text-[#9C9F97] hover:text-[#1E211E] dark:hover:text-[#ECEBE6] cursor-pointer"
               >
                 Clear all
               </button>
@@ -1167,11 +1167,11 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
           </div>
         )}
 
-        <div className="sm:col-span-2 lg:col-span-5 flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-stone-200 dark:border-stone-800">
-          <div className="text-xs text-stone-500 dark:text-stone-400 flex flex-wrap items-center gap-x-3 gap-y-1">
+        <div className="sm:col-span-2 lg:col-span-5 flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-[#E4E2DA] dark:border-[#2B2F2C]">
+          <div className="text-xs text-[#5A5F58] dark:text-[#9C9F97] flex flex-wrap items-center gap-x-3 gap-y-1">
             {mode === 'review' ? (
               <span>
-                <strong className="font-mono tabular-nums text-amber-700 dark:text-amber-400">
+                <strong className="font-mono tabular-nums text-[#B4690E] dark:text-[#E3A04F]">
                   {filteredReviewDeck.length}
                 </strong>{' '}
                 flagged review question{filteredReviewDeck.length === 1 ? '' : 's'} matching filter ({subjectReviewDeck.length} total in {subject})
@@ -1179,14 +1179,14 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
             ) : localDataset || serverMeta.loaded ? (
               <>
                 <span>
-                  <strong className="font-mono tabular-nums text-stone-800 dark:text-stone-200">
+                  <strong className="font-mono tabular-nums text-[#1E211E] dark:text-[#ECEBE6]">
                     {activeMatchedCount}
                   </strong>{' '}
                   matching question{activeMatchedCount === 1 ? '' : 's'}
                 </span>
                 <span aria-hidden="true">·</span>
                 <span>
-                  <strong className="font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
+                  <strong className="font-mono tabular-nums text-[#157A4B] dark:text-[#57C49B]">
                     {activeMsCount}
                   </strong>{' '}
                   paired mark scheme{activeMsCount === 1 ? '' : 's'}
@@ -1206,7 +1206,7 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
             </span>
             <span aria-hidden="true">·</span>
             <span>
-              <strong className="font-mono tabular-nums text-amber-700 dark:text-amber-400">
+              <strong className="font-mono tabular-nums text-[#B4690E] dark:text-[#E3A04F]">
                 {subjectReviewDeck.length}
               </strong>{' '}
               in {subject} review deck
@@ -1221,7 +1221,7 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
                   setMode('review');
                   startReviewDrill(false);
                 }}
-                className="px-3.5 py-2 bg-amber-50 dark:bg-amber-950/30 hover:border-amber-500 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-700/50 text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                className="px-3.5 py-2 bg-[#FDF8EE] dark:bg-[#281F12] hover:border-[#B4690E] text-[#B4690E] dark:text-[#E3A04F] border border-[#EAD4B0] dark:border-[#594322] text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
               >
                 <Bookmark className="w-3.5 h-3.5" />
                 <span>Drill Review Deck ({subjectReviewDeck.length})</span>
@@ -1232,7 +1232,7 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
               type="button"
               disabled={generating}
               onClick={handleGenerate}
-              className="px-5 py-2 bg-[var(--accent-solid)] text-[var(--accent-fg)] hover:opacity-90 disabled:opacity-60 font-semibold text-xs rounded-lg inline-flex items-center gap-2 whitespace-nowrap cursor-pointer"
+              className="px-5 py-2 bg-[var(--accent-solid)] text-[var(--accent-fg)] hover:opacity-95 disabled:opacity-60 font-semibold text-xs rounded-lg inline-flex items-center gap-2 whitespace-nowrap cursor-pointer"
             >
               <Zap className="w-3.5 h-3.5" />
               <span>
@@ -1268,18 +1268,18 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
 
         return (
         <div className="space-y-3.5">
-          {/* Drill Control + Clickable Question Jumper (sticky only on desktop so mobile top header stays clear) */}
-          <div className="lg:sticky lg:top-3 z-30 bg-white/95 dark:bg-[#14171D]/95 backdrop-blur border border-stone-200 dark:border-stone-800 px-3.5 py-2.5 rounded-xl shadow-sm space-y-2.5 no-print">
+          {/* Drill Control + Clickable Question Jumper */}
+          <div className="lg:sticky lg:top-3 z-30 bg-[#FFFFFF]/95 dark:bg-[#1B1E1C]/95 backdrop-blur border border-[#E4E2DA] dark:border-[#2B2F2C] px-3.5 py-2.5 rounded-[10px] shadow-[0_2px_8px_rgba(24,24,21,0.04)] space-y-2.5 no-print">
             <div className="flex flex-wrap justify-between items-center gap-2.5">
               <div className="flex flex-wrap items-center gap-2.5 text-xs">
-                <div className="inline-flex bg-[#FAF8F4] dark:bg-[#0D1015] p-0.5 rounded-lg border border-stone-200 dark:border-stone-800 gap-0.5">
+                <div className="inline-flex bg-[#EDEBE4] dark:bg-[#141615] p-0.5 rounded-lg border border-[#E4E2DA] dark:border-[#2B2F2C] gap-0.5">
                   <button
                     type="button"
                     onClick={() => setViewMode('focus')}
                     className={`px-2.5 py-1 rounded-md text-xs font-semibold inline-flex items-center gap-1 whitespace-nowrap cursor-pointer ${
                       viewMode === 'focus'
-                        ? 'bg-[var(--accent-solid)] text-[var(--accent-fg)]'
-                        : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-white'
+                        ? 'bg-[#FFFFFF] dark:bg-[#1B1E1C] text-[var(--accent-ink)] shadow-xs'
+                        : 'text-[#5A5F58] dark:text-[#9C9F97] hover:text-[#1E211E] dark:hover:text-[#ECEBE6]'
                     }`}
                   >
                     <Square className="w-3 h-3" />
@@ -1290,8 +1290,8 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
                     onClick={() => setViewMode('sheet')}
                     className={`px-2.5 py-1 rounded-md text-xs font-semibold inline-flex items-center gap-1 whitespace-nowrap cursor-pointer ${
                       viewMode === 'sheet'
-                        ? 'bg-[var(--accent-solid)] text-[var(--accent-fg)]'
-                        : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-white'
+                        ? 'bg-[#FFFFFF] dark:bg-[#1B1E1C] text-[var(--accent-ink)] shadow-xs'
+                        : 'text-[#5A5F58] dark:text-[#9C9F97] hover:text-[#1E211E] dark:hover:text-[#ECEBE6]'
                     }`}
                   >
                     <LayoutList className="w-3 h-3" />
@@ -1303,7 +1303,7 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
                   Q{currentQ} / {generatedQuestions.length}
                 </span>
                 {mcqAttempted.length > 0 && (
-                  <span className="font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
+                  <span className="font-mono tabular-nums text-[#157A4B] dark:text-[#57C49B]">
                     · MCQ: {mcqCorrectCount}/{mcqAttempted.length}
                   </span>
                 )}
@@ -1321,12 +1321,12 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
                     onChange={(e) => setWorksheetScore(e.target.value)}
                     placeholder={`Score/${generatedQuestions.length}`}
                     aria-label="Worksheet self-score"
-                    className="w-20 bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-300 dark:border-stone-700 text-xs font-mono tabular-nums rounded-lg px-2 py-1 text-stone-900 dark:text-stone-100 focus:outline-none focus:border-[var(--accent-solid)] disabled:opacity-60"
+                    className="w-20 bg-[#EDEBE4]/70 dark:bg-[#141615] border border-[#D8D5CB] dark:border-[#2B2F2C] text-xs font-mono tabular-nums rounded-lg px-2 py-1 text-[#1E211E] dark:text-[#ECEBE6] focus:outline-none focus:border-[var(--accent-solid)] disabled:opacity-60"
                   />
                   <button
                     type="submit"
                     disabled={worksheetLogged}
-                    className="px-2.5 py-1.5 bg-white dark:bg-[#1B1F27] border border-stone-300 dark:border-stone-700 hover:border-[var(--accent-solid)] text-stone-800 dark:text-stone-200 text-xs font-semibold rounded-lg inline-flex items-center gap-1 whitespace-nowrap cursor-pointer disabled:opacity-60"
+                    className="px-2.5 py-1.5 bg-[#FAF9F5] dark:bg-[#141615] border border-[#D8D5CB] dark:border-[#2B2F2C] hover:border-[var(--accent-solid)] text-[#1E211E] dark:text-[#ECEBE6] text-xs font-semibold rounded-lg inline-flex items-center gap-1 whitespace-nowrap cursor-pointer disabled:opacity-60"
                   >
                     <ClipboardCheck className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
                     <span>{worksheetLogged ? 'Logged' : 'Log'}</span>
@@ -1337,7 +1337,7 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
                   type="button"
                   disabled={currentQ <= 1}
                   onClick={() => scrollToQuestion(Math.max(1, currentQ - 1))}
-                  className="px-2.5 py-1.5 bg-[#FAF8F4] dark:bg-[#1B1F27] border border-stone-300 dark:border-stone-700 text-stone-800 dark:text-stone-200 text-xs font-semibold rounded-lg inline-flex items-center gap-1 whitespace-nowrap cursor-pointer disabled:opacity-40"
+                  className="px-2.5 py-1.5 bg-[#FAF9F5] dark:bg-[#141615] border border-[#D8D5CB] dark:border-[#2B2F2C] text-[#1E211E] dark:text-[#ECEBE6] text-xs font-semibold rounded-lg inline-flex items-center gap-1 whitespace-nowrap cursor-pointer disabled:opacity-40"
                 >
                   {viewMode === 'focus' ? (
                     <ArrowLeft className="w-3.5 h-3.5" />
@@ -1367,7 +1367,7 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
                     setPrintArmed(true);
                     window.setTimeout(() => window.print(), 250);
                   }}
-                  className="px-2.5 py-1.5 bg-[#FAF8F4] dark:bg-[#1B1F27] border border-stone-300 dark:border-stone-700 text-stone-800 dark:text-stone-200 text-xs font-semibold rounded-lg inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                  className="px-2.5 py-1.5 bg-[#FAF9F5] dark:bg-[#141615] border border-[#D8D5CB] dark:border-[#2B2F2C] text-[#1E211E] dark:text-[#ECEBE6] text-xs font-semibold rounded-lg inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
                 >
                   <Printer className="w-3.5 h-3.5" />
                   <span className="hidden sm:inline">Print</span>
@@ -1375,8 +1375,8 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
               </div>
             </div>
 
-            {/* Direct 1-click question number strip (single-row horizontal scroll on mobile) */}
-            <div className="flex flex-nowrap overflow-x-auto no-scrollbar sm:flex-wrap items-center gap-1.5 sm:gap-1 pt-2 border-t border-stone-200 dark:border-stone-800">
+            {/* Direct 1-click question number strip */}
+            <div className="flex flex-nowrap overflow-x-auto no-scrollbar sm:flex-wrap items-center gap-1.5 sm:gap-1 pt-2 border-t border-[#E4E2DA] dark:border-[#2B2F2C]">
               {generatedQuestions.map((gq, i) => {
                 const n = i + 1;
                 const k = String(gq.id);
@@ -1391,16 +1391,19 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
                 const wrongMcq = Boolean(ans && chosen && chosen !== ans);
 
                 let btnClass =
-                  'bg-[#FAF8F4] dark:bg-[#0D1015] border-stone-200 dark:border-stone-800 text-stone-600 dark:text-stone-400 hover:border-[var(--accent-solid)]';
+                  'bg-[#FAF9F5] dark:bg-[#141615] border-[#E4E2DA] dark:border-[#2B2F2C] text-[#5A5F58] dark:text-[#9C9F97] hover:border-[var(--accent-solid)]';
                 if (isActive) {
                   btnClass =
                     'bg-[var(--accent-solid)] border-[var(--accent-solid)] text-[var(--accent-fg)] font-bold';
-                } else if (wrongMcq || rev) {
+                } else if (wrongMcq) {
                   btnClass =
-                    'bg-amber-50 dark:bg-amber-950/30 border-amber-300 dark:border-amber-700/60 text-amber-800 dark:text-amber-300';
+                    'bg-[#FDF2F2] dark:bg-[#2A1515] border-[#EBCBCB] dark:border-[#5C2929] text-[#B83232] dark:text-[#F28B82]';
+                } else if (rev) {
+                  btnClass =
+                    'bg-[#FDF8EE] dark:bg-[#281F12] border-[#EAD4B0] dark:border-[#594322] text-[#B4690E] dark:text-[#E3A04F]';
                 } else if (done) {
                   btnClass =
-                    'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-300 dark:border-emerald-700/60 text-emerald-800 dark:text-emerald-300';
+                    'bg-[#E7F1EC] dark:bg-[#13261E] border-[#C3DEC9] dark:border-[#24493A] text-[#157A4B] dark:text-[#57C49B]';
                 }
 
                 return (
@@ -1439,10 +1442,10 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
                 <div
                   key={`${qKey}-${qNum}`}
                   id={`q-card-${qNum}`}
-                  className="question-card scroll-mt-32 bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 p-4 sm:p-5 rounded-xl space-y-3.5"
+                  className="question-card scroll-mt-32 bg-[#FFFFFF] dark:bg-[#1B1E1C] border border-[#E4E2DA] dark:border-[#2B2F2C] p-4 sm:p-5 rounded-[10px] shadow-[0_2px_8px_rgba(24,24,21,0.04)] space-y-3.5"
                 >
-                  <div className="flex flex-wrap justify-between items-center gap-2 border-b border-stone-200 dark:border-stone-800 pb-2.5">
-                    <div className="flex items-center gap-2 text-xs text-stone-500 dark:text-stone-400">
+                  <div className="flex flex-wrap justify-between items-center gap-2 border-b border-[#E4E2DA] dark:border-[#2B2F2C] pb-2.5">
+                    <div className="flex items-center gap-2 text-xs text-[#5A5F58] dark:text-[#9C9F97]">
                       <span className="font-mono font-bold text-[var(--accent-ink)]">
                         Q{qNum}
                       </span>
@@ -1451,7 +1454,7 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
                       {q.topic && q.topic.toLowerCase() !== 'unclassified' && (
                         <>
                           <span aria-hidden="true">·</span>
-                          <span className="text-stone-800 dark:text-stone-200">{q.topic}</span>
+                          <span className="text-[#1E211E] dark:text-[#ECEBE6]">{q.topic}</span>
                         </>
                       )}
                     </div>
@@ -1461,7 +1464,7 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
                       onClick={() =>
                         setRevealedMs((prev) => ({ ...prev, [qKey]: !prev[qKey] }))
                       }
-                      className="no-print px-3 py-1.5 bg-[#FAF8F4] dark:bg-[#1B1F27] border border-stone-300 dark:border-stone-700 text-[var(--accent-ink)] text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                      className="no-print px-3 py-1.5 bg-[#FAF9F5] dark:bg-[#141615] border border-[#D8D5CB] dark:border-[#2B2F2C] hover:border-[var(--accent-solid)] text-[var(--accent-ink)] text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
                     >
                       <Eye className="w-3.5 h-3.5" />
                       <span>
@@ -1476,50 +1479,51 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
                     </button>
                   </div>
 
+                  {/* Warm Exam Studio Surround Framing Question / MS Sheets */}
                   <div className={sideBySide ? 'grid grid-cols-1 lg:grid-cols-2 gap-4 items-start' : 'space-y-3.5'}>
-                    <div className="bg-[#FAF8F4] dark:bg-[#0D1015] p-3 rounded-lg border border-stone-200 dark:border-stone-800 flex justify-center">
+                    <div className="bg-[#EAE8E1]/65 dark:bg-[#101211] p-3 sm:p-4 rounded-lg border border-[#E4E2DA] dark:border-[#2B2F2C] flex justify-center">
                       <AuthenticatedImage
                         filePath={q.q_image_path || ''}
                         alt={`Question ${qNum}`}
                         zoomable
-                        className={viewMode === 'focus' ? 'max-h-[54vh] w-auto object-contain' : ''}
+                        className={viewMode === 'focus' ? 'max-h-[54vh] w-auto object-contain rounded' : 'rounded'}
                         priority={viewMode === 'focus' || qNum <= 3}
                       />
                     </div>
 
                     {isRevealed && (
                       <div className="no-print space-y-2">
-                        <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">
+                        <p className="text-xs font-semibold text-[#157A4B] dark:text-[#57C49B]">
                           {q.ms_image_path ? 'Mark Scheme Solution' : 'Verified Answer'}
                         </p>
                         {q.ms_image_path ? (
-                          <div className="bg-[#FAF8F4] dark:bg-[#0D1015] p-3 rounded-lg border border-stone-200 dark:border-stone-800 flex justify-center">
+                          <div className="bg-[#EAE8E1]/65 dark:bg-[#101211] p-3 sm:p-4 rounded-lg border border-[#E4E2DA] dark:border-[#2B2F2C] flex justify-center">
                             <AuthenticatedImage
                               filePath={q.ms_image_path}
                               alt={`Mark Scheme ${qNum}`}
                               zoomable
-                              className={viewMode === 'focus' ? 'max-h-[54vh] w-auto object-contain' : ''}
+                              className={viewMode === 'focus' ? 'max-h-[54vh] w-auto object-contain rounded' : 'rounded'}
                               priority
                             />
                           </div>
                         ) : q.answer ? (
-                          <div className="bg-emerald-50 dark:bg-emerald-950/25 p-4 rounded-lg border border-emerald-200 dark:border-emerald-700/40 flex items-center justify-between">
+                          <div className="bg-[#E7F1EC] dark:bg-[#13261E] p-4 rounded-lg border border-[#C3DEC9] dark:border-[#24493A] flex items-center justify-between">
                             <div className="flex items-center gap-3">
-                              <span className="text-xs text-stone-600 dark:text-stone-400 font-medium">
+                              <span className="text-xs text-[#5A5F58] dark:text-[#9C9F97] font-medium">
                                 Correct Answer:
                               </span>
-                              <span className="font-mono text-base font-bold text-emerald-800 dark:text-emerald-400">
+                              <span className="font-mono text-base font-bold text-[#157A4B] dark:text-[#57C49B]">
                                 {q.answer}
                               </span>
                             </div>
                             {q.answer_status && (
-                              <span className="text-xs font-mono text-stone-500">
+                              <span className="text-xs font-mono text-[#5A5F58] dark:text-[#9C9F97]">
                                 {q.answer_status}
                               </span>
                             )}
                           </div>
                         ) : (
-                          <div className="bg-[#FAF8F4] dark:bg-[#0D1015] p-3 rounded-lg border border-stone-200 dark:border-stone-800 text-xs text-stone-500 text-center">
+                          <div className="bg-[#FAF9F5] dark:bg-[#141615] p-3 rounded-lg border border-[#E4E2DA] dark:border-[#2B2F2C] text-xs text-[#5A5F58] dark:text-[#9C9F97] text-center">
                             No mark scheme or answer recorded for this question yet.
                           </div>
                         )}
@@ -1530,19 +1534,19 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
                   {verifiedMcqAnswer && (
                     <div className="no-print flex flex-wrap items-center justify-between gap-3 pt-1">
                       <div className="flex items-center gap-2">
-                        <span className="text-[11px] font-mono uppercase tracking-wider text-stone-500 dark:text-stone-400">
+                        <span className="text-[11px] font-mono uppercase tracking-wider text-[#5A5F58] dark:text-[#9C9F97]">
                           MCQ Answer:
                         </span>
                         {(['A', 'B', 'C', 'D'] as const).map((letter) => {
                           const pickedThis = chosenMcq === letter;
                           const isKey = verifiedMcqAnswer === letter;
                           let cls =
-                            'bg-[#FAF8F4] dark:bg-[#0D1015] border-stone-300 dark:border-stone-700 text-stone-800 dark:text-stone-200 hover:border-[var(--accent-solid)]';
+                            'bg-[#FAF9F5] dark:bg-[#141615] border-[#D8D5CB] dark:border-[#2B2F2C] text-[#1E211E] dark:text-[#ECEBE6] hover:border-[var(--accent-solid)]';
                           if (chosenMcq) {
                             if (isKey) {
-                              cls = 'bg-emerald-600 border-emerald-600 text-white';
+                              cls = 'bg-[#157A4B] border-[#157A4B] text-white';
                             } else if (pickedThis) {
-                              cls = 'bg-rose-600 border-rose-600 text-white';
+                              cls = 'bg-[#B83232] border-[#B83232] text-white';
                             }
                           }
                           return (
@@ -1575,8 +1579,8 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
                         <span
                           className={`text-xs font-mono font-semibold ${
                             mcqRight
-                              ? 'text-emerald-700 dark:text-emerald-400'
-                              : 'text-rose-700 dark:text-rose-400'
+                              ? 'text-[#157A4B] dark:text-[#57C49B]'
+                              : 'text-[#B83232] dark:text-[#F28B82]'
                           }`}
                         >
                           {mcqRight
@@ -1588,8 +1592,8 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
                   )}
 
                   {(isRevealed || isInReview || mcqWrong) && (
-                    <div className="no-print flex flex-wrap items-center gap-1.5 pt-2 border-t border-stone-200 dark:border-stone-800">
-                      <span className="text-[11px] font-mono text-stone-500 dark:text-stone-400 mr-1">
+                    <div className="no-print flex flex-wrap items-center gap-1.5 pt-2 border-t border-[#E4E2DA] dark:border-[#2B2F2C]">
+                      <span className="text-[11px] font-mono text-[#5A5F58] dark:text-[#9C9F97] mr-1">
                         Error Tag:
                       </span>
                       {MISTAKE_TAG_OPTIONS.map((opt) => {
@@ -1608,8 +1612,8 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
                             }
                             className={`px-2.5 py-1 rounded-md border text-[11px] font-medium whitespace-nowrap cursor-pointer transition-colors ${
                               active
-                                ? 'bg-rose-600 border-rose-600 text-white font-semibold'
-                                : 'bg-[#FAF8F4] dark:bg-[#0D1015] border-stone-300 dark:border-stone-700 text-stone-700 dark:text-stone-300 hover:border-rose-400'
+                                ? 'bg-[#B83232] border-[#B83232] text-white font-semibold'
+                                : 'bg-[#FAF9F5] dark:bg-[#141615] border-[#D8D5CB] dark:border-[#2B2F2C] text-[#5A5F58] dark:text-[#9C9F97] hover:border-[#B83232]'
                             }`}
                           >
                             {opt.label}
@@ -1627,7 +1631,7 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
                         className={`px-3.5 py-1.5 text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${
                           isDone
                             ? 'bg-[var(--accent-solid)] text-[var(--accent-fg)]'
-                            : 'bg-[#FAF8F4] dark:bg-[#1B1F27] border border-stone-300 dark:border-stone-700 text-stone-800 dark:text-stone-200'
+                            : 'bg-[#FAF9F5] dark:bg-[#141615] border border-[#D8D5CB] dark:border-[#2B2F2C] text-[#1E211E] dark:text-[#ECEBE6]'
                         }`}
                       >
                         {isDone ? (
@@ -1655,8 +1659,8 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
                         }}
                         className={`px-3.5 py-1.5 text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${
                           isInReview
-                            ? 'bg-amber-600 text-white border border-amber-600'
-                            : 'bg-[#FAF8F4] dark:bg-[#1B1F27] border border-stone-300 dark:border-stone-700 text-stone-700 dark:text-stone-300 hover:border-amber-500'
+                            ? 'bg-[#B4690E] text-white border border-[#B4690E]'
+                            : 'bg-[#FAF9F5] dark:bg-[#141615] border border-[#D8D5CB] dark:border-[#2B2F2C] text-[#5A5F58] dark:text-[#9C9F97] hover:border-[#B4690E]'
                         }`}
                       >
                         <Bookmark className="w-3.5 h-3.5" />
@@ -1669,7 +1673,7 @@ export const GeneratorTab: React.FC<GeneratorTabProps> = ({
                         <button
                           type="button"
                           onClick={() => scrollToQuestion(qNum - 1)}
-                          className="px-3 py-1.5 bg-[#FAF8F4] dark:bg-[#1B1F27] border border-stone-300 dark:border-stone-700 text-stone-700 dark:text-stone-300 text-xs font-semibold rounded-lg inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                          className="px-3 py-1.5 bg-[#FAF9F5] dark:bg-[#141615] border border-[#D8D5CB] dark:border-[#2B2F2C] text-[#5A5F58] dark:text-[#9C9F97] text-xs font-semibold rounded-lg inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
                         >
                           <ArrowLeft className="w-3.5 h-3.5" />
                           <span>Previous</span>

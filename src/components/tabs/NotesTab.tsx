@@ -192,24 +192,24 @@ export const NotesTab: React.FC<NotesTabProps> = ({
 
   return (
     <section className="space-y-5">
-      <div className="border-b border-stone-200 dark:border-stone-800 pb-3 flex flex-col sm:flex-row justify-between items-start sm:items-end gap-3">
+      <div className="border-b border-[#E4E2DA] dark:border-[#2B2F2C] pb-3 flex flex-col sm:flex-row justify-between items-start sm:items-end gap-3">
         <div>
-          <p className="text-[11px] font-mono uppercase tracking-widest text-stone-500 dark:text-stone-400">
+          <p className="text-[11px] font-mono uppercase tracking-widest text-[#5A5F58] dark:text-[#9C9F97]">
             Reference Library
           </p>
-          <h2 className="font-display text-xl sm:text-2xl font-semibold text-stone-900 dark:text-stone-50 mt-0.5">
+          <h2 className="font-display text-xl sm:text-2xl font-medium tracking-[-0.015em] text-[#1E211E] dark:text-[#ECEBE6] mt-0.5">
             Syllabus Guides &amp; Open-Source Notes
           </h2>
         </div>
 
-        <div className="inline-flex bg-white dark:bg-[#14171D] p-1 rounded-lg border border-stone-200 dark:border-stone-800 gap-1 shrink-0">
+        <div className="inline-flex bg-[#EDEBE4] dark:bg-[#141615] p-1 rounded-lg border border-[#D8D5CB] dark:border-[#2B2F2C] gap-1 shrink-0">
           <button
             type="button"
             onClick={() => setNotesView('open')}
             className={`px-3 py-1.5 text-xs font-semibold rounded-md whitespace-nowrap cursor-pointer transition-colors ${
               notesView === 'open'
                 ? 'bg-[var(--accent-solid)] text-[var(--accent-fg)]'
-                : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-white'
+                : 'text-[#5A5F58] dark:text-[#9C9F97] hover:text-[#1E211E] dark:hover:text-[#ECEBE6]'
             }`}
           >
             Open-Source Notes
@@ -220,7 +220,7 @@ export const NotesTab: React.FC<NotesTabProps> = ({
             className={`px-3 py-1.5 text-xs font-semibold rounded-md whitespace-nowrap cursor-pointer transition-colors ${
               notesView === 'guides'
                 ? 'bg-[var(--accent-solid)] text-[var(--accent-fg)]'
-                : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-white'
+                : 'text-[#5A5F58] dark:text-[#9C9F97] hover:text-[#1E211E] dark:hover:text-[#ECEBE6]'
             }`}
           >
             Syllabus Guides ({filteredNotes.length})
@@ -231,7 +231,7 @@ export const NotesTab: React.FC<NotesTabProps> = ({
       {/* Official Syllabus PDFs */}
       {notesView === 'guides' && (
       <div className="space-y-4">
-        <div className="inline-flex bg-white dark:bg-[#14171D] p-1 rounded-lg border border-stone-200 dark:border-stone-800 gap-1 overflow-x-auto max-w-full">
+        <div className="inline-flex bg-[#EDEBE4] dark:bg-[#141615] p-1 rounded-lg border border-[#D8D5CB] dark:border-[#2B2F2C] gap-1 overflow-x-auto max-w-full">
           {filterLabels.map((item) => (
             <button
               key={item.id}
@@ -240,7 +240,7 @@ export const NotesTab: React.FC<NotesTabProps> = ({
               className={`px-3 py-1 text-xs font-semibold rounded-md whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                 filter === item.id
                   ? 'bg-[var(--accent-solid)] text-[var(--accent-fg)]'
-                  : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-white'
+                  : 'text-[#5A5F58] dark:text-[#9C9F97] hover:text-[#1E211E] dark:hover:text-[#ECEBE6]'
               }`}
             >
               {item.label}
@@ -250,17 +250,17 @@ export const NotesTab: React.FC<NotesTabProps> = ({
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
         {filteredNotes.length === 0 ? (
-          <div className="col-span-full p-8 text-center text-xs text-stone-500 dark:text-stone-400 bg-white dark:bg-[#14171D] rounded-xl border border-stone-200 dark:border-stone-800">
+          <div className="col-span-full p-8 text-center text-xs text-[#5A5F58] dark:text-[#9C9F97] bg-[#FFFFFF] dark:bg-[#1B1E1C] rounded-[12px] border border-[#E4E2DA] dark:border-[#2B2F2C]">
             No syllabus guides match your search.
           </div>
         ) : (
           filteredNotes.map((note) => (
             <article
               key={note.title}
-              className="bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 p-6 rounded-xl flex flex-col justify-between gap-5"
+              className="bg-[#FFFFFF] dark:bg-[#1B1E1C] border border-[#E4E2DA] dark:border-[#2B2F2C] p-6 rounded-[12px] flex flex-col justify-between gap-5 shadow-[0_2px_8px_rgba(24,24,21,0.03)] dark:shadow-none"
             >
               <div className="space-y-3">
-                <p className="text-xs font-mono text-stone-500 dark:text-stone-400">
+                <p className="text-xs font-mono text-[#5A5F58] dark:text-[#9C9F97]">
                   <span className="text-[var(--accent-ink)] font-semibold">
                     {note.category.toUpperCase()}
                   </span>
@@ -271,22 +271,22 @@ export const NotesTab: React.FC<NotesTabProps> = ({
                 </p>
 
                 <div>
-                  <h3 className="font-display text-lg font-semibold text-stone-900 dark:text-stone-50 leading-snug">
+                  <h3 className="font-display text-lg font-medium tracking-[-0.015em] text-[#1E211E] dark:text-[#ECEBE6] leading-snug">
                     {note.title}
                   </h3>
-                  <p className="text-xs text-stone-600 dark:text-stone-400 mt-2 leading-relaxed">
+                  <p className="text-xs text-[#5A5F58] dark:text-[#9C9F97] mt-2 leading-relaxed">
                     {note.summary}
                   </p>
                 </div>
 
-                <ul className="text-xs text-stone-700 dark:text-stone-300 space-y-1.5 list-disc list-inside pt-3 border-t border-stone-200 dark:border-stone-800">
+                <ul className="text-xs text-[#1E211E] dark:text-[#ECEBE6] space-y-1.5 list-disc list-inside pt-3 border-t border-[#E4E2DA] dark:border-[#2B2F2C]">
                   {note.keyPoints.map((kp) => (
                     <li key={kp}>{kp}</li>
                   ))}
                 </ul>
               </div>
 
-              <div className="flex items-center gap-2 pt-3 border-t border-stone-200 dark:border-stone-800">
+              <div className="flex items-center gap-2 pt-3 border-t border-[#E4E2DA] dark:border-[#2B2F2C]">
                 <button
                   type="button"
                   onClick={() => onReadNote(note)}
@@ -299,7 +299,7 @@ export const NotesTab: React.FC<NotesTabProps> = ({
                   type="button"
                   onClick={() => onOpenPdf(note.path, note.title)}
                   aria-label={`Open ${note.title} PDF`}
-                  className="px-3.5 py-2 bg-[#FAF8F4] dark:bg-[#1B1F27] border border-stone-300 dark:border-stone-700 text-stone-800 dark:text-stone-200 text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 cursor-pointer"
+                  className="px-3.5 py-2 bg-[#FFFFFF] dark:bg-[#141615] border border-[#D8D5CB] dark:border-[#2B2F2C] hover:border-[var(--accent-solid)] text-[#1E211E] dark:text-[#ECEBE6] text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   <FileText className="w-3.5 h-3.5" />
                   <span>PDF</span>
@@ -314,16 +314,16 @@ export const NotesTab: React.FC<NotesTabProps> = ({
 
       {/* Open-Source Community Library (Wikibooks & Wikipedia · CC BY-SA 4.0) */}
       {notesView === 'open' && (
-      <div className="bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 rounded-xl p-5 space-y-4">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-stone-200 dark:border-stone-800 pb-4">
+      <div className="bg-[#FFFFFF] dark:bg-[#1B1E1C] border border-[#E4E2DA] dark:border-[#2B2F2C] rounded-[12px] p-5 space-y-4 shadow-[0_2px_8px_rgba(24,24,21,0.03)] dark:shadow-none">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-[#E4E2DA] dark:border-[#2B2F2C] pb-4">
           <div className="space-y-1">
             <div className="flex items-center gap-2">
               <Globe className="w-4 h-4 text-[var(--accent-ink)]" />
-              <h3 className="text-base font-display font-semibold text-stone-900 dark:text-stone-100">
+              <h3 className="text-base font-display font-medium tracking-[-0.015em] text-[#1E211E] dark:text-[#ECEBE6]">
                 Open-Source Textbook Notes (Wikibooks &amp; Wikipedia)
               </h3>
             </div>
-            <p className="text-xs text-stone-500 dark:text-stone-400">
+            <p className="text-xs text-[#5A5F58] dark:text-[#9C9F97]">
               Free-use chapters fetched live from Wikimedia open educational resources under{' '}
               <span className="font-mono">CC BY-SA 4.0</span>.
             </p>
@@ -332,7 +332,7 @@ export const NotesTab: React.FC<NotesTabProps> = ({
           <div className="flex items-center gap-2 shrink-0">
             <label
               htmlFor="notes-open-subject"
-              className="text-xs font-medium text-stone-600 dark:text-stone-400 whitespace-nowrap"
+              className="text-xs font-medium text-[#5A5F58] dark:text-[#9C9F97] whitespace-nowrap"
             >
               Subject:
             </label>
@@ -344,7 +344,7 @@ export const NotesTab: React.FC<NotesTabProps> = ({
                 setOpenSearchResults(null);
                 setChapterPage(0);
               }}
-              className="bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-300 dark:border-stone-700 text-xs font-semibold rounded-lg px-3 py-1.5 text-stone-900 dark:text-stone-100 focus:outline-none focus:border-[var(--accent-solid)]"
+              className="bg-[#EDEBE4] dark:bg-[#141615] border border-[#D8D5CB] dark:border-[#2B2F2C] text-xs font-semibold rounded-lg px-3 py-1.5 text-[#1E211E] dark:text-[#ECEBE6] focus:outline-none focus:border-[var(--accent-solid)]"
             >
               {SUBJECT_CATALOG.map((s) => (
                 <option key={s.code} value={s.code}>
@@ -363,7 +363,7 @@ export const NotesTab: React.FC<NotesTabProps> = ({
               setOpenSearchSource(e.target.value === 'wikipedia' ? 'wikipedia' : 'wikibooks')
             }
             aria-label="Open-source search provider"
-            className="bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-300 dark:border-stone-700 rounded-lg px-2.5 py-2 text-xs text-stone-900 dark:text-stone-100 focus:outline-none focus:border-[var(--accent-solid)]"
+            className="bg-[#EDEBE4] dark:bg-[#141615] border border-[#D8D5CB] dark:border-[#2B2F2C] rounded-lg px-2.5 py-2 text-xs text-[#1E211E] dark:text-[#ECEBE6] focus:outline-none focus:border-[var(--accent-solid)]"
           >
             <option value="wikibooks">Wikibooks</option>
             <option value="wikipedia">Wikipedia</option>
@@ -377,7 +377,7 @@ export const NotesTab: React.FC<NotesTabProps> = ({
                 if (!e.target.value.trim()) setOpenSearchResults(null);
               }}
               placeholder="Search any A-Level concept across open-source wikis (e.g. Born-Haber, photoelectric)..."
-              className="w-full bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-300 dark:border-stone-700 rounded-lg px-3 py-2 text-xs text-stone-900 dark:text-stone-100 placeholder-stone-400 focus:outline-none focus:border-[var(--accent-solid)]"
+              className="w-full bg-[#EDEBE4] dark:bg-[#141615] border border-[#D8D5CB] dark:border-[#2B2F2C] rounded-lg px-3 py-2 text-xs text-[#1E211E] dark:text-[#ECEBE6] placeholder-[#7A7E75] dark:placeholder-[#7E8279] focus:outline-none focus:border-[var(--accent-solid)]"
             />
           </div>
           <button
@@ -395,7 +395,7 @@ export const NotesTab: React.FC<NotesTabProps> = ({
                 setOpenSearchQuery('');
                 setOpenSearchResults(null);
               }}
-              className="px-2.5 py-2 text-xs text-stone-500 hover:text-stone-900 dark:hover:text-white cursor-pointer"
+              className="px-2.5 py-2 text-xs text-[#5A5F58] dark:text-[#9C9F97] hover:text-[#1E211E] dark:hover:text-[#ECEBE6] cursor-pointer"
             >
               Reset
             </button>
@@ -404,12 +404,12 @@ export const NotesTab: React.FC<NotesTabProps> = ({
 
         {openSearchResults !== null ? (
           <div className="space-y-2">
-            <p className="text-xs font-mono text-stone-500 dark:text-stone-400">
+            <p className="text-xs font-mono text-[#5A5F58] dark:text-[#9C9F97]">
               Search results from {openSearchSource === 'wikipedia' ? 'Wikipedia' : 'Wikibooks'} (
               {openSearchResults.length})
             </p>
             {openSearchResults.length === 0 ? (
-              <div className="p-6 text-center text-xs text-stone-500 bg-[#FAF8F4] dark:bg-[#0D1015] rounded-lg border border-stone-200 dark:border-stone-800">
+              <div className="p-6 text-center text-xs text-[#5A5F58] dark:text-[#9C9F97] bg-[#FAF9F5] dark:bg-[#141615] rounded-[10px] border border-[#E4E2DA] dark:border-[#2B2F2C]">
                 No open-source articles found for &ldquo;{openSearchQuery}&rdquo;.
               </div>
             ) : (
@@ -419,9 +419,9 @@ export const NotesTab: React.FC<NotesTabProps> = ({
                     key={resItem.title}
                     type="button"
                     onClick={() => void handleOpenArticle(resItem.title, openSearchSource)}
-                    className="p-3.5 bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-200 dark:border-stone-800 hover:border-[var(--accent-solid)] rounded-lg text-left space-y-1 cursor-pointer transition-colors"
+                    className="p-3.5 bg-[#FAF9F5] dark:bg-[#141615] border border-[#E4E2DA] dark:border-[#2B2F2C] hover:border-[var(--accent-solid)] rounded-[10px] text-left space-y-1 cursor-pointer transition-colors"
                   >
-                    <p className="text-xs font-semibold text-stone-900 dark:text-stone-100 line-clamp-2">
+                    <p className="text-xs font-semibold text-[#1E211E] dark:text-[#ECEBE6] line-clamp-2">
                       {resItem.title}
                     </p>
                     <p className="text-[11px] font-mono text-[var(--accent-ink)]">
@@ -433,16 +433,16 @@ export const NotesTab: React.FC<NotesTabProps> = ({
             )}
           </div>
         ) : loadingIndex && !activeLibrary ? (
-          <div className="p-8 text-center text-xs text-stone-500 inline-flex items-center justify-center gap-2 w-full">
+          <div className="p-8 text-center text-xs text-[#5A5F58] dark:text-[#9C9F97] inline-flex items-center justify-center gap-2 w-full">
             <Loader2 className="w-4 h-4 animate-spin text-[var(--accent-ink)]" />
             <span>Loading {openSubject} chapters from Wikibooks...</span>
           </div>
         ) : indexError && !activeLibrary ? (
-          <div className="p-6 text-center text-xs text-rose-600 dark:text-rose-400 bg-[#FAF8F4] dark:bg-[#0D1015] rounded-lg border border-stone-200 dark:border-stone-800">
+          <div className="p-6 text-center text-xs text-[#B83232] dark:text-[#F28B82] bg-[#FDF2F2] dark:bg-[#2A1515] rounded-[10px] border border-[#E8C5C5] dark:border-[#522727]">
             {indexError}
           </div>
         ) : filteredChapters.length === 0 ? (
-          <div className="p-6 text-center text-xs text-stone-500 dark:text-stone-400 bg-[#FAF8F4] dark:bg-[#0D1015] rounded-lg border border-stone-200 dark:border-stone-800">
+          <div className="p-6 text-center text-xs text-[#5A5F58] dark:text-[#9C9F97] bg-[#FAF9F5] dark:bg-[#141615] rounded-[10px] border border-[#E4E2DA] dark:border-[#2B2F2C]">
             No Wikibooks chapters match your current filter.
           </div>
         ) : (
@@ -453,9 +453,9 @@ export const NotesTab: React.FC<NotesTabProps> = ({
                   key={chap.title}
                   type="button"
                   onClick={() => void handleOpenArticle(chap.title, chap.provider || 'wikibooks')}
-                  className="p-3.5 bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-200 dark:border-stone-800 hover:border-[var(--accent-solid)] rounded-lg text-left flex flex-col justify-between gap-2 cursor-pointer transition-colors"
+                  className="p-3.5 bg-[#FAF9F5] dark:bg-[#141615] border border-[#E4E2DA] dark:border-[#2B2F2C] hover:border-[var(--accent-solid)] rounded-[10px] text-left flex flex-col justify-between gap-2 cursor-pointer transition-colors"
                 >
-                  <p className="text-xs font-semibold text-stone-900 dark:text-stone-100 leading-snug">
+                  <p className="text-xs font-semibold text-[#1E211E] dark:text-[#ECEBE6] leading-snug">
                     {chap.shortTitle}
                   </p>
                   <span className="text-[11px] font-mono text-[var(--accent-ink)]">
@@ -466,8 +466,8 @@ export const NotesTab: React.FC<NotesTabProps> = ({
             </div>
 
             {totalChapterPages > 1 && (
-              <div className="flex items-center justify-between pt-2 border-t border-stone-200 dark:border-stone-800 text-xs font-mono">
-                <span className="text-stone-500 dark:text-stone-400">
+              <div className="flex items-center justify-between pt-2 border-t border-[#E4E2DA] dark:border-[#2B2F2C] text-xs font-mono">
+                <span className="text-[#5A5F58] dark:text-[#9C9F97]">
                   Page {safeChapterPage + 1} of {totalChapterPages} · {filteredChapters.length} chapters
                 </span>
                 <div className="flex items-center gap-1.5">
@@ -475,7 +475,7 @@ export const NotesTab: React.FC<NotesTabProps> = ({
                     type="button"
                     disabled={safeChapterPage <= 0}
                     onClick={() => setChapterPage((p) => Math.max(0, p - 1))}
-                    className="px-2.5 py-1 bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-300 dark:border-stone-700 rounded-md inline-flex items-center gap-1 disabled:opacity-40 cursor-pointer disabled:cursor-default"
+                    className="px-2.5 py-1 bg-[#FFFFFF] dark:bg-[#141615] border border-[#D8D5CB] dark:border-[#2B2F2C] text-[#1E211E] dark:text-[#ECEBE6] rounded-md inline-flex items-center gap-1 disabled:opacity-40 cursor-pointer disabled:cursor-default"
                   >
                     <ArrowLeft className="w-3 h-3" />
                     <span>Prev</span>
@@ -484,7 +484,7 @@ export const NotesTab: React.FC<NotesTabProps> = ({
                     type="button"
                     disabled={safeChapterPage >= totalChapterPages - 1}
                     onClick={() => setChapterPage((p) => Math.min(totalChapterPages - 1, p + 1))}
-                    className="px-2.5 py-1 bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-300 dark:border-stone-700 rounded-md inline-flex items-center gap-1 disabled:opacity-40 cursor-pointer disabled:cursor-default"
+                    className="px-2.5 py-1 bg-[#FFFFFF] dark:bg-[#141615] border border-[#D8D5CB] dark:border-[#2B2F2C] text-[#1E211E] dark:text-[#ECEBE6] rounded-md inline-flex items-center gap-1 disabled:opacity-40 cursor-pointer disabled:cursor-default"
                   >
                     <span>Next</span>
                     <ArrowRight className="w-3 h-3" />
@@ -500,20 +500,20 @@ export const NotesTab: React.FC<NotesTabProps> = ({
       {/* Open-Source Reader Modal */}
       {readerOpen && (
         <div
-          className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-[#141615]/75 backdrop-blur-sm flex items-center justify-center p-4"
           role="dialog"
           aria-modal="true"
           aria-label="Open-source notes reader"
         >
-          <div className="bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 rounded-xl w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden shadow-2xl">
-            <div className="px-5 py-3.5 border-b border-stone-200 dark:border-stone-800 flex items-center justify-between gap-4 shrink-0">
+          <div className="bg-[#FFFFFF] dark:bg-[#1B1E1C] border border-[#E4E2DA] dark:border-[#2B2F2C] rounded-[12px] w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden shadow-2xl">
+            <div className="px-5 py-3.5 bg-[#FAF9F5] dark:bg-[#171A18] border-b border-[#E4E2DA] dark:border-[#2B2F2C] flex items-center justify-between gap-4 shrink-0">
               <div className="min-w-0">
                 <p className="text-[11px] font-mono uppercase tracking-wider text-[var(--accent-ink)]">
                   {readerContent
                     ? `${readerContent.sourceLabel} · ${readerContent.license}`
                     : 'Open-Source Library'}
                 </p>
-                <h3 className="font-display text-base sm:text-lg font-semibold text-stone-900 dark:text-stone-100 truncate">
+                <h3 className="font-display text-base sm:text-lg font-medium tracking-[-0.015em] text-[#1E211E] dark:text-[#ECEBE6] truncate">
                   {readerContent?.title || 'Loading article...'}
                 </h3>
               </div>
@@ -523,7 +523,7 @@ export const NotesTab: React.FC<NotesTabProps> = ({
                     href={readerContent.url}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="px-3 py-1.5 bg-[#FAF8F4] dark:bg-[#1B1F27] border border-stone-300 dark:border-stone-700 text-xs font-semibold rounded-lg text-stone-800 dark:text-stone-200 hover:border-[var(--accent-solid)] inline-flex items-center gap-1.5"
+                    className="px-3 py-1.5 bg-[#FFFFFF] dark:bg-[#1B1E1C] border border-[#D8D5CB] dark:border-[#2B2F2C] text-xs font-semibold rounded-lg text-[#1E211E] dark:text-[#ECEBE6] hover:border-[var(--accent-solid)] inline-flex items-center gap-1.5"
                   >
                     <span>Source</span>
                     <ExternalLink className="w-3 h-3" />
@@ -533,7 +533,7 @@ export const NotesTab: React.FC<NotesTabProps> = ({
                   type="button"
                   onClick={() => setReaderOpen(false)}
                   aria-label="Close reader"
-                  className="p-1.5 text-stone-500 hover:text-stone-900 dark:hover:text-white cursor-pointer"
+                  className="p-1.5 text-[#5A5F58] dark:text-[#9C9F97] hover:text-[#1E211E] dark:hover:text-[#ECEBE6] cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -542,21 +542,21 @@ export const NotesTab: React.FC<NotesTabProps> = ({
 
             <div className="flex-1 overflow-y-auto p-6 space-y-5">
               {readerLoading ? (
-                <div className="py-12 text-center text-xs text-stone-500 inline-flex items-center justify-center gap-2 w-full">
+                <div className="py-12 text-center text-xs text-[#5A5F58] dark:text-[#9C9F97] inline-flex items-center justify-center gap-2 w-full">
                   <Loader2 className="w-4 h-4 animate-spin text-[var(--accent-ink)]" />
                   <span>Fetching live open-source content...</span>
                 </div>
               ) : readerError ? (
-                <div className="p-4 text-xs text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/20 rounded-lg border border-rose-200 dark:border-rose-800/50">
+                <div className="p-4 text-xs text-[#B83232] dark:text-[#F28B82] bg-[#FDF2F2] dark:bg-[#2A1515] rounded-[10px] border border-[#E8C5C5] dark:border-[#522727]">
                   {readerError}
                 </div>
               ) : readerContent ? (
                 readerContent.sections.map((sec, i) => (
                   <section key={`${sec.heading}-${i}`} className="space-y-2">
-                    <h4 className="font-display text-base font-semibold text-stone-900 dark:text-stone-100 border-b border-stone-200 dark:border-stone-800 pb-1.5">
+                    <h4 className="font-display text-base font-medium tracking-[-0.015em] text-[#1E211E] dark:text-[#ECEBE6] border-b border-[#E4E2DA] dark:border-[#2B2F2C] pb-1.5">
                       {sec.heading}
                     </h4>
-                    <div className="text-sm text-stone-700 dark:text-stone-300 leading-relaxed whitespace-pre-line">
+                    <div className="text-sm text-[#1E211E] dark:text-[#ECEBE6] leading-relaxed whitespace-pre-line">
                       {sec.body}
                     </div>
                   </section>

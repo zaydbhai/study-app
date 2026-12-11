@@ -161,17 +161,17 @@ export const OnboardingTour: React.FC<OnboardingTourProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-end sm:items-center justify-center p-4 no-print"
+      className="fixed inset-0 z-50 bg-[#141615]/75 backdrop-blur-xs flex items-end sm:items-center justify-center p-4 no-print"
       role="dialog"
       aria-modal="true"
       aria-label="Workspace feature tour"
     >
       <div
         key={stepIdx}
-        className="tour-step-enter bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-700 rounded-xl w-full max-w-xl shadow-2xl overflow-hidden"
+        className="tour-step-enter bg-[#FFFFFF] dark:bg-[#1B1E1C] border border-[#E4E2DA] dark:border-[#2B2F2C] rounded-[12px] w-full max-w-xl shadow-2xl overflow-hidden"
       >
         {/* Top progress rail */}
-        <div className="h-1 bg-stone-200 dark:bg-stone-800">
+        <div className="h-1 bg-[#E4E2DA] dark:bg-[#2B2F2C]">
           <div
             className="h-full bg-[var(--accent-solid)] transition-[width] duration-300"
             style={{ width: `${progressPct}%` }}
@@ -188,7 +188,7 @@ export const OnboardingTour: React.FC<OnboardingTourProps> = ({
                 <p className="text-[11px] font-mono uppercase tracking-widest text-[var(--accent-ink)]">
                   {step.eyebrow} · {stepIdx + 1}/{TOUR_STEPS.length}
                 </p>
-                <h3 className="font-display text-lg sm:text-xl font-semibold text-stone-900 dark:text-stone-50 leading-snug">
+                <h3 className="font-display text-lg sm:text-xl font-medium text-[#1E211E] dark:text-[#ECEBE6] leading-snug">
                   {isFirst && userName ? `Hi ${userName} — ${step.title}` : step.title}
                 </h3>
               </div>
@@ -198,21 +198,21 @@ export const OnboardingTour: React.FC<OnboardingTourProps> = ({
               type="button"
               onClick={onComplete}
               aria-label="Skip walkthrough"
-              className="p-1.5 text-stone-400 hover:text-stone-800 dark:hover:text-white cursor-pointer"
+              className="p-1.5 text-[#5A5F58] dark:text-[#9C9F97] hover:text-[#1E211E] dark:hover:text-[#ECEBE6] cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
           </div>
 
-          <p className="text-sm text-stone-600 dark:text-stone-300 leading-relaxed">
+          <p className="text-sm text-[#5A5F58] dark:text-[#9C9F97] leading-relaxed">
             {step.description}
           </p>
 
-          <ul className="space-y-2 bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-200 dark:border-stone-800 rounded-lg p-3.5">
+          <ul className="space-y-2 bg-[#FAF9F5] dark:bg-[#141615] border border-[#E4E2DA] dark:border-[#2B2F2C] rounded-lg p-3.5">
             {step.highlights.map((h) => (
               <li
                 key={h}
-                className="flex items-start gap-2 text-xs text-stone-700 dark:text-stone-300"
+                className="flex items-start gap-2 text-xs text-[#1E211E] dark:text-[#ECEBE6]"
               >
                 <CheckCircle2 className="w-3.5 h-3.5 text-[var(--accent-ink)] shrink-0 mt-0.5" />
                 <span>{h}</span>
@@ -220,11 +220,11 @@ export const OnboardingTour: React.FC<OnboardingTourProps> = ({
             ))}
           </ul>
 
-          <div className="flex items-center justify-between gap-3 pt-2 border-t border-stone-200 dark:border-stone-800">
+          <div className="flex items-center justify-between gap-3 pt-2 border-t border-[#E4E2DA] dark:border-[#2B2F2C]">
             <button
               type="button"
               onClick={onComplete}
-              className="text-xs font-medium text-stone-500 hover:text-stone-900 dark:hover:text-stone-100 cursor-pointer"
+              className="text-xs font-medium text-[#5A5F58] dark:text-[#9C9F97] hover:text-[#1E211E] dark:hover:text-[#ECEBE6] cursor-pointer"
             >
               Skip Tour
             </button>
@@ -234,7 +234,7 @@ export const OnboardingTour: React.FC<OnboardingTourProps> = ({
                 <button
                   type="button"
                   onClick={() => goToStep(stepIdx - 1)}
-                  className="px-3.5 py-2 bg-[#FAF8F4] dark:bg-[#1B1F27] border border-stone-300 dark:border-stone-700 text-stone-800 dark:text-stone-200 text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 cursor-pointer"
+                  className="px-3.5 py-2 bg-[#FAF9F5] dark:bg-[#141615] border border-[#D8D5CB] dark:border-[#2B2F2C] text-[#1E211E] dark:text-[#ECEBE6] text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   <ArrowLeft className="w-3.5 h-3.5" />
                   <span>Back</span>

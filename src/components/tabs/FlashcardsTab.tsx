@@ -231,15 +231,15 @@ export const FlashcardsTab: React.FC<FlashcardsTabProps> = ({
 
   return (
     <section className="space-y-6">
-      <div className="border-b border-stone-200 dark:border-stone-800 pb-4 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+      <div className="border-b border-[#E4E2DA] dark:border-[#2B2F2C] pb-4 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
-          <p className="text-xs font-mono uppercase tracking-widest text-stone-500 dark:text-stone-400">
+          <p className="text-xs font-mono uppercase tracking-widest text-[#5A5F58] dark:text-[#9C9F97]">
             Open-Source Concept Decks · Wikipedia CC BY-SA 4.0
           </p>
-          <h2 className="font-display text-2xl font-semibold text-stone-900 dark:text-stone-50 mt-0.5">
+          <h2 className="font-display text-2xl font-medium tracking-[-0.015em] text-[#1E211E] dark:text-[#ECEBE6] mt-0.5">
             Active Recall Flashcards
           </h2>
-          <p className="text-xs text-stone-600 dark:text-stone-400 mt-1">
+          <p className="text-xs text-[#5A5F58] dark:text-[#9C9F97] mt-1">
             Every definition &amp; illustration is fetched live from open-source Wikipedia articles — flip to recall, mark mastered or practice again.
           </p>
         </div>
@@ -248,7 +248,7 @@ export const FlashcardsTab: React.FC<FlashcardsTabProps> = ({
           <button
             type="button"
             onClick={() => setViewMode((v) => (v === 'study' ? 'list' : 'study'))}
-            className="px-3 py-1.5 bg-white dark:bg-[#14171D] border border-stone-300 dark:border-stone-700 hover:border-[var(--accent-solid)] text-stone-800 dark:text-stone-200 text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+            className="px-3 py-1.5 bg-[#FFFFFF] dark:bg-[#1B1E1C] border border-[#D8D5CB] dark:border-[#2B2F2C] hover:border-[var(--accent-solid)] text-[#1E211E] dark:text-[#ECEBE6] text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
           >
             {viewMode === 'study' ? (
               <>
@@ -266,7 +266,7 @@ export const FlashcardsTab: React.FC<FlashcardsTabProps> = ({
             type="button"
             onClick={handleShuffle}
             disabled={deckCards.length < 2}
-            className="px-3 py-1.5 bg-white dark:bg-[#14171D] border border-stone-300 dark:border-stone-700 hover:border-[var(--accent-solid)] text-stone-800 dark:text-stone-200 text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-50"
+            className="px-3 py-1.5 bg-[#FFFFFF] dark:bg-[#1B1E1C] border border-[#D8D5CB] dark:border-[#2B2F2C] hover:border-[var(--accent-solid)] text-[#1E211E] dark:text-[#ECEBE6] text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-50"
           >
             <Shuffle className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
             <span>Shuffle</span>
@@ -275,12 +275,12 @@ export const FlashcardsTab: React.FC<FlashcardsTabProps> = ({
       </div>
 
       {/* Subject & Deck Bar */}
-      <div className="bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 rounded-xl p-4 space-y-4">
+      <div className="bg-[#FFFFFF] dark:bg-[#1B1E1C] border border-[#E4E2DA] dark:border-[#2B2F2C] rounded-[12px] p-4 space-y-4 shadow-[0_2px_8px_rgba(24,24,21,0.03)] dark:shadow-none">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2.5">
             <label
               htmlFor="flashcards-subject-select"
-              className="text-xs font-medium text-stone-600 dark:text-stone-400 whitespace-nowrap"
+              className="text-xs font-medium text-[#5A5F58] dark:text-[#9C9F97] whitespace-nowrap"
             >
               Subject:
             </label>
@@ -293,7 +293,7 @@ export const FlashcardsTab: React.FC<FlashcardsTabProps> = ({
                 setFlipped(false);
                 setShuffledOrder(null);
               }}
-              className="bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-300 dark:border-stone-700 text-xs font-semibold rounded-lg px-3 py-1.5 text-stone-900 dark:text-stone-100 focus:outline-none focus:border-[var(--accent-solid)]"
+              className="bg-[#EDEBE4] dark:bg-[#141615] border border-[#D8D5CB] dark:border-[#2B2F2C] text-xs font-semibold rounded-lg px-3 py-1.5 text-[#1E211E] dark:text-[#ECEBE6] focus:outline-none focus:border-[var(--accent-solid)]"
             >
               {SUBJECT_CATALOG.filter((s) =>
                 OPEN_FLASHCARD_DECKS.some((d) => d.subjectCode === s.code)
@@ -308,7 +308,7 @@ export const FlashcardsTab: React.FC<FlashcardsTabProps> = ({
               <div
                 role="group"
                 aria-label="Curriculum track filter"
-                className="inline-flex bg-[#FAF8F4] dark:bg-[#0D1015] p-0.5 rounded-lg border border-stone-200 dark:border-stone-800 gap-0.5"
+                className="inline-flex bg-[#EDEBE4] dark:bg-[#141615] p-0.5 rounded-lg border border-[#D8D5CB] dark:border-[#2B2F2C] gap-0.5"
               >
                 {(
                   [
@@ -324,7 +324,7 @@ export const FlashcardsTab: React.FC<FlashcardsTabProps> = ({
                     className={`px-2 py-1 rounded-md text-[11px] font-semibold whitespace-nowrap cursor-pointer transition-colors ${
                       studyLevel === opt.id
                         ? 'bg-[var(--accent-solid)] text-[var(--accent-fg)]'
-                        : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-white'
+                        : 'text-[#5A5F58] dark:text-[#9C9F97] hover:text-[#1E211E] dark:hover:text-[#ECEBE6]'
                     }`}
                   >
                     {opt.label}
@@ -336,7 +336,7 @@ export const FlashcardsTab: React.FC<FlashcardsTabProps> = ({
 
           <div className="flex flex-wrap items-center gap-4">
             {subject === '9709' && studyLevel !== 'A2' && (
-              <label className="inline-flex items-center gap-1.5 text-xs text-stone-700 dark:text-stone-300 cursor-pointer">
+              <label className="inline-flex items-center gap-1.5 text-xs text-[#1E211E] dark:text-[#ECEBE6] cursor-pointer">
                 <input
                   type="checkbox"
                   checked={includeMathMechanics}
@@ -347,7 +347,7 @@ export const FlashcardsTab: React.FC<FlashcardsTabProps> = ({
               </label>
             )}
 
-            <label className="inline-flex items-center gap-2 text-xs text-stone-700 dark:text-stone-300 cursor-pointer">
+            <label className="inline-flex items-center gap-2 text-xs text-[#1E211E] dark:text-[#ECEBE6] cursor-pointer">
               <input
                 type="checkbox"
                 checked={practiceOnly}
@@ -376,16 +376,16 @@ export const FlashcardsTab: React.FC<FlashcardsTabProps> = ({
                   setFlipped(false);
                   setShuffledOrder(null);
                 }}
-                className={`p-3.5 rounded-lg border text-left transition-colors cursor-pointer ${
+                className={`p-3.5 rounded-[10px] border text-left transition-colors cursor-pointer ${
                   active
                     ? 'bg-[var(--accent-wash)] border-[var(--accent-solid)]'
-                    : 'bg-[#FAF8F4] dark:bg-[#0D1015] border-stone-200 dark:border-stone-800 hover:border-stone-400 dark:hover:border-stone-600'
+                    : 'bg-[#FAF9F5] dark:bg-[#141615] border-[#E4E2DA] dark:border-[#2B2F2C] hover:border-[#D8D5CB] dark:hover:border-[#3D423E]'
                 }`}
               >
-                <p className="text-xs font-semibold text-stone-900 dark:text-stone-100">
+                <p className="text-xs font-semibold text-[#1E211E] dark:text-[#ECEBE6]">
                   {deck.title}
                 </p>
-                <p className="text-[11px] text-stone-500 dark:text-stone-400 mt-0.5 line-clamp-1">
+                <p className="text-[11px] text-[#5A5F58] dark:text-[#9C9F97] mt-0.5 line-clamp-1">
                   {deck.subtitle}
                 </p>
               </button>
@@ -396,15 +396,15 @@ export const FlashcardsTab: React.FC<FlashcardsTabProps> = ({
         {/* Add Any Open-Source Wikipedia Concept */}
         <form
           onSubmit={handleSearchConcept}
-          className="pt-3 border-t border-stone-200 dark:border-stone-800 flex flex-wrap items-center gap-2"
+          className="pt-3 border-t border-[#E4E2DA] dark:border-[#2B2F2C] flex flex-wrap items-center gap-2"
         >
-          <Search className="w-3.5 h-3.5 text-stone-400 shrink-0" />
+          <Search className="w-3.5 h-3.5 text-[#7A7E75] dark:text-[#7E8279] shrink-0" />
           <input
             type="text"
             value={conceptQuery}
             onChange={(e) => setConceptQuery(e.target.value)}
             placeholder="Pull any extra Wikipedia concept card into this session (e.g. Le Chatelier, Kirchhoff)..."
-            className="flex-1 min-w-[200px] bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-300 dark:border-stone-700 rounded-lg px-3 py-1.5 text-xs text-stone-900 dark:text-stone-100 placeholder-stone-400 focus:outline-none focus:border-[var(--accent-solid)]"
+            className="flex-1 min-w-[200px] bg-[#EDEBE4] dark:bg-[#141615] border border-[#D8D5CB] dark:border-[#2B2F2C] rounded-lg px-3 py-1.5 text-xs text-[#1E211E] dark:text-[#ECEBE6] placeholder-[#7A7E75] dark:placeholder-[#7E8279] focus:outline-none focus:border-[var(--accent-solid)]"
           />
           <button
             type="submit"
@@ -419,20 +419,20 @@ export const FlashcardsTab: React.FC<FlashcardsTabProps> = ({
 
       {/* Main Flashcard Stage */}
       {loading && deckCards.length === 0 ? (
-        <div className="bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 rounded-xl p-12 text-center text-xs text-stone-500 inline-flex items-center justify-center gap-2 w-full">
+        <div className="bg-[#FFFFFF] dark:bg-[#1B1E1C] border border-[#E4E2DA] dark:border-[#2B2F2C] rounded-[12px] p-12 text-center text-xs text-[#5A5F58] dark:text-[#9C9F97] inline-flex items-center justify-center gap-2 w-full">
           <Loader2 className="w-4 h-4 animate-spin text-[var(--accent-ink)]" />
           <span>Fetching open-source cards from Wikipedia...</span>
         </div>
       ) : loadError && deckCards.length === 0 ? (
-        <div className="bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 rounded-xl p-10 text-center text-xs text-rose-600 dark:text-rose-400">
+        <div className="bg-[#FFFFFF] dark:bg-[#1B1E1C] border border-[#E4E2DA] dark:border-[#2B2F2C] rounded-[12px] p-10 text-center text-xs text-[#B83232] dark:text-[#F28B82]">
           {loadError}
         </div>
       ) : deckCards.length === 0 ? (
-        <div className="bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 rounded-xl p-10 text-center space-y-2">
-          <p className="text-sm font-semibold text-stone-900 dark:text-stone-100">
+        <div className="bg-[#FFFFFF] dark:bg-[#1B1E1C] border border-[#E4E2DA] dark:border-[#2B2F2C] rounded-[12px] p-10 text-center space-y-2">
+          <p className="text-sm font-semibold text-[#1E211E] dark:text-[#ECEBE6]">
             All cards in this deck are mastered!
           </p>
-          <p className="text-xs text-stone-500 dark:text-stone-400">
+          <p className="text-xs text-[#5A5F58] dark:text-[#9C9F97]">
             Uncheck &ldquo;Need practice only&rdquo; to review mastered cards again.
           </p>
         </div>
@@ -443,32 +443,32 @@ export const FlashcardsTab: React.FC<FlashcardsTabProps> = ({
             return (
               <div
                 key={card.id}
-                className="bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 rounded-xl p-5 flex flex-col justify-between gap-4"
+                className="bg-[#FFFFFF] dark:bg-[#1B1E1C] border border-[#E4E2DA] dark:border-[#2B2F2C] rounded-[12px] p-5 flex flex-col justify-between gap-4 shadow-[0_2px_8px_rgba(24,24,21,0.03)] dark:shadow-none"
               >
                 <div className="space-y-2">
                   <div className="flex items-start justify-between gap-2">
-                    <h3 className="font-display text-base font-semibold text-stone-900 dark:text-stone-100">
+                    <h3 className="font-display text-base font-medium tracking-[-0.015em] text-[#1E211E] dark:text-[#ECEBE6]">
                       {card.term}
                     </h3>
                     <span
                       className={`text-[11px] font-mono shrink-0 ${
                         st === 'mastered'
-                          ? 'text-emerald-700 dark:text-emerald-400'
-                          : 'text-amber-700 dark:text-amber-400'
+                          ? 'text-[#157A4B] dark:text-[#57C49B]'
+                          : 'text-[#B4690E] dark:text-[#E3A04F]'
                       }`}
                     >
                       {st === 'mastered' ? 'Mastered' : 'Learning'}
                     </span>
                   </div>
-                  <p className="text-[11px] font-mono text-stone-500 dark:text-stone-400">
+                  <p className="text-[11px] font-mono text-[#5A5F58] dark:text-[#9C9F97]">
                     {card.description}
                   </p>
-                  <p className="text-xs text-stone-700 dark:text-stone-300 leading-relaxed">
+                  <p className="text-xs text-[#1E211E] dark:text-[#ECEBE6] leading-relaxed">
                     {card.summary}
                   </p>
                 </div>
 
-                <div className="flex items-center justify-between gap-2 pt-3 border-t border-stone-200 dark:border-stone-800">
+                <div className="flex items-center justify-between gap-2 pt-3 border-t border-[#E4E2DA] dark:border-[#2B2F2C]">
                   <a
                     href={card.url}
                     target="_blank"
@@ -483,7 +483,7 @@ export const FlashcardsTab: React.FC<FlashcardsTabProps> = ({
                     onClick={() =>
                       onSetProgress(card.id, st === 'mastered' ? 'learning' : 'mastered')
                     }
-                    className="px-2.5 py-1 bg-[#FAF8F4] dark:bg-[#1B1F27] border border-stone-300 dark:border-stone-700 rounded-md text-xs font-semibold text-stone-800 dark:text-stone-200 cursor-pointer"
+                    className="px-2.5 py-1 bg-[#EDEBE4] dark:bg-[#141615] border border-[#D8D5CB] dark:border-[#2B2F2C] rounded-md text-xs font-semibold text-[#1E211E] dark:text-[#ECEBE6] cursor-pointer hover:border-[var(--accent-solid)]"
                   >
                     {st === 'mastered' ? 'Mark Learning' : 'Mark Got It'}
                   </button>
@@ -495,7 +495,7 @@ export const FlashcardsTab: React.FC<FlashcardsTabProps> = ({
       ) : (
         activeCard && (
           <div className="max-w-3xl mx-auto space-y-4">
-            <div className="flex items-center justify-between text-xs font-mono text-stone-500 dark:text-stone-400 tabular-nums">
+            <div className="flex items-center justify-between text-xs font-mono text-[#5A5F58] dark:text-[#9C9F97] tabular-nums">
               <span>
                 Card {safeIdx + 1} / {deckCards.length} · {activeDeck?.title}
               </span>
@@ -520,29 +520,29 @@ export const FlashcardsTab: React.FC<FlashcardsTabProps> = ({
                 className={`flashcard-inner cursor-pointer ${flipped ? 'is-flipped' : ''}`}
               >
                 {/* Front Face */}
-                <div className="flashcard-face bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 rounded-xl p-8 min-h-[300px] flex flex-col items-center justify-center text-center gap-4">
+                <div className="flashcard-face bg-[#FFFFFF] dark:bg-[#1B1E1C] border border-[#E4E2DA] dark:border-[#2B2F2C] rounded-[12px] p-8 min-h-[300px] flex flex-col items-center justify-center text-center gap-4 shadow-[0_2px_8px_rgba(24,24,21,0.04)] dark:shadow-none">
                   <p className="text-[11px] font-mono uppercase tracking-widest text-[var(--accent-ink)]">
                     {activeCard.source}
                   </p>
-                  <h3 className="font-display text-2xl sm:text-3xl font-semibold text-stone-900 dark:text-stone-50">
+                  <h3 className="font-display text-2xl sm:text-3xl font-medium tracking-[-0.015em] text-[#1E211E] dark:text-[#ECEBE6]">
                     {activeCard.term}
                   </h3>
-                  <p className="text-xs text-stone-500 dark:text-stone-400 max-w-md">
+                  <p className="text-xs text-[#5A5F58] dark:text-[#9C9F97] max-w-md">
                     {activeCard.description}
                   </p>
-                  <span className="mt-4 text-[11px] font-mono text-stone-400">
+                  <span className="mt-4 text-[11px] font-mono text-[#7A7E75] dark:text-[#7E8279]">
                     Click card or press Space to reveal explanation
                   </span>
                 </div>
 
                 {/* Back Face */}
-                <div className="flashcard-face flashcard-back bg-white dark:bg-[#14171D] border border-[var(--accent-solid)] rounded-xl p-7 min-h-[300px] flex flex-col justify-between gap-4">
+                <div className="flashcard-face flashcard-back bg-[#FFFFFF] dark:bg-[#1B1E1C] border border-[var(--accent-solid)] rounded-[12px] p-7 min-h-[300px] flex flex-col justify-between gap-4 shadow-[0_2px_8px_rgba(24,24,21,0.04)] dark:shadow-none">
                   <div className="flex items-start justify-between gap-4">
                     <div>
                       <p className="text-[11px] font-mono uppercase tracking-wider text-[var(--accent-ink)]">
                         {activeCard.term}
                       </p>
-                      <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5">
+                      <p className="text-xs text-[#5A5F58] dark:text-[#9C9F97] mt-0.5">
                         {activeCard.description}
                       </p>
                     </div>
@@ -554,16 +554,16 @@ export const FlashcardsTab: React.FC<FlashcardsTabProps> = ({
                         onError={() =>
                           setBrokenImages((prev) => ({ ...prev, [activeCard.id]: true }))
                         }
-                        className="w-20 h-20 object-cover rounded-lg border border-stone-200 dark:border-stone-800 shrink-0"
+                        className="w-20 h-20 object-cover rounded-lg border border-[#E4E2DA] dark:border-[#2B2F2C] shrink-0"
                       />
                     )}
                   </div>
 
-                  <p className="text-sm text-stone-800 dark:text-stone-200 leading-relaxed">
+                  <p className="text-sm text-[#1E211E] dark:text-[#ECEBE6] leading-relaxed">
                     {activeCard.summary}
                   </p>
 
-                  <div className="flex items-center justify-between gap-3 pt-3 border-t border-stone-200 dark:border-stone-800 text-xs">
+                  <div className="flex items-center justify-between gap-3 pt-3 border-t border-[#E4E2DA] dark:border-[#2B2F2C] text-xs">
                     <a
                       href={activeCard.url}
                       target="_blank"
@@ -575,7 +575,7 @@ export const FlashcardsTab: React.FC<FlashcardsTabProps> = ({
                       <span>Read full Wikipedia article</span>
                       <ExternalLink className="w-3 h-3" />
                     </a>
-                    <span className="text-[11px] font-mono text-stone-400">
+                    <span className="text-[11px] font-mono text-[#7A7E75] dark:text-[#7E8279]">
                       Click to flip back
                     </span>
                   </div>
@@ -589,7 +589,7 @@ export const FlashcardsTab: React.FC<FlashcardsTabProps> = ({
                 <button
                   type="button"
                   onClick={goPrev}
-                  className="px-3.5 py-2 bg-white dark:bg-[#14171D] border border-stone-300 dark:border-stone-700 text-stone-800 dark:text-stone-200 text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 cursor-pointer"
+                  className="px-3.5 py-2 bg-[#FFFFFF] dark:bg-[#1B1E1C] border border-[#D8D5CB] dark:border-[#2B2F2C] hover:border-[var(--accent-solid)] text-[#1E211E] dark:text-[#ECEBE6] text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   <ArrowLeft className="w-3.5 h-3.5" />
                   <span>Prev</span>
@@ -597,7 +597,7 @@ export const FlashcardsTab: React.FC<FlashcardsTabProps> = ({
                 <button
                   type="button"
                   onClick={goNext}
-                  className="px-3.5 py-2 bg-white dark:bg-[#14171D] border border-stone-300 dark:border-stone-700 text-stone-800 dark:text-stone-200 text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 cursor-pointer"
+                  className="px-3.5 py-2 bg-[#FFFFFF] dark:bg-[#1B1E1C] border border-[#D8D5CB] dark:border-[#2B2F2C] hover:border-[var(--accent-solid)] text-[#1E211E] dark:text-[#ECEBE6] text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   <span>Next</span>
                   <ArrowRight className="w-3.5 h-3.5" />
@@ -613,8 +613,8 @@ export const FlashcardsTab: React.FC<FlashcardsTabProps> = ({
                   }}
                   className={`px-4 py-2 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ${
                     progressMap[activeCard.id]?.status === 'learning'
-                      ? 'bg-amber-600 border-amber-600 text-white'
-                      : 'bg-amber-50 dark:bg-amber-950/30 border-amber-300 dark:border-amber-700 text-amber-800 dark:text-amber-300'
+                      ? 'bg-[#B4690E] border-[#B4690E] text-white'
+                      : 'bg-[#FDF8EE] dark:bg-[#281F12] border-[#E5CFA8] dark:border-[#533D1B] text-[#B4690E] dark:text-[#E3A04F]'
                   }`}
                 >
                   <RotateCcw className="w-3.5 h-3.5" />

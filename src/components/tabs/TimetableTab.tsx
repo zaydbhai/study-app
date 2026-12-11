@@ -2,17 +2,17 @@ import React, { useState } from 'react';
 import { SUBJECT_SCHEDULES, TIMETABLE_MONTHS } from '../../data/studyData';
 
 const SUBJECT_BADGE_STYLES: Record<'chem' | 'phys' | 'math' | 'cs', string> = {
-  chem: 'bg-emerald-100 text-emerald-900 border-emerald-300 dark:bg-emerald-500/20 dark:text-emerald-300 dark:border-emerald-500/40',
-  phys: 'bg-sky-100 text-sky-900 border-sky-300 dark:bg-sky-500/20 dark:text-sky-300 dark:border-sky-500/40',
-  math: 'bg-amber-100 text-amber-900 border-amber-300 dark:bg-amber-500/20 dark:text-amber-300 dark:border-amber-500/40',
-  cs: 'bg-rose-100 text-rose-900 border-rose-300 dark:bg-rose-500/20 dark:text-rose-300 dark:border-rose-500/40',
+  chem: 'bg-[#E7F1EC] text-[#157A4B] border-[#B9D9C8] dark:bg-[#13261E] dark:text-[#57C49B] dark:border-[#234A38]',
+  phys: 'bg-[#EDF3F8] text-[#1D5F8A] border-[#C5D8E8] dark:bg-[#14222E] dark:text-[#7BB7E2] dark:border-[#243D52]',
+  math: 'bg-[#FDF8EE] text-[#B4690E] border-[#E5CFA8] dark:bg-[#281F12] dark:text-[#E3A04F] dark:border-[#533D1B]',
+  cs: 'bg-[#FDF2F2] text-[#B83232] border-[#E8C5C5] dark:bg-[#2A1515] dark:text-[#F28B82] dark:border-[#522727]',
 };
 
 const SUBJECT_TEXT_STYLES: Record<'chem' | 'phys' | 'math' | 'cs', string> = {
-  chem: 'text-emerald-800 dark:text-emerald-400',
-  phys: 'text-sky-800 dark:text-sky-400',
-  math: 'text-amber-800 dark:text-amber-400',
-  cs: 'text-rose-800 dark:text-rose-400',
+  chem: 'text-[#157A4B] dark:text-[#57C49B]',
+  phys: 'text-[#1D5F8A] dark:text-[#7BB7E2]',
+  math: 'text-[#B4690E] dark:text-[#E3A04F]',
+  cs: 'text-[#B83232] dark:text-[#F28B82]',
 };
 
 export const TimetableTab: React.FC = () => {
@@ -20,24 +20,24 @@ export const TimetableTab: React.FC = () => {
 
   return (
     <section className="space-y-5">
-      <div className="border-b border-stone-200 dark:border-stone-800 pb-3 flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+      <div className="border-b border-[#E4E2DA] dark:border-[#2B2F2C] pb-3 flex flex-col sm:flex-row sm:items-end justify-between gap-3">
         <div>
-          <p className="text-[11px] font-mono uppercase tracking-widest text-stone-500 dark:text-stone-400">
+          <p className="text-[11px] font-mono uppercase tracking-widest text-[#5A5F58] dark:text-[#9C9F97]">
             Cambridge Zone 4 · Pakistan
           </p>
-          <h2 className="font-display text-xl sm:text-2xl font-semibold text-stone-900 dark:text-stone-50 mt-0.5">
+          <h2 className="font-display text-xl sm:text-2xl font-medium tracking-[-0.015em] text-[#1E211E] dark:text-[#ECEBE6] mt-0.5">
             May/June 2027 Examination Timetable
           </h2>
         </div>
 
-        <div className="inline-flex bg-white dark:bg-[#14171D] p-1 rounded-lg border border-stone-200 dark:border-stone-800 gap-1 shrink-0">
+        <div className="inline-flex bg-[#EDEBE4] dark:bg-[#141615] p-1 rounded-lg border border-[#D8D5CB] dark:border-[#2B2F2C] gap-1 shrink-0">
           <button
             type="button"
             onClick={() => setSubView('calendars')}
             className={`px-3 py-1.5 text-xs font-semibold rounded-md whitespace-nowrap cursor-pointer transition-colors ${
               subView === 'calendars'
                 ? 'bg-[var(--accent-solid)] text-[var(--accent-fg)]'
-                : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-white'
+                : 'text-[#5A5F58] dark:text-[#9C9F97] hover:text-[#1E211E] dark:hover:text-[#ECEBE6]'
             }`}
           >
             Exam Calendars (3)
@@ -48,7 +48,7 @@ export const TimetableTab: React.FC = () => {
             className={`px-3 py-1.5 text-xs font-semibold rounded-md whitespace-nowrap cursor-pointer transition-colors ${
               subView === 'schedules'
                 ? 'bg-[var(--accent-solid)] text-[var(--accent-fg)]'
-                : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-white'
+                : 'text-[#5A5F58] dark:text-[#9C9F97] hover:text-[#1E211E] dark:hover:text-[#ECEBE6]'
             }`}
           >
             Paper Schedules ({SUBJECT_SCHEDULES.length})
@@ -61,10 +61,10 @@ export const TimetableTab: React.FC = () => {
           {TIMETABLE_MONTHS.map((month) => (
             <div
               key={month.title}
-              className="bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 p-5 rounded-xl space-y-3.5"
+              className="bg-[#FFFFFF] dark:bg-[#1B1E1C] border border-[#E4E2DA] dark:border-[#2B2F2C] p-5 rounded-[12px] space-y-3.5 shadow-[0_2px_8px_rgba(24,24,21,0.03)] dark:shadow-none"
             >
-              <div className="flex items-center justify-between border-b border-stone-200 dark:border-stone-800 pb-2.5">
-                <h3 className="font-display text-base font-semibold text-stone-900 dark:text-stone-100">
+              <div className="flex items-center justify-between border-b border-[#E4E2DA] dark:border-[#2B2F2C] pb-2.5">
+                <h3 className="font-display text-base font-medium tracking-[-0.015em] text-[#1E211E] dark:text-[#ECEBE6]">
                   {month.title}
                 </h3>
                 <span className="text-xs font-mono tabular-nums text-[var(--accent-ink)]">
@@ -72,7 +72,7 @@ export const TimetableTab: React.FC = () => {
                 </span>
               </div>
 
-              <div className="grid grid-cols-7 gap-1 text-center text-[11px] font-mono text-stone-400 pb-1">
+              <div className="grid grid-cols-7 gap-1 text-center text-[11px] font-mono text-[#7A7E75] dark:text-[#7E8279] pb-1">
                 <span>M</span>
                 <span>T</span>
                 <span>W</span>
@@ -84,7 +84,7 @@ export const TimetableTab: React.FC = () => {
 
               <div className="grid grid-cols-7 gap-1 text-center text-xs font-mono tabular-nums">
                 {Array.from({ length: month.leadingEmpty }).map((_, i) => (
-                  <span key={`empty-${i}`} className="text-stone-300 dark:text-stone-700 py-1.5">
+                  <span key={`empty-${i}`} className="text-[#C8C5BA] dark:text-[#3A3F3B] py-1.5">
                     --
                   </span>
                 ))}
@@ -94,7 +94,7 @@ export const TimetableTab: React.FC = () => {
                     return (
                       <span
                         key={day}
-                        className="p-1.5 rounded bg-[#FAF8F4] dark:bg-[#0D1015] text-stone-700 dark:text-stone-300"
+                        className="p-1.5 rounded bg-[#FAF9F5] dark:bg-[#141615] text-[#5A5F58] dark:text-[#9C9F97]"
                       >
                         {day}
                       </span>
@@ -107,7 +107,7 @@ export const TimetableTab: React.FC = () => {
                       className={`p-1.5 rounded font-bold border relative group cursor-pointer ${SUBJECT_BADGE_STYLES[highlight.subject]}`}
                     >
                       {day}
-                      <span className="absolute bottom-full left-1/2 -translate-x-1/2 mb-1.5 hidden group-hover:block bg-stone-900 text-white text-[10px] px-2 py-1 rounded border border-stone-700 whitespace-nowrap z-20 shadow-lg">
+                      <span className="absolute bottom-full left-1/2 -translate-x-1/2 mb-1.5 hidden group-hover:block bg-[#1E211E] dark:bg-[#ECEBE6] text-[#ECEBE6] dark:text-[#1E211E] text-[10px] px-2 py-1 rounded border border-[#2B2F2C] dark:border-[#D8D5CB] whitespace-nowrap z-20 shadow-lg">
                         {highlight.label}
                       </span>
                     </span>
@@ -115,11 +115,11 @@ export const TimetableTab: React.FC = () => {
                 })}
               </div>
 
-              <div className="pt-3 text-xs text-stone-600 dark:text-stone-400 space-y-1 border-t border-stone-200 dark:border-stone-800">
+              <div className="pt-3 text-xs text-[#5A5F58] dark:text-[#9C9F97] space-y-1 border-t border-[#E4E2DA] dark:border-[#2B2F2C]">
                 {month.summaryLines.map((line) => (
                   <p key={`${line.date}-${line.text}`}>
                     <strong className={SUBJECT_TEXT_STYLES[line.subject]}>{line.date}:</strong>{' '}
-                    <span className="text-stone-700 dark:text-stone-300">{line.text}</span>
+                    <span className="text-[#1E211E] dark:text-[#ECEBE6]">{line.text}</span>
                   </p>
                 ))}
               </div>
@@ -131,29 +131,29 @@ export const TimetableTab: React.FC = () => {
           {SUBJECT_SCHEDULES.map((card) => (
             <div
               key={card.title}
-              className="bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 rounded-xl overflow-hidden"
+              className="bg-[#FFFFFF] dark:bg-[#1B1E1C] border border-[#E4E2DA] dark:border-[#2B2F2C] rounded-[12px] overflow-hidden shadow-[0_2px_8px_rgba(24,24,21,0.03)] dark:shadow-none"
             >
-              <div className="px-4 py-3 flex items-center justify-between border-b border-stone-200 dark:border-stone-800">
+              <div className="px-4 py-3 bg-[#FAF9F5] dark:bg-[#171A18] flex items-center justify-between border-b border-[#E4E2DA] dark:border-[#2B2F2C]">
                 <h3 className={`text-sm font-bold ${SUBJECT_TEXT_STYLES[card.subject]}`}>
                   {card.title}
                 </h3>
-                <span className="text-xs font-mono text-stone-500">{card.zone}</span>
+                <span className="text-xs font-mono text-[#5A5F58] dark:text-[#9C9F97]">{card.zone}</span>
               </div>
-              <div className="divide-y divide-stone-200 dark:divide-stone-800 text-xs">
+              <div className="divide-y divide-[#E4E2DA] dark:divide-[#2B2F2C] text-xs">
                 {card.papers.map((paper) => (
                   <div
                     key={`${card.title}-${paper.name}`}
                     className="px-4 py-2.5 flex justify-between items-center gap-3"
                   >
                     <div>
-                      <p className="font-semibold text-stone-900 dark:text-stone-100">{paper.name}</p>
-                      <p className="text-stone-500 dark:text-stone-400 mt-0.5">{paper.date}</p>
+                      <p className="font-semibold text-[#1E211E] dark:text-[#ECEBE6]">{paper.name}</p>
+                      <p className="text-[#5A5F58] dark:text-[#9C9F97] mt-0.5">{paper.date}</p>
                     </div>
                     <span
                       className={`font-mono text-xs font-bold shrink-0 ${
                         paper.session === 'AM'
-                          ? 'text-amber-700 dark:text-amber-400'
-                          : 'text-indigo-700 dark:text-indigo-400'
+                          ? 'text-[#B4690E] dark:text-[#E3A04F]'
+                          : 'text-[#1D5F8A] dark:text-[#7BB7E2]'
                       }`}
                     >
                       {paper.session}

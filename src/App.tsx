@@ -75,14 +75,18 @@ function applyThemeToDocument(colorMode: ColorMode, accent: AccentId) {
   const root = document.documentElement;
   root.classList.toggle('dark', colorMode === 'dark');
   root.setAttribute('data-accent', accent);
+  const metaTheme = document.querySelector('meta[name="theme-color"]');
+  if (metaTheme) {
+    metaTheme.setAttribute('content', colorMode === 'dark' ? '#141615' : '#F6F5F0');
+  }
 }
 
 function loadPreLoginTheme(): ColorMode {
   try {
     const saved = localStorage.getItem('portal_theme_preview');
-    return saved === 'light' ? 'light' : 'dark';
+    return saved === 'dark' ? 'dark' : 'light';
   } catch {
-    return 'dark';
+    return 'light';
   }
 }
 
@@ -713,7 +717,7 @@ export default function App() {
 
   if (bootstrappingSession && !authenticated) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[#FAF8F4] dark:bg-[#0D1015] text-stone-500 text-xs font-mono">
+      <div className="min-h-screen flex items-center justify-center bg-[#F6F5F0] dark:bg-[#141615] text-[#5A5F58] dark:text-[#A3A69E] text-xs font-mono">
         Loading workspace...
       </div>
     );
@@ -754,7 +758,7 @@ export default function App() {
   const isCompact = account.preferences.density === 'compact';
 
   return (
-    <div className="min-h-screen flex flex-col lg:flex-row bg-[#FAF8F4] dark:bg-[#0D1015] text-stone-900 dark:text-stone-100">
+    <div className="min-h-screen flex flex-col lg:flex-row bg-[#F6F5F0] dark:bg-[#141615] text-[#1E211E] dark:text-[#ECEBE6]">
       <PortalHeader
         activeTab={activeTab}
         onSelectTab={handleSelectTab}
@@ -797,23 +801,23 @@ export default function App() {
       />
 
       <div className="flex-1 min-w-0 flex flex-col">
-        <main className="max-w-6xl mx-auto px-3.5 sm:px-6 lg:px-8 pt-4 sm:py-5 pb-24 lg:pb-6 flex-1 w-full space-y-5">
+        <main className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-10 pt-5 sm:py-7 pb-24 lg:pb-8 flex-1 w-full space-y-6">
           {(activeTab === 'practice' || activeTab === 'notes') && (
-            <div className="bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 px-3.5 py-2 rounded-xl flex items-center gap-3 no-print">
-            <Search className="w-4 h-4 text-stone-400 shrink-0" />
+            <div className="bg-white dark:bg-[#1B1E1C] border border-[#E4E2DA] dark:border-[#2B2F2C] px-4 py-2.5 rounded-xl flex items-center gap-3 shadow-[0_1px_4px_rgba(24,24,21,0.03)] no-print">
+            <Search className="w-4 h-4 text-[#5A5F58] dark:text-[#9C9F97] shrink-0" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search past papers, codes, formulas, or syllabus guides..."
-              className="w-full bg-transparent text-sm text-stone-900 dark:text-stone-100 placeholder-stone-400 focus:outline-none"
+              className="w-full bg-transparent text-sm text-[#1E211E] dark:text-[#ECEBE6] placeholder-[#8A8E85] focus:outline-none"
             />
             {searchQuery && (
               <button
                 type="button"
                 onClick={() => setSearchQuery('')}
                 aria-label="Clear search"
-                className="text-stone-400 hover:text-stone-700 dark:hover:text-stone-200 cursor-pointer"
+                className="text-[#5A5F58] hover:text-[#1E211E] dark:hover:text-[#ECEBE6] cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -981,7 +985,7 @@ export default function App() {
           />
           )}
 
-          <footer className="pt-6 pb-2 border-t border-stone-200/80 dark:border-stone-800/80 flex flex-wrap items-center justify-between gap-2 text-[11px] text-stone-500 dark:text-stone-400 no-print">
+          <footer className="pt-6 pb-2 border-t border-[#E4E2DA] dark:border-[#2B2F2C] flex flex-wrap items-center justify-between gap-2 text-xs text-[#5A5F58] dark:text-[#9C9F97] no-print">
             <span>A-Level Desk · Independent CAIE Revision Workspace</span>
             <div className="flex flex-wrap items-center gap-3">
               <button
@@ -1022,7 +1026,7 @@ export default function App() {
       {scrollState.hasOverflow && (
         <div
           aria-label="Page scroll controls"
-          className="hidden lg:inline-flex fixed bottom-4 right-4 z-40 items-center gap-1 bg-white/95 dark:bg-[#14171D]/95 backdrop-blur border border-stone-300 dark:border-stone-700 rounded-xl p-1 shadow-lg no-print"
+          className="hidden lg:inline-flex fixed bottom-4 right-4 z-40 items-center gap-1 bg-white/95 dark:bg-[#1B1E1C]/95 backdrop-blur border border-[#E4E2DA] dark:border-[#2B2F2C] rounded-xl p-1 shadow-md no-print"
         >
           <button
             type="button"
@@ -1035,7 +1039,7 @@ export default function App() {
             }
             aria-label="Scroll page up"
             title="Page Up"
-            className="px-2.5 py-1.5 text-xs font-semibold rounded-lg text-stone-800 dark:text-stone-200 hover:bg-[#FAF8F4] dark:hover:bg-[#1B1F27] disabled:opacity-35 inline-flex items-center gap-1 whitespace-nowrap cursor-pointer disabled:cursor-default"
+            className="px-2.5 py-1.5 text-xs font-semibold rounded-lg text-[#1E211E] dark:text-[#ECEBE6] hover:bg-[#EDEBE4] dark:hover:bg-[#242826] disabled:opacity-35 inline-flex items-center gap-1 whitespace-nowrap cursor-pointer disabled:cursor-default"
           >
             <ChevronUp className="w-3.5 h-3.5" />
             <span>Up</span>
@@ -1051,7 +1055,7 @@ export default function App() {
             }
             aria-label="Scroll page down"
             title="Page Down"
-            className="px-2.5 py-1.5 text-xs font-semibold rounded-lg text-stone-800 dark:text-stone-200 hover:bg-[#FAF8F4] dark:hover:bg-[#1B1F27] disabled:opacity-35 inline-flex items-center gap-1 whitespace-nowrap cursor-pointer disabled:cursor-default"
+            className="px-2.5 py-1.5 text-xs font-semibold rounded-lg text-[#1E211E] dark:text-[#ECEBE6] hover:bg-[#EDEBE4] dark:hover:bg-[#242826] disabled:opacity-35 inline-flex items-center gap-1 whitespace-nowrap cursor-pointer disabled:cursor-default"
           >
             <span>Down</span>
             <ChevronDown className="w-3.5 h-3.5" />

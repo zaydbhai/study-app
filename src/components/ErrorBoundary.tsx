@@ -24,10 +24,10 @@ export class ErrorBoundary extends React.Component<
   render() {
     if (this.state.hasError) {
       return (
-        <div className="min-h-screen flex items-center justify-center bg-[#FAF8F4] dark:bg-[#0D1015] p-6 text-stone-900 dark:text-stone-100">
-          <div className="max-w-md w-full bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 rounded-xl p-6 space-y-4">
+        <div className="min-h-screen flex items-center justify-center bg-[#F6F5F0] dark:bg-[#141615] p-6 text-[#1E211E] dark:text-[#ECEBE6]">
+          <div className="max-w-md w-full bg-[#FFFFFF] dark:bg-[#1B1E1C] border border-[#E4E2DA] dark:border-[#2B2F2C] rounded-[10px] p-6 space-y-4 shadow-[0_2px_8px_rgba(24,24,21,0.04)]">
             <h1 className="font-display text-xl font-semibold">Something went wrong</h1>
-            <p className="text-xs text-stone-600 dark:text-stone-400 leading-relaxed">
+            <p className="text-xs text-[#5A5F58] dark:text-[#9C9F97] leading-relaxed">
               {this.state.message || 'An unexpected rendering issue occurred.'}
             </p>
             <button

@@ -832,11 +832,11 @@ export const SUBJECT_SCHEDULES: SubjectScheduleCard[] = [
 ];
 
 export function getLetterGrade(percentage: number): { grade: string; colorClass: string } {
-  if (percentage >= 85) return { grade: 'A*', colorClass: 'text-emerald-700 dark:text-emerald-400' };
-  if (percentage >= 75) return { grade: 'A', colorClass: 'text-emerald-600 dark:text-emerald-300' };
-  if (percentage >= 65) return { grade: 'B', colorClass: 'text-sky-700 dark:text-sky-400' };
-  if (percentage >= 55) return { grade: 'C', colorClass: 'text-amber-700 dark:text-amber-400' };
-  if (percentage >= 45) return { grade: 'D', colorClass: 'text-orange-700 dark:text-orange-400' };
-  if (percentage >= 35) return { grade: 'E', colorClass: 'text-rose-700 dark:text-rose-400' };
-  return { grade: 'U', colorClass: 'text-rose-800 dark:text-rose-500' };
+  if (percentage >= 85) return { grade: 'A*', colorClass: 'text-[#157A4B] dark:text-[#57C49B]' };
+  if (percentage >= 75) return { grade: 'A', colorClass: 'text-[#156145] dark:text-[#57C49B]' };
+  if (percentage >= 65) return { grade: 'B', colorClass: 'text-[#1D5F8A] dark:text-[#7BB7E2]' };
+  if (percentage >= 55) return { grade: 'C', colorClass: 'text-[#B4690E] dark:text-[#E3A04F]' };
+  if (percentage >= 45) return { grade: 'D', colorClass: 'text-[#B4690E] dark:text-[#E3A04F]' };
+  if (percentage >= 35) return { grade: 'E', colorClass: 'text-[#B83232] dark:text-[#F28B82]' };
+  return { grade: 'U', colorClass: 'text-[#B83232] dark:text-[#F28B82]' };
 }

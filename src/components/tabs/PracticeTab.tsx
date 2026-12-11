@@ -325,14 +325,20 @@ export const PracticeTab: React.FC<PracticeTabProps> = ({
   const startRow = totalMatched === 0 ? 0 : safePage * PAGE_SIZE + 1;
   const endRow = Math.min(totalMatched, (safePage + 1) * PAGE_SIZE);
 
+  const selectClass =
+    'w-full bg-[#EDEBE4]/70 dark:bg-[#141615] border border-[#D8D5CB] dark:border-[#2B2F2C] text-xs rounded-lg px-2.5 py-2 text-[#1E211E] dark:text-[#ECEBE6] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-solid)]/35 focus:border-[var(--accent-solid)]';
+
+  const secondaryActionBtnClass =
+    'min-h-[38px] sm:min-h-0 px-3 sm:px-2.5 py-1.5 bg-[#FAF9F5] dark:bg-[#141615] border border-[#D8D5CB] dark:border-[#2B2F2C] hover:border-[var(--accent-solid)] text-[#1E211E] dark:text-[#ECEBE6] text-xs font-mono font-semibold rounded-lg cursor-pointer transition-colors';
+
   return (
     <section className="space-y-4">
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 border-b border-stone-200 dark:border-stone-800 pb-3">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 border-b border-[#E4E2DA] dark:border-[#2B2F2C] pb-3">
         <div>
-          <p className="text-[11px] font-mono uppercase tracking-widest text-stone-500 dark:text-stone-400">
+          <p className="text-[11px] font-mono uppercase tracking-widest text-[#5A5F58] dark:text-[#9C9F97]">
             Resources Archive · {totalIndexed.toLocaleString()} PDFs Indexed
           </p>
-          <h2 className="font-display text-xl sm:text-2xl font-semibold text-stone-900 dark:text-stone-50 mt-0.5">
+          <h2 className="font-display text-xl sm:text-2xl font-medium tracking-[-0.015em] text-[#1E211E] dark:text-[#ECEBE6] mt-0.5">
             Past Paper Practice
           </h2>
         </div>
@@ -342,7 +348,7 @@ export const PracticeTab: React.FC<PracticeTabProps> = ({
             <div
               role="group"
               aria-label="Curriculum track filter"
-              className="inline-flex bg-white dark:bg-[#14171D] p-0.5 rounded-lg border border-stone-300 dark:border-stone-700 gap-0.5"
+              className="inline-flex bg-[#EDEBE4] dark:bg-[#141615] p-0.5 rounded-lg border border-[#E4E2DA] dark:border-[#2B2F2C] gap-0.5"
             >
               {(
                 [
@@ -357,8 +363,8 @@ export const PracticeTab: React.FC<PracticeTabProps> = ({
                   onClick={() => onChangeStudyLevel(opt.id)}
                   className={`px-2.5 py-1 rounded-md text-[11px] font-semibold whitespace-nowrap cursor-pointer transition-colors ${
                     studyLevel === opt.id
-                      ? 'bg-[var(--accent-solid)] text-[var(--accent-fg)]'
-                      : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-white'
+                      ? 'bg-[#FFFFFF] dark:bg-[#1B1E1C] text-[var(--accent-ink)] shadow-xs'
+                      : 'text-[#5A5F58] dark:text-[#9C9F97] hover:text-[#1E211E] dark:hover:text-[#ECEBE6]'
                   }`}
                 >
                   {opt.label}
@@ -366,7 +372,7 @@ export const PracticeTab: React.FC<PracticeTabProps> = ({
               ))}
             </div>
           )}
-          <span className="text-xs font-mono tabular-nums text-stone-500 dark:text-stone-400">
+          <span className="text-xs font-mono tabular-nums text-[#5A5F58] dark:text-[#9C9F97]">
             {totalMatched === 0
               ? '0 results'
               : `${startRow}–${endRow} of ${totalMatched.toLocaleString()} ${
@@ -380,11 +386,11 @@ export const PracticeTab: React.FC<PracticeTabProps> = ({
                 disabled={safePage <= 0 || loading}
                 onClick={() => setPage((p) => Math.max(0, p - 1))}
                 aria-label="Previous page"
-                className="p-1.5 bg-white dark:bg-[#14171D] border border-stone-300 dark:border-stone-700 rounded-lg text-stone-700 dark:text-stone-300 disabled:opacity-40 cursor-pointer disabled:cursor-default"
+                className="p-1.5 bg-[#FFFFFF] dark:bg-[#1B1E1C] border border-[#E4E2DA] dark:border-[#2B2F2C] rounded-lg text-[#5A5F58] dark:text-[#9C9F97] disabled:opacity-40 cursor-pointer disabled:cursor-default"
               >
                 <ArrowLeft className="w-3.5 h-3.5" />
               </button>
-              <span className="px-2 text-xs font-mono tabular-nums text-stone-700 dark:text-stone-300">
+              <span className="px-2 text-xs font-mono tabular-nums text-[#1E211E] dark:text-[#ECEBE6]">
                 {safePage + 1}/{totalPages}
               </span>
               <button
@@ -392,7 +398,7 @@ export const PracticeTab: React.FC<PracticeTabProps> = ({
                 disabled={safePage >= totalPages - 1 || loading}
                 onClick={() => setPage((p) => Math.min(totalPages - 1, p + 1))}
                 aria-label="Next page"
-                className="p-1.5 bg-white dark:bg-[#14171D] border border-stone-300 dark:border-stone-700 rounded-lg text-stone-700 dark:text-stone-300 disabled:opacity-40 cursor-pointer disabled:cursor-default"
+                className="p-1.5 bg-[#FFFFFF] dark:bg-[#1B1E1C] border border-[#E4E2DA] dark:border-[#2B2F2C] rounded-lg text-[#5A5F58] dark:text-[#9C9F97] disabled:opacity-40 cursor-pointer disabled:cursor-default"
               >
                 <ArrowRight className="w-3.5 h-3.5" />
               </button>
@@ -403,7 +409,7 @@ export const PracticeTab: React.FC<PracticeTabProps> = ({
 
       {recentPapers.length > 0 && (
         <div className="flex flex-wrap items-center gap-2 pb-1">
-          <span className="text-xs font-medium text-stone-500 dark:text-stone-400 inline-flex items-center gap-1.5 mr-1">
+          <span className="text-xs font-medium text-[#5A5F58] dark:text-[#9C9F97] inline-flex items-center gap-1.5 mr-1">
             <History className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
             Recent:
           </span>
@@ -412,7 +418,7 @@ export const PracticeTab: React.FC<PracticeTabProps> = ({
               key={p.code}
               type="button"
               onClick={() => onOpenPdf(p.path, p.name, p.code)}
-              className="px-3 py-1 bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 hover:border-[var(--accent-solid)] rounded-lg text-xs text-stone-800 dark:text-stone-200 inline-flex items-center gap-1.5 transition-colors truncate max-w-xs cursor-pointer"
+              className="px-3 py-1 bg-[#FFFFFF] dark:bg-[#1B1E1C] border border-[#E4E2DA] dark:border-[#2B2F2C] hover:border-[var(--accent-solid)] rounded-lg text-xs text-[#1E211E] dark:text-[#ECEBE6] inline-flex items-center gap-1.5 transition-colors truncate max-w-xs cursor-pointer"
             >
               <FileText className="w-3 h-3 text-[var(--accent-ink)] shrink-0" />
               <span className="truncate">{p.name}</span>
@@ -426,13 +432,13 @@ export const PracticeTab: React.FC<PracticeTabProps> = ({
         <button
           type="button"
           onClick={() => setMobileFiltersOpen((o) => !o)}
-          className="flex-1 min-h-[42px] px-3.5 py-2 bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 rounded-xl text-xs font-semibold text-stone-800 dark:text-stone-200 flex items-center justify-between gap-2 cursor-pointer"
+          className="flex-1 min-h-[42px] px-3.5 py-2 bg-[#FFFFFF] dark:bg-[#1B1E1C] border border-[#E4E2DA] dark:border-[#2B2F2C] rounded-[10px] text-xs font-semibold text-[#1E211E] dark:text-[#ECEBE6] flex items-center justify-between gap-2 cursor-pointer"
         >
           <span className="inline-flex items-center gap-2">
             <SlidersHorizontal className="w-4 h-4 text-[var(--accent-ink)]" />
             <span>{mobileFiltersOpen ? 'Hide Filters' : 'Filters'}</span>
           </span>
-          <span className="font-mono text-[11px] text-stone-500 dark:text-stone-400">
+          <span className="font-mono text-[11px] text-[#5A5F58] dark:text-[#9C9F97]">
             {subject !== 'all' ? subject : 'All'}
             {activeFilterCount > 0 ? ` · ${activeFilterCount} active` : ''}
           </span>
@@ -440,27 +446,24 @@ export const PracticeTab: React.FC<PracticeTabProps> = ({
         <button
           type="button"
           onClick={handleRoulette}
-          className="min-h-[42px] px-3.5 py-2 bg-[var(--accent-solid)] text-[var(--accent-fg)] text-xs font-semibold rounded-xl inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+          className="min-h-[42px] px-3.5 py-2 bg-[var(--accent-solid)] text-[var(--accent-fg)] text-xs font-semibold rounded-[10px] inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
         >
           <Dices className="w-4 h-4" />
           <span>Roulette</span>
         </button>
       </div>
 
+      {/* Single Clean Filter Surface */}
       <div
-        className={`bg-white dark:bg-[#14171D] p-4 rounded-xl border border-stone-200 dark:border-stone-800 ${
+        className={`bg-[#FFFFFF] dark:bg-[#1B1E1C] p-4 rounded-[10px] border border-[#E4E2DA] dark:border-[#2B2F2C] shadow-[0_2px_8px_rgba(24,24,21,0.04)] ${
           mobileFiltersOpen ? 'grid' : 'hidden'
         } sm:grid grid-cols-2 sm:grid-cols-6 gap-3`}
       >
         <div>
-          <label className="block text-[11px] font-medium text-stone-500 dark:text-stone-400 mb-1">
+          <label className="block text-[11px] font-medium text-[#5A5F58] dark:text-[#9C9F97] mb-1">
             Subject
           </label>
-          <select
-            value={subject}
-            onChange={(e) => setSubject(e.target.value)}
-            className="w-full bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-300 dark:border-stone-700 text-xs rounded-lg px-2.5 py-2 text-stone-900 dark:text-stone-100 focus:outline-none focus:border-[var(--accent-solid)]"
-          >
+          <select value={subject} onChange={(e) => setSubject(e.target.value)} className={selectClass}>
             <option value="all">All Subjects</option>
             {facets.subjects.map((sub) => (
               <option key={sub} value={sub}>
@@ -471,14 +474,10 @@ export const PracticeTab: React.FC<PracticeTabProps> = ({
         </div>
 
         <div>
-          <label className="block text-[11px] font-medium text-stone-500 dark:text-stone-400 mb-1">
+          <label className="block text-[11px] font-medium text-[#5A5F58] dark:text-[#9C9F97] mb-1">
             Year
           </label>
-          <select
-            value={year}
-            onChange={(e) => setYear(e.target.value)}
-            className="w-full bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-300 dark:border-stone-700 text-xs rounded-lg px-2.5 py-2 text-stone-900 dark:text-stone-100 focus:outline-none focus:border-[var(--accent-solid)]"
-          >
+          <select value={year} onChange={(e) => setYear(e.target.value)} className={selectClass}>
             <option value="all">All Years</option>
             {facets.years.map((y) => (
               <option key={y} value={y}>
@@ -489,14 +488,10 @@ export const PracticeTab: React.FC<PracticeTabProps> = ({
         </div>
 
         <div>
-          <label className="block text-[11px] font-medium text-stone-500 dark:text-stone-400 mb-1">
+          <label className="block text-[11px] font-medium text-[#5A5F58] dark:text-[#9C9F97] mb-1">
             Session
           </label>
-          <select
-            value={session}
-            onChange={(e) => setSession(e.target.value)}
-            className="w-full bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-300 dark:border-stone-700 text-xs rounded-lg px-2.5 py-2 text-stone-900 dark:text-stone-100 focus:outline-none focus:border-[var(--accent-solid)]"
-          >
+          <select value={session} onChange={(e) => setSession(e.target.value)} className={selectClass}>
             <option value="all">All Sessions</option>
             {facets.sessions.map((s) => (
               <option key={s} value={s}>
@@ -507,14 +502,10 @@ export const PracticeTab: React.FC<PracticeTabProps> = ({
         </div>
 
         <div>
-          <label className="block text-[11px] font-medium text-stone-500 dark:text-stone-400 mb-1">
+          <label className="block text-[11px] font-medium text-[#5A5F58] dark:text-[#9C9F97] mb-1">
             Variant
           </label>
-          <select
-            value={variant}
-            onChange={(e) => setVariant(e.target.value)}
-            className="w-full bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-300 dark:border-stone-700 text-xs rounded-lg px-2.5 py-2 text-stone-900 dark:text-stone-100 focus:outline-none focus:border-[var(--accent-solid)]"
-          >
+          <select value={variant} onChange={(e) => setVariant(e.target.value)} className={selectClass}>
             <option value="all">All Variants</option>
             {facets.variants.map((v) => (
               <option key={v} value={v}>
@@ -525,14 +516,10 @@ export const PracticeTab: React.FC<PracticeTabProps> = ({
         </div>
 
         <div>
-          <label className="block text-[11px] font-medium text-stone-500 dark:text-stone-400 mb-1">
+          <label className="block text-[11px] font-medium text-[#5A5F58] dark:text-[#9C9F97] mb-1">
             Document
           </label>
-          <select
-            value={category}
-            onChange={(e) => setCategory(e.target.value)}
-            className="w-full bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-300 dark:border-stone-700 text-xs rounded-lg px-2.5 py-2 text-stone-900 dark:text-stone-100 focus:outline-none focus:border-[var(--accent-solid)]"
-          >
+          <select value={category} onChange={(e) => setCategory(e.target.value)} className={selectClass}>
             <option value="all">All Documents</option>
             {facets.categories.map((c) => (
               <option key={c} value={c}>
@@ -546,7 +533,7 @@ export const PracticeTab: React.FC<PracticeTabProps> = ({
           <button
             type="button"
             onClick={handleRoulette}
-            className="w-full py-2 px-3 bg-[var(--accent-solid)] text-[var(--accent-fg)] hover:opacity-90 text-xs font-semibold rounded-lg inline-flex items-center justify-center gap-1.5 cursor-pointer"
+            className="w-full py-2 px-3 bg-[var(--accent-solid)] text-[var(--accent-fg)] hover:opacity-95 text-xs font-semibold rounded-lg inline-flex items-center justify-center gap-1.5 cursor-pointer"
           >
             <Dices className="w-3.5 h-3.5" />
             <span>Roulette</span>
@@ -556,7 +543,7 @@ export const PracticeTab: React.FC<PracticeTabProps> = ({
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex bg-white dark:bg-[#14171D] p-1 rounded-lg border border-stone-200 dark:border-stone-800 gap-1">
+          <div className="inline-flex bg-[#EDEBE4] dark:bg-[#141615] p-1 rounded-lg border border-[#E4E2DA] dark:border-[#2B2F2C] gap-1">
             {(['grouped', 'files'] as const).map((m) => (
               <button
                 key={m}
@@ -564,8 +551,8 @@ export const PracticeTab: React.FC<PracticeTabProps> = ({
                 onClick={() => setViewMode(m)}
                 className={`px-3 py-1 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
                   viewMode === m
-                    ? 'bg-[var(--accent-solid)] text-[var(--accent-fg)]'
-                    : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-white'
+                    ? 'bg-[#FFFFFF] dark:bg-[#1B1E1C] text-[var(--accent-ink)] shadow-xs'
+                    : 'text-[#5A5F58] dark:text-[#9C9F97] hover:text-[#1E211E] dark:hover:text-[#ECEBE6]'
                 }`}
               >
                 {m === 'grouped' ? 'Grouped (QP + MS)' : 'All PDFs'}
@@ -573,7 +560,7 @@ export const PracticeTab: React.FC<PracticeTabProps> = ({
             ))}
           </div>
 
-          <div className="inline-flex bg-white dark:bg-[#14171D] p-1 rounded-lg border border-stone-200 dark:border-stone-800 gap-1">
+          <div className="inline-flex bg-[#EDEBE4] dark:bg-[#141615] p-1 rounded-lg border border-[#E4E2DA] dark:border-[#2B2F2C] gap-1">
             {(['all', 'unattempted', 'completed'] as const).map((filter) => (
               <button
                 key={filter}
@@ -581,8 +568,8 @@ export const PracticeTab: React.FC<PracticeTabProps> = ({
                 onClick={() => setCompletionFilter(filter)}
                 className={`px-3 py-1 text-xs font-semibold rounded-md capitalize transition-colors cursor-pointer ${
                   completionFilter === filter
-                    ? 'bg-[var(--accent-solid)] text-[var(--accent-fg)]'
-                    : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-white'
+                    ? 'bg-[#FFFFFF] dark:bg-[#1B1E1C] text-[var(--accent-ink)] shadow-xs'
+                    : 'text-[#5A5F58] dark:text-[#9C9F97] hover:text-[#1E211E] dark:hover:text-[#ECEBE6]'
                 }`}
               >
                 {filter}
@@ -600,7 +587,7 @@ export const PracticeTab: React.FC<PracticeTabProps> = ({
             <button
               type="button"
               onClick={resetFilters}
-              className="px-3 py-1.5 bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 hover:border-stone-400 text-stone-700 dark:text-stone-300 text-xs font-medium rounded-lg cursor-pointer"
+              className="px-3 py-1.5 bg-[#FFFFFF] dark:bg-[#1B1E1C] border border-[#E4E2DA] dark:border-[#2B2F2C] hover:border-[#5A5F58] text-[#5A5F58] dark:text-[#9C9F97] text-xs font-medium rounded-lg cursor-pointer"
             >
               Reset Filters
             </button>
@@ -609,7 +596,7 @@ export const PracticeTab: React.FC<PracticeTabProps> = ({
             type="button"
             disabled={rescanning}
             onClick={() => void fetchPapers({ refresh: true })}
-            className="px-3 py-1.5 bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 hover:border-[var(--accent-solid)] text-stone-800 dark:text-stone-200 text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+            className="px-3 py-1.5 bg-[#FFFFFF] dark:bg-[#1B1E1C] border border-[#E4E2DA] dark:border-[#2B2F2C] hover:border-[var(--accent-solid)] text-[#1E211E] dark:text-[#ECEBE6] text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
           >
             <RefreshCw className={`w-3.5 h-3.5 text-[var(--accent-ink)] ${rescanning ? 'animate-spin' : ''}`} />
             <span>{rescanning ? 'Scanning...' : 'Rescan Resources'}</span>
@@ -618,7 +605,7 @@ export const PracticeTab: React.FC<PracticeTabProps> = ({
       </div>
 
       {!sourceFound && !loading && (
-        <div className="p-4 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 text-xs text-amber-900 dark:text-amber-200 flex items-start gap-3">
+        <div className="p-4 rounded-[10px] bg-[#FDF8EE] dark:bg-[#281F12] border border-[#EAD4B0] dark:border-[#594322] text-xs text-[#B4690E] dark:text-[#E3A04F] flex items-start gap-3">
           <FolderSearch className="w-4 h-4 shrink-0 mt-0.5" />
           <div className="space-y-1">
             <p className="font-semibold">Resources folder not detected on this server yet</p>
@@ -630,25 +617,25 @@ export const PracticeTab: React.FC<PracticeTabProps> = ({
       )}
 
       {loadError && (
-        <div className="p-4 rounded-xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800 text-xs text-rose-700 dark:text-rose-300">
+        <div className="p-4 rounded-[10px] bg-[#FDF2F2] dark:bg-[#2A1515] border border-[#EBCBCB] dark:border-[#5C2929] text-xs text-[#B83232] dark:text-[#F28B82]">
           {loadError}
         </div>
       )}
 
       {/* Tabular Paper Ledger */}
-      <div className="bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 rounded-xl divide-y divide-stone-200 dark:divide-stone-800 overflow-hidden">
+      <div className="bg-[#FFFFFF] dark:bg-[#1B1E1C] border border-[#E4E2DA] dark:border-[#2B2F2C] rounded-[10px] divide-y divide-[#E4E2DA] dark:divide-[#2B2F2C] overflow-hidden shadow-[0_2px_8px_rgba(24,24,21,0.04)]">
         {loading ? (
-          <div className="p-8 text-center text-xs text-stone-500 dark:text-stone-400">
+          <div className="p-8 text-center text-xs text-[#5A5F58] dark:text-[#9C9F97]">
             Scanning past papers from resources folder...
           </div>
         ) : activeCount === 0 ? (
-          <div className="p-8 text-center text-xs text-stone-500 dark:text-stone-400 space-y-2">
+          <div className="p-8 text-center text-xs text-[#5A5F58] dark:text-[#9C9F97] space-y-2">
             <p>No past papers match the current filter.</p>
             {totalIndexed > 0 && (
               <button
                 type="button"
                 onClick={resetFilters}
-                className="px-3 py-1.5 bg-[#FAF8F4] dark:bg-[#1B1F27] border border-stone-300 dark:border-stone-700 rounded-lg text-xs font-semibold text-stone-800 dark:text-stone-200 cursor-pointer"
+                className="px-3 py-1.5 bg-[#FAF9F5] dark:bg-[#141615] border border-[#D8D5CB] dark:border-[#2B2F2C] rounded-lg text-xs font-semibold text-[#1E211E] dark:text-[#ECEBE6] cursor-pointer"
               >
                 Show All {totalIndexed.toLocaleString()} Files
               </button>
@@ -694,7 +681,7 @@ export const PracticeTab: React.FC<PracticeTabProps> = ({
                 key={g.groupKey}
                 className={`${
                   compact ? 'px-4 py-2.5' : 'px-4 py-3.5'
-                } flex flex-col lg:flex-row lg:items-center justify-between gap-3 hover:bg-[#FAF8F4] dark:hover:bg-[#181C24] transition-colors`}
+                } flex flex-col lg:flex-row lg:items-center justify-between gap-3 hover:bg-[#FAF9F5] dark:hover:bg-[#222623] transition-colors`}
               >
                 <div className="flex items-center gap-3 min-w-0">
                   <button
@@ -703,19 +690,19 @@ export const PracticeTab: React.FC<PracticeTabProps> = ({
                     aria-label={isFlagged ? 'Unflag paper' : 'Flag paper for review'}
                     className={`p-1 cursor-pointer transition-colors ${
                       isFlagged
-                        ? 'text-amber-500'
-                        : 'text-stone-300 dark:text-stone-600 hover:text-amber-500'
+                        ? 'text-[#B4690E] dark:text-[#E3A04F]'
+                        : 'text-[#C8C5BC] dark:text-[#4A4E48] hover:text-[#B4690E]'
                     }`}
                   >
-                    <Star className={`w-4 h-4 ${isFlagged ? 'fill-amber-500' : ''}`} />
+                    <Star className={`w-4 h-4 ${isFlagged ? 'fill-current' : ''}`} />
                   </button>
                   <FileText className="w-4 h-4 text-[var(--accent-ink)] shrink-0" />
                   <div className="min-w-0">
-                    <h4 className="text-sm font-semibold text-stone-900 dark:text-stone-100 truncate">
+                    <h4 className="text-sm font-semibold text-[#1E211E] dark:text-[#ECEBE6] truncate">
                       {g.name}
                     </h4>
-                    <p className="text-xs text-stone-500 dark:text-stone-400 font-mono tabular-nums flex flex-wrap items-center gap-2">
-                      <span>{SUBJECT_LABELS[g.subject] || g.subject || 'General'}</span>
+                    <p className="text-xs text-[#5A5F58] dark:text-[#9C9F97] font-mono tabular-nums flex flex-wrap items-center gap-2">
+                      <span className="font-sans">{SUBJECT_LABELS[g.subject] || g.subject || 'General'}</span>
                       <span aria-hidden="true">·</span>
                       <span>{g.code}</span>
                       {pbEval && (
@@ -735,7 +722,7 @@ export const PracticeTab: React.FC<PracticeTabProps> = ({
                     <button
                       type="button"
                       onClick={() => onOpenSplit(g)}
-                      className="min-h-[38px] sm:min-h-0 px-3 py-1.5 bg-[var(--accent-solid)] text-[var(--accent-fg)] hover:opacity-90 text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 cursor-pointer"
+                      className="min-h-[38px] sm:min-h-0 px-3 py-1.5 bg-[var(--accent-solid)] text-[var(--accent-fg)] hover:opacity-95 text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 cursor-pointer"
                     >
                       <Columns2 className="w-3.5 h-3.5" />
                       <span>Split Solve</span>
@@ -746,11 +733,11 @@ export const PracticeTab: React.FC<PracticeTabProps> = ({
                     <button
                       type="button"
                       onClick={() => onOpenPdf(g.qp!.fullPath, g.qp!.name, g.qp!.code)}
-                      className={`min-h-[38px] sm:min-h-0 px-3 sm:px-2.5 py-1.5 text-xs font-mono font-semibold rounded-lg cursor-pointer ${
+                      className={
                         hasSplitPair
-                          ? 'bg-[#FAF8F4] dark:bg-[#1B1F27] border border-stone-300 dark:border-stone-700 text-stone-800 dark:text-stone-200 hover:border-[var(--accent-solid)]'
-                          : 'bg-[var(--accent-solid)] text-[var(--accent-fg)] hover:opacity-90'
-                      }`}
+                          ? secondaryActionBtnClass
+                          : 'min-h-[38px] sm:min-h-0 px-3 sm:px-2.5 py-1.5 bg-[var(--accent-solid)] text-[var(--accent-fg)] hover:opacity-95 text-xs font-mono font-semibold rounded-lg cursor-pointer'
+                      }
                     >
                       QP
                     </button>
@@ -760,7 +747,7 @@ export const PracticeTab: React.FC<PracticeTabProps> = ({
                     <button
                       type="button"
                       onClick={() => onOpenPdf(g.ms!.fullPath, g.ms!.name, g.ms!.code)}
-                      className="min-h-[38px] sm:min-h-0 px-3 sm:px-2.5 py-1.5 bg-[#FAF8F4] dark:bg-[#1B1F27] border border-stone-300 dark:border-stone-700 hover:border-[var(--accent-solid)] text-stone-800 dark:text-stone-200 text-xs font-mono font-semibold rounded-lg cursor-pointer"
+                      className={secondaryActionBtnClass}
                     >
                       MS
                     </button>
@@ -770,7 +757,7 @@ export const PracticeTab: React.FC<PracticeTabProps> = ({
                     <button
                       type="button"
                       onClick={() => onOpenPdf(g.er!.fullPath, g.er!.name, g.er!.code)}
-                      className="min-h-[38px] sm:min-h-0 px-3 sm:px-2.5 py-1.5 bg-[#FAF8F4] dark:bg-[#1B1F27] border border-stone-300 dark:border-stone-700 hover:border-[var(--accent-solid)] text-stone-700 dark:text-stone-300 text-xs font-mono font-semibold rounded-lg cursor-pointer"
+                      className={secondaryActionBtnClass}
                     >
                       ER
                     </button>
@@ -780,7 +767,7 @@ export const PracticeTab: React.FC<PracticeTabProps> = ({
                     <button
                       type="button"
                       onClick={() => onOpenPdf(g.gt!.fullPath, g.gt!.name, g.gt!.code)}
-                      className="min-h-[38px] sm:min-h-0 px-3 sm:px-2.5 py-1.5 bg-[#FAF8F4] dark:bg-[#1B1F27] border border-stone-300 dark:border-stone-700 hover:border-[var(--accent-solid)] text-stone-700 dark:text-stone-300 text-xs font-mono font-semibold rounded-lg cursor-pointer"
+                      className={secondaryActionBtnClass}
                     >
                       GT
                     </button>
@@ -791,7 +778,7 @@ export const PracticeTab: React.FC<PracticeTabProps> = ({
                       type="button"
                       title="Open Insert PDF"
                       onClick={() => onOpenPdf(g.ins!.fullPath, g.ins!.name, g.ins!.code)}
-                      className="min-h-[38px] sm:min-h-0 px-3 sm:px-2.5 py-1.5 bg-[#FAF8F4] dark:bg-[#1B1F27] border border-stone-300 dark:border-stone-700 hover:border-[var(--accent-solid)] text-stone-700 dark:text-stone-300 text-xs font-mono font-semibold rounded-lg cursor-pointer"
+                      className={secondaryActionBtnClass}
                     >
                       IN
                     </button>
@@ -802,7 +789,7 @@ export const PracticeTab: React.FC<PracticeTabProps> = ({
                       type="button"
                       title="Open Confidential Instructions PDF"
                       onClick={() => onOpenPdf(g.ci!.fullPath, g.ci!.name, g.ci!.code)}
-                      className="min-h-[38px] sm:min-h-0 px-3 sm:px-2.5 py-1.5 bg-[#FAF8F4] dark:bg-[#1B1F27] border border-stone-300 dark:border-stone-700 hover:border-[var(--accent-solid)] text-stone-700 dark:text-stone-300 text-xs font-mono font-semibold rounded-lg cursor-pointer"
+                      className={secondaryActionBtnClass}
                     >
                       CI
                     </button>
@@ -819,7 +806,7 @@ export const PracticeTab: React.FC<PracticeTabProps> = ({
                           g.ms?.fullPath || null
                         )
                       }
-                      className="min-h-[38px] sm:min-h-0 px-3 sm:px-2.5 py-1.5 bg-[#FAF8F4] dark:bg-[#1B1F27] border border-stone-300 dark:border-stone-700 hover:border-[var(--accent-solid)] text-stone-800 dark:text-stone-200 text-xs font-semibold rounded-lg inline-flex items-center gap-1 cursor-pointer"
+                      className="min-h-[38px] sm:min-h-0 px-3 sm:px-2.5 py-1.5 bg-[#FAF9F5] dark:bg-[#141615] border border-[#D8D5CB] dark:border-[#2B2F2C] hover:border-[var(--accent-solid)] text-[#1E211E] dark:text-[#ECEBE6] text-xs font-semibold rounded-lg inline-flex items-center gap-1 cursor-pointer"
                     >
                       <Zap className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
                       <span>MCQ</span>
@@ -829,7 +816,7 @@ export const PracticeTab: React.FC<PracticeTabProps> = ({
                   <button
                     type="button"
                     onClick={() => onOpenLog(logTargetName)}
-                    className="min-h-[38px] sm:min-h-0 px-3 sm:px-2.5 py-1.5 bg-[#FAF8F4] dark:bg-[#1B1F27] border border-stone-300 dark:border-stone-700 hover:border-stone-500 text-stone-800 dark:text-stone-200 text-xs font-semibold rounded-lg inline-flex items-center gap-1 cursor-pointer"
+                    className="min-h-[38px] sm:min-h-0 px-3 sm:px-2.5 py-1.5 bg-[#FAF9F5] dark:bg-[#141615] border border-[#D8D5CB] dark:border-[#2B2F2C] hover:border-[#5A5F58] text-[#1E211E] dark:text-[#ECEBE6] text-xs font-semibold rounded-lg inline-flex items-center gap-1 cursor-pointer"
                   >
                     <Check className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
                     <span>Log</span>
@@ -868,7 +855,7 @@ export const PracticeTab: React.FC<PracticeTabProps> = ({
                 key={p.fullPath}
                 className={`${
                   compact ? 'px-4 py-2.5' : 'px-4 py-3.5'
-                } flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-[#FAF8F4] dark:hover:bg-[#181C24] transition-colors`}
+                } flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-[#FAF9F5] dark:hover:bg-[#222623] transition-colors`}
               >
                 <div className="flex items-center gap-3 min-w-0">
                   <button
@@ -877,18 +864,18 @@ export const PracticeTab: React.FC<PracticeTabProps> = ({
                     aria-label={isFlagged ? 'Unflag paper' : 'Flag paper for review'}
                     className={`p-1 cursor-pointer transition-colors ${
                       isFlagged
-                        ? 'text-amber-500'
-                        : 'text-stone-300 dark:text-stone-600 hover:text-amber-500'
+                        ? 'text-[#B4690E] dark:text-[#E3A04F]'
+                        : 'text-[#C8C5BC] dark:text-[#4A4E48] hover:text-[#B4690E]'
                     }`}
                   >
-                    <Star className={`w-4 h-4 ${isFlagged ? 'fill-amber-500' : ''}`} />
+                    <Star className={`w-4 h-4 ${isFlagged ? 'fill-current' : ''}`} />
                   </button>
                   <FileText className="w-4 h-4 text-[var(--accent-ink)] shrink-0" />
                   <div className="min-w-0">
-                    <h4 className="text-sm font-semibold text-stone-900 dark:text-stone-100 truncate">
+                    <h4 className="text-sm font-semibold text-[#1E211E] dark:text-[#ECEBE6] truncate">
                       {p.name}
                     </h4>
-                    <p className="text-xs text-stone-500 dark:text-stone-400 font-mono tabular-nums flex flex-wrap items-center gap-2">
+                    <p className="text-xs text-[#5A5F58] dark:text-[#9C9F97] font-mono tabular-nums flex flex-wrap items-center gap-2">
                       <span>{p.code}</span>
                       {p.subject !== 'other' && (
                         <>
@@ -897,7 +884,7 @@ export const PracticeTab: React.FC<PracticeTabProps> = ({
                         </>
                       )}
                       <span aria-hidden="true">·</span>
-                      <span>{p.category}</span>
+                      <span className="font-sans">{p.category}</span>
                       {pbInfo && (
                         <>
                           <span aria-hidden="true">·</span>
@@ -914,7 +901,7 @@ export const PracticeTab: React.FC<PracticeTabProps> = ({
                   <button
                     type="button"
                     onClick={() => onOpenPdf(p.fullPath, p.name, p.code)}
-                    className="min-h-[38px] sm:min-h-0 px-3.5 py-1.5 bg-[var(--accent-solid)] text-[var(--accent-fg)] hover:opacity-90 text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 cursor-pointer"
+                    className="min-h-[38px] sm:min-h-0 px-3.5 py-1.5 bg-[var(--accent-solid)] text-[var(--accent-fg)] hover:opacity-95 text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 cursor-pointer"
                   >
                     <ArrowUpRight className="w-3.5 h-3.5" />
                     <span>Open</span>
@@ -934,7 +921,7 @@ export const PracticeTab: React.FC<PracticeTabProps> = ({
                             : matchGroup?.ms?.fullPath || null;
                         onOpenMcq(p.vCode, p.name, qpPath, msPath);
                       }}
-                      className="min-h-[38px] sm:min-h-0 px-3.5 py-1.5 bg-[#FAF8F4] dark:bg-[#1B1F27] border border-stone-300 dark:border-stone-700 hover:border-[var(--accent-solid)] text-stone-800 dark:text-stone-200 text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 cursor-pointer"
+                      className="min-h-[38px] sm:min-h-0 px-3.5 py-1.5 bg-[#FAF9F5] dark:bg-[#141615] border border-[#D8D5CB] dark:border-[#2B2F2C] hover:border-[var(--accent-solid)] text-[#1E211E] dark:text-[#ECEBE6] text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 cursor-pointer"
                     >
                       <Zap className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
                       <span>Solver</span>
@@ -943,7 +930,7 @@ export const PracticeTab: React.FC<PracticeTabProps> = ({
                   <button
                     type="button"
                     onClick={() => onOpenLog(p.name)}
-                    className="min-h-[38px] sm:min-h-0 px-3.5 py-1.5 bg-[#FAF8F4] dark:bg-[#1B1F27] border border-stone-300 dark:border-stone-700 hover:border-stone-500 text-stone-800 dark:text-stone-200 text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 cursor-pointer"
+                    className="min-h-[38px] sm:min-h-0 px-3.5 py-1.5 bg-[#FAF9F5] dark:bg-[#141615] border border-[#D8D5CB] dark:border-[#2B2F2C] hover:border-[#5A5F58] text-[#1E211E] dark:text-[#ECEBE6] text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 cursor-pointer"
                   >
                     <Check className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
                     <span>Log</span>
@@ -956,8 +943,8 @@ export const PracticeTab: React.FC<PracticeTabProps> = ({
       </div>
 
       {totalPages > 1 && (
-        <div className="flex flex-wrap items-center justify-between gap-3 bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 px-4 py-2.5 rounded-xl">
-          <span className="text-xs font-mono tabular-nums text-stone-500 dark:text-stone-400">
+        <div className="flex flex-wrap items-center justify-between gap-3 bg-[#FFFFFF] dark:bg-[#1B1E1C] border border-[#E4E2DA] dark:border-[#2B2F2C] px-4 py-2.5 rounded-[10px]">
+          <span className="text-xs font-mono tabular-nums text-[#5A5F58] dark:text-[#9C9F97]">
             Page {safePage + 1} of {totalPages} · {totalMatched.toLocaleString()} total
           </span>
           <div className="flex items-center gap-1.5">
@@ -968,7 +955,7 @@ export const PracticeTab: React.FC<PracticeTabProps> = ({
                 setPage(0);
                 window.scrollTo({ top: 0, behavior: 'smooth' });
               }}
-              className="px-2.5 py-1.5 bg-[#FAF8F4] dark:bg-[#1B1F27] border border-stone-300 dark:border-stone-700 text-stone-700 dark:text-stone-300 text-xs font-semibold rounded-lg disabled:opacity-40 cursor-pointer disabled:cursor-default"
+              className="px-2.5 py-1.5 bg-[#FAF9F5] dark:bg-[#141615] border border-[#D8D5CB] dark:border-[#2B2F2C] text-[#5A5F58] dark:text-[#9C9F97] text-xs font-semibold rounded-lg disabled:opacity-40 cursor-pointer disabled:cursor-default"
             >
               First
             </button>
@@ -979,7 +966,7 @@ export const PracticeTab: React.FC<PracticeTabProps> = ({
                 setPage((p) => Math.max(0, p - 1));
                 window.scrollTo({ top: 0, behavior: 'smooth' });
               }}
-              className="px-3 py-1.5 bg-[#FAF8F4] dark:bg-[#1B1F27] border border-stone-300 dark:border-stone-700 text-stone-800 dark:text-stone-200 text-xs font-semibold rounded-lg inline-flex items-center gap-1 disabled:opacity-40 cursor-pointer disabled:cursor-default"
+              className="px-3 py-1.5 bg-[#FAF9F5] dark:bg-[#141615] border border-[#D8D5CB] dark:border-[#2B2F2C] text-[#1E211E] dark:text-[#ECEBE6] text-xs font-semibold rounded-lg inline-flex items-center gap-1 disabled:opacity-40 cursor-pointer disabled:cursor-default"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
               <span>Prev</span>

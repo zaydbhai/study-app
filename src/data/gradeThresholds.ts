@@ -85,19 +85,19 @@ export const COMPONENT_THRESHOLDS: Record<string, Record<string, ComponentThresh
 export function getGradeColorClass(grade: string): string {
   switch (grade) {
     case 'A*':
-      return 'text-emerald-700 dark:text-emerald-400';
+      return 'text-[#157A4B] dark:text-[#57C49B]';
     case 'A':
-      return 'text-emerald-600 dark:text-emerald-300';
+      return 'text-[#156145] dark:text-[#57C49B]';
     case 'B':
-      return 'text-sky-700 dark:text-sky-400';
+      return 'text-[#1D5F8A] dark:text-[#7BB7E2]';
     case 'C':
-      return 'text-amber-700 dark:text-amber-400';
+      return 'text-[#B4690E] dark:text-[#E3A04F]';
     case 'D':
-      return 'text-orange-700 dark:text-orange-400';
+      return 'text-[#B4690E] dark:text-[#E3A04F]';
     case 'E':
-      return 'text-rose-700 dark:text-rose-400';
+      return 'text-[#B83232] dark:text-[#F28B82]';
     default:
-      return 'text-rose-800 dark:text-rose-500';
+      return 'text-[#B83232] dark:text-[#F28B82]';
   }
 }
 

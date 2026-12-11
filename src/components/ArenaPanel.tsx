@@ -316,16 +316,16 @@ export const ArenaPanel: React.FC<ArenaPanelProps> = ({ onNotify }) => {
     : 0;
 
   return (
-    <div className="bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 rounded-xl p-5 sm:p-6 space-y-6">
-      <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4 border-b border-stone-200 dark:border-stone-800 pb-4">
+    <div className="bg-[#FFFFFF] dark:bg-[#1B1E1C] border border-[#E4E2DA] dark:border-[#2B2F2C] rounded-[10px] shadow-[0_2px_8px_rgba(24,24,21,0.04)] p-5 sm:p-6 space-y-6">
+      <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4 border-b border-[#E4E2DA] dark:border-[#2B2F2C] pb-4">
         <div className="space-y-1">
           <div className="flex items-center gap-2">
             <ShieldCheck className="w-4 h-4 text-[var(--accent-ink)]" />
-            <h3 className="text-sm font-semibold text-stone-900 dark:text-stone-100">
+            <h3 className="text-sm font-semibold text-[#1E211E] dark:text-[#ECEBE6]">
               Verified Daily MCQ Sprint &amp; Study Circles
             </h3>
           </div>
-          <p className="text-xs text-stone-500 dark:text-stone-400">
+          <p className="text-xs text-[#5A5F58] dark:text-[#9C9F97]">
             Anti-cheat leaderboard ranked strictly on server-graded 10-question Paper 1 daily sprints (one ranked run per subject each day).
           </p>
         </div>
@@ -342,7 +342,7 @@ export const ArenaPanel: React.FC<ArenaPanelProps> = ({ onNotify }) => {
           <button
             type="button"
             onClick={() => setCircleMode((m) => (m === 'join' ? 'none' : 'join'))}
-            className="px-3 py-1.5 bg-[#FAF8F4] dark:bg-[#1B1F27] border border-stone-300 dark:border-stone-700 hover:border-[var(--accent-solid)] text-stone-800 dark:text-stone-200 text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+            className="px-3 py-1.5 bg-[#FAF9F5] dark:bg-[#141615] border border-[#D8D5CB] dark:border-[#2B2F2C] hover:border-[var(--accent-solid)] text-[#1E211E] dark:text-[#ECEBE6] text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
           >
             <UserPlus className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
             <span>Join with Code</span>
@@ -353,7 +353,7 @@ export const ArenaPanel: React.FC<ArenaPanelProps> = ({ onNotify }) => {
       {circleMode === 'create' && (
         <form
           onSubmit={handleCreateCircle}
-          className="bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-200 dark:border-stone-800 rounded-lg p-3.5 flex flex-wrap items-center gap-2.5"
+          className="bg-[#FAF9F5] dark:bg-[#141615] border border-[#E4E2DA] dark:border-[#2B2F2C] rounded-lg p-3.5 flex flex-wrap items-center gap-2.5"
         >
           <input
             type="text"
@@ -361,7 +361,7 @@ export const ArenaPanel: React.FC<ArenaPanelProps> = ({ onNotify }) => {
             onChange={(e) => setCircleNameInput(e.target.value)}
             placeholder="Circle name (e.g. A2 Chemistry Squad)"
             maxLength={40}
-            className="flex-1 min-w-[200px] bg-white dark:bg-[#14171D] border border-stone-300 dark:border-stone-700 rounded-lg px-3 py-1.5 text-xs text-stone-900 dark:text-stone-100 focus:outline-none focus:border-[var(--accent-solid)]"
+            className="flex-1 min-w-[200px] bg-[#FFFFFF] dark:bg-[#1B1E1C] border border-[#D8D5CB] dark:border-[#2B2F2C] rounded-lg px-3 py-1.5 text-xs text-[#1E211E] dark:text-[#ECEBE6] focus:outline-none focus:border-[var(--accent-solid)]"
           />
           <button
             type="submit"
@@ -373,7 +373,7 @@ export const ArenaPanel: React.FC<ArenaPanelProps> = ({ onNotify }) => {
           <button
             type="button"
             onClick={() => setCircleMode('none')}
-            className="px-2.5 py-1.5 text-xs text-stone-500 hover:text-stone-800 dark:hover:text-stone-200 cursor-pointer"
+            className="px-2.5 py-1.5 text-xs text-[#5A5F58] dark:text-[#9C9F97] hover:text-[#1E211E] dark:hover:text-[#ECEBE6] cursor-pointer"
           >
             Cancel
           </button>
@@ -383,7 +383,7 @@ export const ArenaPanel: React.FC<ArenaPanelProps> = ({ onNotify }) => {
       {circleMode === 'join' && (
         <form
           onSubmit={handleJoinCircle}
-          className="bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-200 dark:border-stone-800 rounded-lg p-3.5 flex flex-wrap items-center gap-2.5"
+          className="bg-[#FAF9F5] dark:bg-[#141615] border border-[#E4E2DA] dark:border-[#2B2F2C] rounded-lg p-3.5 flex flex-wrap items-center gap-2.5"
         >
           <input
             type="text"
@@ -391,7 +391,7 @@ export const ArenaPanel: React.FC<ArenaPanelProps> = ({ onNotify }) => {
             onChange={(e) => setInviteCodeInput(e.target.value.toUpperCase())}
             placeholder="Enter 6-character invite code (e.g. CHEM27)"
             maxLength={12}
-            className="flex-1 min-w-[200px] bg-white dark:bg-[#14171D] border border-stone-300 dark:border-stone-700 rounded-lg px-3 py-1.5 text-xs font-mono uppercase text-stone-900 dark:text-stone-100 focus:outline-none focus:border-[var(--accent-solid)]"
+            className="flex-1 min-w-[200px] bg-[#FFFFFF] dark:bg-[#1B1E1C] border border-[#D8D5CB] dark:border-[#2B2F2C] rounded-lg px-3 py-1.5 text-xs font-mono uppercase text-[#1E211E] dark:text-[#ECEBE6] focus:outline-none focus:border-[var(--accent-solid)]"
           />
           <button
             type="submit"
@@ -403,7 +403,7 @@ export const ArenaPanel: React.FC<ArenaPanelProps> = ({ onNotify }) => {
           <button
             type="button"
             onClick={() => setCircleMode('none')}
-            className="px-2.5 py-1.5 text-xs text-stone-500 hover:text-stone-800 dark:hover:text-stone-200 cursor-pointer"
+            className="px-2.5 py-1.5 text-xs text-[#5A5F58] dark:text-[#9C9F97] hover:text-[#1E211E] dark:hover:text-[#ECEBE6] cursor-pointer"
           >
             Cancel
           </button>
@@ -419,17 +419,17 @@ export const ArenaPanel: React.FC<ArenaPanelProps> = ({ onNotify }) => {
             return (
               <div
                 key={subj.code}
-                className="bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-200 dark:border-stone-800 rounded-lg p-4 flex items-center justify-between gap-3"
+                className="bg-[#FAF9F5] dark:bg-[#141615] border border-[#E4E2DA] dark:border-[#2B2F2C] rounded-lg p-4 flex items-center justify-between gap-3"
               >
                 <div className="min-w-0">
-                  <p className="text-xs font-semibold text-stone-900 dark:text-stone-100 truncate">
+                  <p className="text-xs font-semibold text-[#1E211E] dark:text-[#ECEBE6] truncate">
                     {SUBJECT_NAMES[subj.code] || `Subject ${subj.code}`}
                   </p>
-                  <p className="text-[11px] font-mono text-stone-500 dark:text-stone-400 mt-0.5 tabular-nums">
+                  <p className="text-[11px] font-mono text-[#5A5F58] dark:text-[#9C9F97] mt-0.5 tabular-nums">
                     {subj.code} Paper 1 · {subj.count} MCQs in pool
                   </p>
                   {done && st && (
-                    <p className="text-xs font-mono font-semibold text-emerald-700 dark:text-emerald-400 mt-1 tabular-nums">
+                    <p className="text-xs font-mono font-semibold text-[#157A4B] dark:text-[#57C49B] mt-1 tabular-nums">
                       Today: {st.correct}/{st.total} verified
                     </p>
                   )}
@@ -439,8 +439,8 @@ export const ArenaPanel: React.FC<ArenaPanelProps> = ({ onNotify }) => {
                   onClick={() => void openSprint(subj.code)}
                   className={`px-3 py-2 text-xs font-semibold rounded-lg whitespace-nowrap shrink-0 cursor-pointer ${
                     done
-                      ? 'bg-white dark:bg-[#14171D] border border-stone-300 dark:border-stone-700 text-stone-800 dark:text-stone-200 hover:border-[var(--accent-solid)]'
-                      : 'bg-[var(--accent-solid)] text-[var(--accent-fg)] hover:opacity-90'
+                      ? 'bg-[#FFFFFF] dark:bg-[#1B1E1C] border border-[#D8D5CB] dark:border-[#2B2F2C] text-[#1E211E] dark:text-[#ECEBE6] hover:border-[var(--accent-solid)]'
+                      : 'bg-[var(--accent-solid)] text-[var(--accent-fg)] hover:opacity-95'
                   }`}
                 >
                   {done ? 'Review Sprint' : 'Start 10-Q Sprint'}
@@ -460,7 +460,7 @@ export const ArenaPanel: React.FC<ArenaPanelProps> = ({ onNotify }) => {
             className={`px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer border ${
               circleId === 'global'
                 ? 'bg-[var(--accent-solid)] text-[var(--accent-fg)] border-transparent'
-                : 'bg-[#FAF8F4] dark:bg-[#0D1015] border-stone-200 dark:border-stone-800 text-stone-700 dark:text-stone-300'
+                : 'bg-[#FAF9F5] dark:bg-[#141615] border-[#E4E2DA] dark:border-[#2B2F2C] text-[#5A5F58] dark:text-[#9C9F97]'
             }`}
           >
             <Trophy className="w-3.5 h-3.5" />
@@ -475,7 +475,7 @@ export const ArenaPanel: React.FC<ArenaPanelProps> = ({ onNotify }) => {
               className={`px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer border ${
                 circleId === c.id
                   ? 'bg-[var(--accent-solid)] text-[var(--accent-fg)] border-transparent'
-                  : 'bg-[#FAF8F4] dark:bg-[#0D1015] border-stone-200 dark:border-stone-800 text-stone-700 dark:text-stone-300'
+                  : 'bg-[#FAF9F5] dark:bg-[#141615] border-[#E4E2DA] dark:border-[#2B2F2C] text-[#5A5F58] dark:text-[#9C9F97]'
               }`}
             >
               <Users className="w-3.5 h-3.5" />
@@ -489,7 +489,7 @@ export const ArenaPanel: React.FC<ArenaPanelProps> = ({ onNotify }) => {
           value={subjectFilter}
           onChange={(e) => setSubjectFilter(e.target.value)}
           aria-label="Filter leaderboard by subject"
-          className="bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-300 dark:border-stone-700 text-xs rounded-lg px-2.5 py-1.5 text-stone-900 dark:text-stone-100 focus:outline-none focus:border-[var(--accent-solid)]"
+          className="bg-[#EDEBE4]/70 dark:bg-[#141615] border border-[#D8D5CB] dark:border-[#2B2F2C] text-xs rounded-lg px-2.5 py-1.5 text-[#1E211E] dark:text-[#ECEBE6] focus:outline-none focus:border-[var(--accent-solid)]"
         >
           <option value="all">All Subjects Combined</option>
           {availableSubjects.map((s) => (
@@ -501,9 +501,9 @@ export const ArenaPanel: React.FC<ArenaPanelProps> = ({ onNotify }) => {
       </div>
 
       {activeCircle && (
-        <div className="bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-200 dark:border-stone-800 rounded-lg px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs">
-          <div className="flex flex-wrap items-center gap-2 text-stone-600 dark:text-stone-300">
-            <span className="font-semibold text-stone-900 dark:text-stone-100">
+        <div className="bg-[#FAF9F5] dark:bg-[#141615] border border-[#E4E2DA] dark:border-[#2B2F2C] rounded-lg px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div className="flex flex-wrap items-center gap-2 text-[#5A5F58] dark:text-[#9C9F97]">
+            <span className="font-semibold text-[#1E211E] dark:text-[#ECEBE6]">
               {activeCircle.name}
             </span>
             <span aria-hidden="true">·</span>
@@ -523,7 +523,7 @@ export const ArenaPanel: React.FC<ArenaPanelProps> = ({ onNotify }) => {
                   onNotify(`Invite code: ${activeCircle.code}`);
                 }
               }}
-              className="px-2 py-0.5 bg-white dark:bg-[#14171D] border border-stone-300 dark:border-stone-700 rounded text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer"
+              className="px-2 py-0.5 bg-[#FFFFFF] dark:bg-[#1B1E1C] border border-[#D8D5CB] dark:border-[#2B2F2C] rounded text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer"
             >
               <Copy className="w-3 h-3" />
               <span>Copy</span>
@@ -532,7 +532,7 @@ export const ArenaPanel: React.FC<ArenaPanelProps> = ({ onNotify }) => {
           <button
             type="button"
             onClick={() => void handleLeaveCircle(activeCircle.id)}
-            className="text-rose-600 dark:text-rose-400 hover:underline inline-flex items-center gap-1 text-[11px] font-semibold cursor-pointer"
+            className="text-[#B83232] dark:text-[#F28B82] hover:underline inline-flex items-center gap-1 text-[11px] font-semibold cursor-pointer"
           >
             <LogOut className="w-3 h-3" />
             <span>Leave Circle</span>
@@ -541,18 +541,18 @@ export const ArenaPanel: React.FC<ArenaPanelProps> = ({ onNotify }) => {
       )}
 
       {/* Leaderboard Table */}
-      <div className="border border-stone-200 dark:border-stone-800 rounded-lg overflow-hidden">
+      <div className="border border-[#E4E2DA] dark:border-[#2B2F2C] rounded-lg overflow-hidden">
         {loading && !overview ? (
-          <div className="p-6 text-center text-xs text-stone-500">Loading verified rankings...</div>
+          <div className="p-6 text-center text-xs text-[#5A5F58] dark:text-[#9C9F97]">Loading verified rankings...</div>
         ) : !overview || overview.leaderboard.length === 0 ? (
-          <div className="p-6 text-center text-xs text-stone-500 dark:text-stone-400">
+          <div className="p-6 text-center text-xs text-[#5A5F58] dark:text-[#9C9F97]">
             No ranked Paper 1 sprints submitted yet for this filter. Complete a 10-Q Daily Sprint above to claim #1!
           </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs border-collapse">
               <thead>
-                <tr className="bg-[#FAF8F4] dark:bg-[#0D1015] border-b border-stone-200 dark:border-stone-800 text-[11px] font-mono uppercase text-stone-500 dark:text-stone-400">
+                <tr className="bg-[#FAF9F5] dark:bg-[#141615] border-b border-[#E4E2DA] dark:border-[#2B2F2C] text-[11px] font-mono uppercase text-[#5A5F58] dark:text-[#9C9F97]">
                   <th className="py-2.5 px-3.5">Rank</th>
                   <th className="py-2.5 px-3.5">Student</th>
                   <th className="py-2.5 px-3.5 text-right">Sprints</th>
@@ -561,14 +561,14 @@ export const ArenaPanel: React.FC<ArenaPanelProps> = ({ onNotify }) => {
                   <th className="py-2.5 px-3.5 text-right">Avg Time</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-stone-200 dark:divide-stone-800">
+              <tbody className="divide-y divide-[#E4E2DA] dark:divide-[#2B2F2C]">
                 {overview.leaderboard.map((row) => (
                   <tr
                     key={row.userId}
                     className={
                       row.isSelf
-                        ? 'bg-[var(--accent-wash)]/60 font-medium text-stone-900 dark:text-stone-50'
-                        : 'text-stone-700 dark:text-stone-300'
+                        ? 'bg-[var(--accent-wash)] font-medium text-[#1E211E] dark:text-[#ECEBE6]'
+                        : 'text-[#5A5F58] dark:text-[#9C9F97]'
                     }
                   >
                     <td className="py-2.5 px-3.5 font-mono tabular-nums font-bold">
@@ -591,7 +591,7 @@ export const ArenaPanel: React.FC<ArenaPanelProps> = ({ onNotify }) => {
                     <td className="py-2.5 px-3.5 text-right font-mono tabular-nums text-[var(--accent-ink)] font-semibold">
                       {row.accuracy}%
                     </td>
-                    <td className="py-2.5 px-3.5 text-right font-mono tabular-nums text-stone-500 dark:text-stone-400">
+                    <td className="py-2.5 px-3.5 text-right font-mono tabular-nums text-[#5A5F58] dark:text-[#9C9F97]">
                       {formatDuration(row.avgSeconds)}
                     </td>
                   </tr>
@@ -605,18 +605,18 @@ export const ArenaPanel: React.FC<ArenaPanelProps> = ({ onNotify }) => {
       {/* Interactive Daily Sprint Modal */}
       {sprintOpen && (
         <div
-          className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-3 sm:p-5"
+          className="fixed inset-0 z-50 bg-[#141615]/75 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5"
           role="dialog"
           aria-modal="true"
           aria-label="Daily Ranked Paper 1 MCQ Sprint"
         >
-          <div className="bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 rounded-xl w-full max-w-4xl max-h-[92vh] flex flex-col overflow-hidden shadow-2xl">
-            <div className="px-5 py-3.5 border-b border-stone-200 dark:border-stone-800 flex items-center justify-between gap-4 shrink-0">
+          <div className="bg-[#FFFFFF] dark:bg-[#1B1E1C] border border-[#E4E2DA] dark:border-[#2B2F2C] rounded-[12px] w-full max-w-4xl max-h-[92vh] flex flex-col overflow-hidden shadow-2xl">
+            <div className="px-5 py-3.5 border-b border-[#E4E2DA] dark:border-[#2B2F2C] flex items-center justify-between gap-4 shrink-0 bg-[#FAF9F5] dark:bg-[#171A18]">
               <div className="min-w-0">
                 <p className="text-[11px] font-mono uppercase tracking-wider text-[var(--accent-ink)]">
                   Daily Verified Sprint · {sprintData?.dateKey || ''}
                 </p>
-                <h3 className="text-sm sm:text-base font-semibold text-stone-900 dark:text-stone-100 truncate">
+                <h3 className="text-sm sm:text-base font-semibold text-[#1E211E] dark:text-[#ECEBE6] truncate">
                   {sprintData
                     ? `${sprintData.subjectCode} ${SUBJECT_NAMES[sprintData.subjectCode] || ''} Paper 1`
                     : 'Loading Sprint...'}
@@ -625,13 +625,13 @@ export const ArenaPanel: React.FC<ArenaPanelProps> = ({ onNotify }) => {
 
               <div className="flex items-center gap-3 shrink-0">
                 {sprintData && !sprintData.completedToday && (
-                  <span className="inline-flex items-center gap-1.5 text-xs font-mono tabular-nums text-stone-600 dark:text-stone-300">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-mono tabular-nums text-[#5A5F58] dark:text-[#9C9F97]">
                     <Timer className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
                     <span>{formatDuration(sprintElapsedSec)}</span>
                   </span>
                 )}
                 {sprintData?.completedToday && sprintData.submission && (
-                  <span className="text-xs font-mono font-bold text-emerald-700 dark:text-emerald-400 tabular-nums">
+                  <span className="text-xs font-mono font-bold text-[#157A4B] dark:text-[#57C49B] tabular-nums">
                     Score: {sprintData.submission.correct}/{sprintData.submission.total} ·{' '}
                     {formatDuration(sprintData.submission.elapsedSec)}
                   </span>
@@ -643,7 +643,7 @@ export const ArenaPanel: React.FC<ArenaPanelProps> = ({ onNotify }) => {
                     setSprintOpen(false);
                   }}
                   aria-label="Close sprint"
-                  className="p-1.5 rounded-lg text-stone-500 hover:text-stone-900 dark:hover:text-white cursor-pointer"
+                  className="p-1.5 rounded-lg text-[#5A5F58] dark:text-[#9C9F97] hover:text-[#1E211E] dark:hover:text-[#ECEBE6] cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -651,29 +651,29 @@ export const ArenaPanel: React.FC<ArenaPanelProps> = ({ onNotify }) => {
             </div>
 
             {sprintLoading || !sprintData ? (
-              <div className="p-10 text-center text-xs text-stone-500">
+              <div className="p-10 text-center text-xs text-[#5A5F58] dark:text-[#9C9F97]">
                 Preparing today&rsquo;s 10 verified Paper 1 questions...
               </div>
             ) : sprintData.questions.length === 0 ? (
-              <div className="p-10 text-center text-xs text-stone-500">
+              <div className="p-10 text-center text-xs text-[#5A5F58] dark:text-[#9C9F97]">
                 No verified MCQ questions found for this subject.
               </div>
             ) : (
               <>
                 {/* Question index stepper */}
-                <div className="px-5 py-2.5 border-b border-stone-200 dark:border-stone-800 bg-[#FAF8F4] dark:bg-[#0D1015] flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0">
+                <div className="px-5 py-2.5 border-b border-[#E4E2DA] dark:border-[#2B2F2C] bg-[#FAF9F5] dark:bg-[#141615] flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0">
                   {sprintData.questions.map((q, idx) => {
                     const active = idx === sprintIdx;
                     const chosen = sprintData.completedToday ? q.userAnswer : sprintChoices[q.id];
                     let tone =
-                      'bg-white dark:bg-[#14171D] border-stone-300 dark:border-stone-700 text-stone-700 dark:text-stone-300';
+                      'bg-[#FFFFFF] dark:bg-[#1B1E1C] border-[#D8D5CB] dark:border-[#2B2F2C] text-[#5A5F58] dark:text-[#9C9F97]';
                     if (sprintData.completedToday) {
                       tone = q.isCorrect
-                        ? 'bg-emerald-600 border-emerald-600 text-white'
-                        : 'bg-rose-600 border-rose-600 text-white';
+                        ? 'bg-[#157A4B] border-[#157A4B] text-white'
+                        : 'bg-[#B83232] border-[#B83232] text-white';
                     } else if (chosen) {
                       tone =
-                        'bg-[var(--accent-wash)] border-[var(--accent-solid)] text-stone-900 dark:text-white font-semibold';
+                        'bg-[var(--accent-wash)] border-[var(--accent-solid)] text-[#1E211E] dark:text-[#ECEBE6] font-semibold';
                     }
                     return (
                       <button
@@ -681,14 +681,14 @@ export const ArenaPanel: React.FC<ArenaPanelProps> = ({ onNotify }) => {
                         type="button"
                         onClick={() => setSprintIdx(idx)}
                         className={`w-8 h-8 rounded-lg border text-xs font-mono tabular-nums shrink-0 cursor-pointer ${tone} ${
-                          active ? 'ring-2 ring-[var(--accent-solid)] ring-offset-1 dark:ring-offset-[#0D1015]' : ''
+                          active ? 'ring-2 ring-[var(--accent-solid)] ring-offset-1 dark:ring-offset-[#141615]' : ''
                         }`}
                       >
                         {idx + 1}
                       </button>
                     );
                   })}
-                  <span className="ml-auto text-[11px] font-mono text-stone-500 dark:text-stone-400 whitespace-nowrap pl-3">
+                  <span className="ml-auto text-[11px] font-mono text-[#5A5F58] dark:text-[#9C9F97] whitespace-nowrap pl-3">
                     {sprintData.completedToday
                       ? `${sprintData.submission?.correct || 0}/${sprintData.questions.length} correct`
                       : `${answeredCount}/${sprintData.questions.length} answered`}
@@ -699,8 +699,8 @@ export const ArenaPanel: React.FC<ArenaPanelProps> = ({ onNotify }) => {
                 <div className="flex-1 overflow-y-auto p-5 space-y-5">
                   {activeQuestion && (
                     <>
-                      <div className="flex items-center justify-between text-xs text-stone-500 dark:text-stone-400">
-                        <span className="font-mono font-semibold text-stone-900 dark:text-stone-100">
+                      <div className="flex items-center justify-between text-xs text-[#5A5F58] dark:text-[#9C9F97]">
+                        <span className="font-mono font-semibold text-[#1E211E] dark:text-[#ECEBE6]">
                           Question {sprintIdx + 1} of {sprintData.questions.length}
                           {activeQuestion.paper_code ? ` · ${activeQuestion.paper_code}` : ''}
                         </span>
@@ -709,7 +709,7 @@ export const ArenaPanel: React.FC<ArenaPanelProps> = ({ onNotify }) => {
                         )}
                       </div>
 
-                      <div className="bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-200 dark:border-stone-800 rounded-lg p-3 flex justify-center">
+                      <div className="bg-[#EAE8E1]/65 dark:bg-[#101211] border border-[#E4E2DA] dark:border-[#2B2F2C] rounded-lg p-3 flex justify-center">
                         <AuthenticatedImage
                           filePath={activeQuestion.q_image_path || ''}
                           alt={`Sprint Question ${sprintIdx + 1}`}
@@ -727,13 +727,13 @@ export const ArenaPanel: React.FC<ArenaPanelProps> = ({ onNotify }) => {
                             sprintData.completedToday && activeQuestion.correctAnswer === opt;
 
                           let btnClass =
-                            'bg-[#FAF8F4] dark:bg-[#0D1015] border-stone-300 dark:border-stone-700 text-stone-800 dark:text-stone-200 hover:border-[var(--accent-solid)]';
+                            'bg-[#FAF9F5] dark:bg-[#141615] border-[#D8D5CB] dark:border-[#2B2F2C] text-[#1E211E] dark:text-[#ECEBE6] hover:border-[var(--accent-solid)]';
                           if (sprintData.completedToday) {
                             if (isCorrectAnswer) {
                               btnClass =
-                                'bg-emerald-600 border-emerald-600 text-white font-bold';
+                                'bg-[#157A4B] border-[#157A4B] text-white font-bold';
                             } else if (selected && !isCorrectAnswer) {
-                              btnClass = 'bg-rose-600 border-rose-600 text-white font-bold';
+                              btnClass = 'bg-[#B83232] border-[#B83232] text-white font-bold';
                             }
                           } else if (selected) {
                             btnClass =
@@ -766,17 +766,17 @@ export const ArenaPanel: React.FC<ArenaPanelProps> = ({ onNotify }) => {
                       </div>
 
                       {sprintData.completedToday && (
-                        <div className="space-y-3 pt-2 border-t border-stone-200 dark:border-stone-800">
+                        <div className="space-y-3 pt-2 border-t border-[#E4E2DA] dark:border-[#2B2F2C]">
                           <div className="flex items-center justify-between text-xs">
-                            <span className="font-semibold text-emerald-700 dark:text-emerald-400">
+                            <span className="font-semibold text-[#157A4B] dark:text-[#57C49B]">
                               Verified Answer: {activeQuestion.correctAnswer}
                             </span>
-                            <span className="font-mono text-stone-500">
+                            <span className="font-mono text-[#5A5F58] dark:text-[#9C9F97]">
                               Your choice: {activeQuestion.userAnswer || 'Skipped'}
                             </span>
                           </div>
                           {activeQuestion.ms_image_path && (
-                            <div className="bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-200 dark:border-stone-800 rounded-lg p-3 flex justify-center">
+                            <div className="bg-[#EAE8E1]/65 dark:bg-[#101211] border border-[#E4E2DA] dark:border-[#2B2F2C] rounded-lg p-3 flex justify-center">
                               <AuthenticatedImage
                                 filePath={activeQuestion.ms_image_path}
                                 alt={`Sprint Mark Scheme ${sprintIdx + 1}`}
@@ -793,12 +793,12 @@ export const ArenaPanel: React.FC<ArenaPanelProps> = ({ onNotify }) => {
 
                 {/* Confirmation Banner */}
                 {!sprintData.completedToday && confirmSubmitOpen && (
-                  <div className="px-5 py-3 border-t border-amber-300 dark:border-amber-700/60 bg-amber-50 dark:bg-amber-950/30 flex flex-wrap items-center justify-between gap-3 shrink-0">
-                    <div className="text-xs text-amber-950 dark:text-amber-100 space-y-0.5">
+                  <div className="px-5 py-3 border-t border-[#EAD4B0] dark:border-[#594322] bg-[#FDF8EE] dark:bg-[#281F12] flex flex-wrap items-center justify-between gap-3 shrink-0">
+                    <div className="text-xs text-[#1E211E] dark:text-[#ECEBE6] space-y-0.5">
                       <p className="font-semibold">
                         Confirm ranked submission? Once submitted, today&rsquo;s sprint cannot be retaken.
                       </p>
-                      <p className="font-mono text-[11px] text-amber-800 dark:text-amber-300 tabular-nums">
+                      <p className="font-mono text-[11px] text-[#B4690E] dark:text-[#E3A04F] tabular-nums">
                         {answeredCount}/{sprintData.questions.length} answered ·{' '}
                         {formatDuration(sprintElapsedSec)} elapsed
                         {answeredCount < sprintData.questions.length
@@ -811,7 +811,7 @@ export const ArenaPanel: React.FC<ArenaPanelProps> = ({ onNotify }) => {
                         type="button"
                         disabled={submittingSprint}
                         onClick={() => setConfirmSubmitOpen(false)}
-                        className="px-3 py-1.5 bg-white dark:bg-[#14171D] border border-stone-300 dark:border-stone-700 text-stone-800 dark:text-stone-200 text-xs font-semibold rounded-lg cursor-pointer"
+                        className="px-3 py-1.5 bg-[#FFFFFF] dark:bg-[#1B1E1C] border border-[#D8D5CB] dark:border-[#2B2F2C] text-[#1E211E] dark:text-[#ECEBE6] text-xs font-semibold rounded-lg cursor-pointer"
                       >
                         Go Back
                       </button>
@@ -819,7 +819,7 @@ export const ArenaPanel: React.FC<ArenaPanelProps> = ({ onNotify }) => {
                         type="button"
                         disabled={submittingSprint}
                         onClick={() => void handleSubmitSprint()}
-                        className="px-4 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                        className="px-4 py-1.5 bg-[#157A4B] hover:opacity-95 text-white text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
                       >
                         <Send className="w-3.5 h-3.5" />
                         <span>{submittingSprint ? 'Grading...' : 'Confirm & Submit'}</span>
@@ -829,13 +829,13 @@ export const ArenaPanel: React.FC<ArenaPanelProps> = ({ onNotify }) => {
                 )}
 
                 {/* Footer Controls */}
-                <div className="px-5 py-3 border-t border-stone-200 dark:border-stone-800 flex items-center justify-between gap-3 shrink-0">
+                <div className="px-5 py-3 border-t border-[#E4E2DA] dark:border-[#2B2F2C] flex items-center justify-between gap-3 shrink-0">
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
                       disabled={sprintIdx === 0}
                       onClick={() => setSprintIdx((i) => Math.max(0, i - 1))}
-                      className="px-3 py-1.5 bg-[#FAF8F4] dark:bg-[#1B1F27] border border-stone-300 dark:border-stone-700 text-xs font-semibold rounded-lg disabled:opacity-40 cursor-pointer"
+                      className="px-3 py-1.5 bg-[#FAF9F5] dark:bg-[#141615] border border-[#D8D5CB] dark:border-[#2B2F2C] text-xs font-semibold rounded-lg disabled:opacity-40 cursor-pointer"
                     >
                       Previous
                     </button>
@@ -845,7 +845,7 @@ export const ArenaPanel: React.FC<ArenaPanelProps> = ({ onNotify }) => {
                       onClick={() =>
                         setSprintIdx((i) => Math.min(sprintData.questions.length - 1, i + 1))
                       }
-                      className="px-3 py-1.5 bg-[#FAF8F4] dark:bg-[#1B1F27] border border-stone-300 dark:border-stone-700 text-xs font-semibold rounded-lg disabled:opacity-40 cursor-pointer"
+                      className="px-3 py-1.5 bg-[#FAF9F5] dark:bg-[#141615] border border-[#D8D5CB] dark:border-[#2B2F2C] text-xs font-semibold rounded-lg disabled:opacity-40 cursor-pointer"
                     >
                       Next
                     </button>

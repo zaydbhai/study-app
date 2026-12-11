@@ -5,38 +5,38 @@
   --font-display: "Fraunces", Georgia, serif;
   --font-sans: "Plus Jakarta Sans", system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
-  --color-accent: var(--accent-solid, #166534);
-  --color-accent-ink: var(--accent-ink, #166534);
+  --color-accent: var(--accent-solid, #156145);
+  --color-accent-ink: var(--accent-ink, #156145);
   --color-accent-fg: var(--accent-fg, #ffffff);
-  --color-accent-wash: var(--accent-wash, #dcfce7);
+  --color-accent-wash: var(--accent-wash, #E7F1EC);
 }
 
 :root {
-  --accent-solid: #166534;
-  --accent-ink: #14532d;
+  --accent-solid: #156145;
+  --accent-ink: #13543C;
   --accent-fg: #ffffff;
-  --accent-wash: #dcfce7;
+  --accent-wash: #E7F1EC;
 }
 
 .dark {
-  --accent-solid: #10b981;
-  --accent-ink: #34d399;
-  --accent-fg: #052e16;
-  --accent-wash: rgba(16, 185, 129, 0.14);
+  --accent-solid: #2FA87C;
+  --accent-ink: #57C49B;
+  --accent-fg: #0B1913;
+  --accent-wash: rgba(47, 168, 124, 0.14);
 }
 
 /* Accent palettes calibrated for Paper Light and Ink Dark */
 [data-accent="forest"] {
-  --accent-solid: #166534;
-  --accent-ink: #14532d;
+  --accent-solid: #156145;
+  --accent-ink: #13543C;
   --accent-fg: #ffffff;
-  --accent-wash: #dcfce7;
+  --accent-wash: #E7F1EC;
 }
 .dark[data-accent="forest"] {
-  --accent-solid: #10b981;
-  --accent-ink: #34d399;
-  --accent-fg: #052e16;
-  --accent-wash: rgba(16, 185, 129, 0.14);
+  --accent-solid: #2FA87C;
+  --accent-ink: #57C49B;
+  --accent-fg: #0B1913;
+  --accent-wash: rgba(47, 168, 124, 0.14);
 }
 
 [data-accent="cobalt"] {

@@ -445,17 +445,17 @@ export const StatsTab: React.FC<StatsTabProps> = ({
 
   return (
     <section className="space-y-5">
-      <div className="border-b border-stone-200 dark:border-stone-800 pb-3 flex flex-col lg:flex-row lg:items-end justify-between gap-3">
+      <div className="border-b border-[#E4E2DA] dark:border-[#2B2F2C] pb-3 flex flex-col lg:flex-row lg:items-end justify-between gap-3">
         <div>
-          <p className="text-[11px] font-mono uppercase tracking-widest text-stone-500 dark:text-stone-400">
+          <p className="text-[11px] font-mono uppercase tracking-widest text-[#5A5F58] dark:text-[#9C9F97]">
             Performance Ledger
           </p>
-          <h2 className="font-display text-xl sm:text-2xl font-semibold text-stone-900 dark:text-stone-50 mt-0.5">
+          <h2 className="font-display text-xl sm:text-2xl font-medium tracking-[-0.015em] text-[#1E211E] dark:text-[#ECEBE6] mt-0.5">
             Study Progress &amp; Analytics
           </h2>
         </div>
 
-        <div className="inline-flex flex-wrap bg-white dark:bg-[#14171D] p-1 rounded-lg border border-stone-200 dark:border-stone-800 gap-1 shrink-0">
+        <div className="inline-flex flex-wrap bg-[#EDEBE4] dark:bg-[#141615] p-1 rounded-lg border border-[#D8D5CB] dark:border-[#2B2F2C] gap-1 shrink-0">
           {(
             [
               { id: 'arena', label: 'Daily Arena & Grades' },
@@ -471,7 +471,7 @@ export const StatsTab: React.FC<StatsTabProps> = ({
               className={`px-3 py-1.5 text-xs font-semibold rounded-md whitespace-nowrap cursor-pointer transition-colors ${
                 subTab === item.id
                   ? 'bg-[var(--accent-solid)] text-[var(--accent-fg)]'
-                  : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-white'
+                  : 'text-[#5A5F58] dark:text-[#9C9F97] hover:text-[#1E211E] dark:hover:text-[#ECEBE6]'
               }`}
             >
               {item.label}
@@ -481,23 +481,23 @@ export const StatsTab: React.FC<StatsTabProps> = ({
       </div>
 
       {/* Single-elevation unified KPI strip */}
-      <div className="bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 rounded-xl grid grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-stone-200 dark:divide-stone-800">
+      <div className="bg-[#FFFFFF] dark:bg-[#1B1E1C] border border-[#E4E2DA] dark:border-[#2B2F2C] rounded-[12px] grid grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-[#E4E2DA] dark:divide-[#2B2F2C] shadow-[0_2px_8px_rgba(24,24,21,0.03)] dark:shadow-none">
         <div className="p-4">
-          <p className="text-xs text-stone-500 dark:text-stone-400">Attempted Papers</p>
-          <p className="text-xl sm:text-2xl font-bold font-mono tabular-nums text-stone-900 dark:text-stone-50 mt-1">
+          <p className="text-xs text-[#5A5F58] dark:text-[#9C9F97]">Attempted Papers</p>
+          <p className="text-xl sm:text-2xl font-bold font-mono tabular-nums text-[#1E211E] dark:text-[#ECEBE6] mt-1">
             {logs.length}
           </p>
         </div>
 
         <div className="p-4">
-          <p className="text-xs text-stone-500 dark:text-stone-400">Average Score &amp; Grade</p>
+          <p className="text-xs text-[#5A5F58] dark:text-[#9C9F97]">Average Score &amp; Grade</p>
           <div className="flex items-baseline gap-2.5 mt-1">
             <p className="text-xl sm:text-2xl font-bold font-mono tabular-nums text-[var(--accent-ink)]">
               {avgPct}%
             </p>
             <span
               className={`text-xs font-mono font-bold ${
-                gradeInfo ? gradeInfo.colorClass : 'text-stone-400'
+                gradeInfo ? gradeInfo.colorClass : 'text-[#7A7E75] dark:text-[#7E8279]'
               }`}
             >
               {gradeInfo ? `Grade ${gradeInfo.grade}` : 'No data'}
@@ -506,16 +506,16 @@ export const StatsTab: React.FC<StatsTabProps> = ({
         </div>
 
         <div className="p-4">
-          <p className="text-xs text-stone-500 dark:text-stone-400">Weekly Paper Goal</p>
+          <p className="text-xs text-[#5A5F58] dark:text-[#9C9F97]">Weekly Paper Goal</p>
           <div className="flex items-center justify-between mt-1">
-            <p className="text-xl sm:text-2xl font-bold font-mono tabular-nums text-stone-900 dark:text-stone-50">
+            <p className="text-xl sm:text-2xl font-bold font-mono tabular-nums text-[#1E211E] dark:text-[#ECEBE6]">
               {logs.length} / {goalTarget}
             </p>
             <button
               type="button"
               onClick={() => setGoalModalOpen(true)}
               aria-label="Edit weekly paper goal"
-              className="p-1 text-stone-400 hover:text-stone-900 dark:hover:text-white cursor-pointer"
+              className="p-1 text-[#7A7E75] dark:text-[#7E8279] hover:text-[#1E211E] dark:hover:text-[#ECEBE6] cursor-pointer"
             >
               <Pencil className="w-3.5 h-3.5" />
             </button>
@@ -523,8 +523,8 @@ export const StatsTab: React.FC<StatsTabProps> = ({
         </div>
 
         <div className="p-4">
-          <p className="text-xs text-stone-500 dark:text-stone-400">Study Streak</p>
-          <p className="text-xl sm:text-2xl font-bold font-mono tabular-nums text-amber-700 dark:text-amber-400 mt-1">
+          <p className="text-xs text-[#5A5F58] dark:text-[#9C9F97]">Study Streak</p>
+          <p className="text-xl sm:text-2xl font-bold font-mono tabular-nums text-[#B4690E] dark:text-[#E3A04F] mt-1">
             {streak} {streak === 1 ? 'Day' : 'Days'}
           </p>
         </div>
@@ -535,12 +535,12 @@ export const StatsTab: React.FC<StatsTabProps> = ({
         <div className="space-y-5">
           <ArenaPanel onNotify={onNotify} />
           {subjectSummaries.length > 0 && (
-            <div className="bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 rounded-xl p-5 space-y-3">
+            <div className="bg-[#FFFFFF] dark:bg-[#1B1E1C] border border-[#E4E2DA] dark:border-[#2B2F2C] rounded-[12px] p-5 space-y-3 shadow-[0_2px_8px_rgba(24,24,21,0.03)] dark:shadow-none">
               <div className="flex items-center justify-between gap-2">
-                <h3 className="text-sm font-semibold text-stone-900 dark:text-stone-100">
+                <h3 className="text-sm font-semibold text-[#1E211E] dark:text-[#ECEBE6]">
                   Estimated Cambridge Grades by Subject
                 </h3>
-                <span className="text-xs font-mono text-stone-500 dark:text-stone-400">
+                <span className="text-xs font-mono text-[#5A5F58] dark:text-[#9C9F97]">
                   Component Threshold Weighted
                 </span>
               </div>
@@ -548,13 +548,13 @@ export const StatsTab: React.FC<StatsTabProps> = ({
                 {subjectSummaries.map((item) => (
                   <div
                     key={item.subject}
-                    className="bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-200 dark:border-stone-800 rounded-lg px-4 py-3 flex items-center justify-between gap-3"
+                    className="bg-[#FAF9F5] dark:bg-[#141615] border border-[#E4E2DA] dark:border-[#2B2F2C] rounded-[10px] px-4 py-3 flex items-center justify-between gap-3"
                   >
                     <div className="min-w-0">
-                      <p className="text-xs font-semibold text-stone-900 dark:text-stone-100 truncate">
+                      <p className="text-xs font-semibold text-[#1E211E] dark:text-[#ECEBE6] truncate">
                         {item.label}
                       </p>
-                      <p className="text-[11px] font-mono tabular-nums text-stone-500 dark:text-stone-400 mt-0.5">
+                      <p className="text-[11px] font-mono tabular-nums text-[#5A5F58] dark:text-[#9C9F97] mt-0.5">
                         {item.count} paper{item.count === 1 ? '' : 's'} · Avg {item.avgPct}%
                       </p>
                     </div>
@@ -572,14 +572,14 @@ export const StatsTab: React.FC<StatsTabProps> = ({
       {/* Sub-tab 2: Topic Mastery Heatmap & Mistake Pattern Breakdown */}
       {subTab === 'mastery' && (
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        <div className="lg:col-span-8 bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 rounded-xl p-5 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-stone-200 dark:border-stone-800 pb-3">
+        <div className="lg:col-span-8 bg-[#FFFFFF] dark:bg-[#1B1E1C] border border-[#E4E2DA] dark:border-[#2B2F2C] rounded-[12px] p-5 space-y-4 shadow-[0_2px_8px_rgba(24,24,21,0.03)] dark:shadow-none">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E4E2DA] dark:border-[#2B2F2C] pb-3">
             <div>
-              <h3 className="text-sm font-semibold text-stone-900 dark:text-stone-100 flex items-center gap-2">
+              <h3 className="text-sm font-semibold text-[#1E211E] dark:text-[#ECEBE6] flex items-center gap-2">
                 <Grid2x2 className="w-4 h-4 text-[var(--accent-ink)]" />
                 <span>Topic Mastery Heatmap</span>
               </h3>
-              <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5">
+              <p className="text-xs text-[#5A5F58] dark:text-[#9C9F97] mt-0.5">
                 Live question bank coverage across syllabus topics · solved vs. flagged for review.
               </p>
             </div>
@@ -591,7 +591,7 @@ export const StatsTab: React.FC<StatsTabProps> = ({
                   setHeatPage(0);
                 }}
                 aria-label="Heatmap subject"
-                className="bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-300 dark:border-stone-700 text-xs rounded-lg px-2.5 py-1.5 text-stone-900 dark:text-stone-100 focus:outline-none focus:border-[var(--accent-solid)]"
+                className="bg-[#EDEBE4] dark:bg-[#141615] border border-[#D8D5CB] dark:border-[#2B2F2C] text-xs rounded-lg px-2.5 py-1.5 text-[#1E211E] dark:text-[#ECEBE6] focus:outline-none focus:border-[var(--accent-solid)]"
               >
                 {SUBJECT_CATALOG.map((sub) => (
                   <option key={sub.code} value={sub.code}>
@@ -613,7 +613,7 @@ export const StatsTab: React.FC<StatsTabProps> = ({
           </div>
 
           {heatmapRows.length === 0 ? (
-            <div className="p-6 text-center text-xs text-stone-500 dark:text-stone-400">
+            <div className="p-6 text-center text-xs text-[#5A5F58] dark:text-[#9C9F97]">
               Loading {heatSubject} topic coverage...
             </div>
           ) : (
@@ -621,16 +621,16 @@ export const StatsTab: React.FC<StatsTabProps> = ({
               <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5">
                 {pagedHeatmapRows.map((row) => {
                 let heatSurface =
-                  'bg-[#FAF8F4] dark:bg-[#0D1015] border-stone-200 dark:border-stone-800';
+                  'bg-[#FAF9F5] dark:bg-[#141615] border-[#E4E2DA] dark:border-[#2B2F2C]';
                 if (row.pct >= 75) {
                   heatSurface =
-                    'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800/60';
+                    'bg-[#E7F1EC] dark:bg-[#13261E] border-[#B9D9C8] dark:border-[#234A38]';
                 } else if (row.pct >= 30) {
                   heatSurface =
-                    'bg-amber-50 dark:bg-amber-950/25 border-amber-200 dark:border-amber-800/50';
+                    'bg-[#FDF8EE] dark:bg-[#281F12] border-[#E5CFA8] dark:border-[#533D1B]';
                 } else if (row.flaggedCount > 0) {
                   heatSurface =
-                    'bg-rose-50 dark:bg-rose-950/25 border-rose-200 dark:border-rose-800/50';
+                    'bg-[#FDF2F2] dark:bg-[#2A1515] border-[#E8C5C5] dark:border-[#522727]';
                 }
                 return (
                   <button
@@ -638,17 +638,17 @@ export const StatsTab: React.FC<StatsTabProps> = ({
                     type="button"
                     onClick={() => onDrillWeakTopics?.(heatSubject, [row.topic])}
                     title={`Drill ${row.topic} in Generator`}
-                    className={`p-3 rounded-lg border text-left space-y-1.5 hover:border-[var(--accent-solid)] transition-colors cursor-pointer ${heatSurface}`}
+                    className={`p-3 rounded-[10px] border text-left space-y-1.5 hover:border-[var(--accent-solid)] transition-colors cursor-pointer ${heatSurface}`}
                   >
-                    <p className="text-xs font-medium text-stone-900 dark:text-stone-100 line-clamp-2 leading-snug">
+                    <p className="text-xs font-medium text-[#1E211E] dark:text-[#ECEBE6] line-clamp-2 leading-snug">
                       {row.topic}
                     </p>
-                    <div className="flex items-center justify-between text-[11px] font-mono tabular-nums text-stone-500 dark:text-stone-400">
+                    <div className="flex items-center justify-between text-[11px] font-mono tabular-nums text-[#5A5F58] dark:text-[#9C9F97]">
                       <span>
                         {row.solved}/{row.total} ({row.pct}%)
                       </span>
                       {row.flaggedCount > 0 && (
-                        <span className="text-amber-700 dark:text-amber-400">
+                        <span className="text-[#B4690E] dark:text-[#E3A04F]">
                           {row.flaggedCount} review
                         </span>
                       )}
@@ -658,8 +658,8 @@ export const StatsTab: React.FC<StatsTabProps> = ({
               })}
               </div>
               {heatTotalPages > 1 && (
-                <div className="flex items-center justify-between pt-2 border-t border-stone-200 dark:border-stone-800 text-xs font-mono">
-                  <span className="text-stone-500 dark:text-stone-400">
+                <div className="flex items-center justify-between pt-2 border-t border-[#E4E2DA] dark:border-[#2B2F2C] text-xs font-mono">
+                  <span className="text-[#5A5F58] dark:text-[#9C9F97]">
                     Page {safeHeatPage + 1} of {heatTotalPages} · {heatmapRows.length} topics
                   </span>
                   <div className="flex items-center gap-1.5">
@@ -667,7 +667,7 @@ export const StatsTab: React.FC<StatsTabProps> = ({
                       type="button"
                       disabled={safeHeatPage <= 0}
                       onClick={() => setHeatPage((p) => Math.max(0, p - 1))}
-                      className="px-2.5 py-1 bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-300 dark:border-stone-700 rounded-md inline-flex items-center gap-1 disabled:opacity-40 cursor-pointer disabled:cursor-default"
+                      className="px-2.5 py-1 bg-[#FFFFFF] dark:bg-[#141615] border border-[#D8D5CB] dark:border-[#2B2F2C] text-[#1E211E] dark:text-[#ECEBE6] rounded-md inline-flex items-center gap-1 disabled:opacity-40 cursor-pointer disabled:cursor-default"
                     >
                       <ArrowLeft className="w-3 h-3" />
                       <span>Prev</span>
@@ -676,7 +676,7 @@ export const StatsTab: React.FC<StatsTabProps> = ({
                       type="button"
                       disabled={safeHeatPage >= heatTotalPages - 1}
                       onClick={() => setHeatPage((p) => Math.min(heatTotalPages - 1, p + 1))}
-                      className="px-2.5 py-1 bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-300 dark:border-stone-700 rounded-md inline-flex items-center gap-1 disabled:opacity-40 cursor-pointer disabled:cursor-default"
+                      className="px-2.5 py-1 bg-[#FFFFFF] dark:bg-[#141615] border border-[#D8D5CB] dark:border-[#2B2F2C] text-[#1E211E] dark:text-[#ECEBE6] rounded-md inline-flex items-center gap-1 disabled:opacity-40 cursor-pointer disabled:cursor-default"
                     >
                       <span>Next</span>
                       <ArrowRight className="w-3 h-3" />
@@ -688,19 +688,19 @@ export const StatsTab: React.FC<StatsTabProps> = ({
           )}
         </div>
 
-        <div className="lg:col-span-4 bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 rounded-xl p-5 space-y-4">
-          <div className="border-b border-stone-200 dark:border-stone-800 pb-3">
-            <h3 className="text-sm font-semibold text-stone-900 dark:text-stone-100 flex items-center gap-2">
-              <Flame className="w-4 h-4 text-rose-600 dark:text-rose-400" />
+        <div className="lg:col-span-4 bg-[#FFFFFF] dark:bg-[#1B1E1C] border border-[#E4E2DA] dark:border-[#2B2F2C] rounded-[12px] p-5 space-y-4 shadow-[0_2px_8px_rgba(24,24,21,0.03)] dark:shadow-none">
+          <div className="border-b border-[#E4E2DA] dark:border-[#2B2F2C] pb-3">
+            <h3 className="text-sm font-semibold text-[#1E211E] dark:text-[#ECEBE6] flex items-center gap-2">
+              <Flame className="w-4 h-4 text-[#B83232] dark:text-[#F28B82]" />
               <span>Mistake Pattern Breakdown</span>
             </h3>
-            <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5 tabular-nums">
+            <p className="text-xs text-[#5A5F58] dark:text-[#9C9F97] mt-0.5 tabular-nums">
               {mistakeBreakdown.totalTagged} tagged question{mistakeBreakdown.totalTagged === 1 ? '' : 's'} across drills
             </p>
           </div>
 
           {mistakeBreakdown.totalTagged === 0 ? (
-            <p className="text-xs text-stone-500 dark:text-stone-400 leading-relaxed">
+            <p className="text-xs text-[#5A5F58] dark:text-[#9C9F97] leading-relaxed">
               Reveal a mark scheme or miss an MCQ in the Generator to tag errors as Concept Gap, Missing MS Keyword, Calculation Slip, or Misread Question.
             </p>
           ) : (
@@ -708,16 +708,16 @@ export const StatsTab: React.FC<StatsTabProps> = ({
               {mistakeBreakdown.items.map((item) => (
                 <div key={item.id} className="space-y-1">
                   <div className="flex items-center justify-between text-xs">
-                    <span className="text-stone-800 dark:text-stone-200 font-medium">
+                    <span className="text-[#1E211E] dark:text-[#ECEBE6] font-medium">
                       {item.label}
                     </span>
-                    <span className="font-mono tabular-nums text-stone-500 dark:text-stone-400">
+                    <span className="font-mono tabular-nums text-[#5A5F58] dark:text-[#9C9F97]">
                       {item.count} ({item.pct}%)
                     </span>
                   </div>
-                  <div className="h-2 rounded-sm bg-stone-200 dark:bg-stone-800 overflow-hidden">
+                  <div className="h-2 rounded-sm bg-[#EDEBE4] dark:bg-[#141615] overflow-hidden">
                     <div
-                      className="h-full bg-rose-600 dark:bg-rose-500 transition-[width] duration-300"
+                      className="h-full bg-[#B83232] dark:bg-[#F28B82] transition-[width] duration-300"
                       style={{ width: `${item.pct}%` }}
                     />
                   </div>
@@ -732,22 +732,22 @@ export const StatsTab: React.FC<StatsTabProps> = ({
       {/* Sub-tab 3: 7-Day Daily Study Duration Chart + Progress History */}
       {subTab === 'activity' && (
       <div className="space-y-5">
-      <div className="bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 rounded-xl p-5 sm:p-6 space-y-5">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-stone-200 dark:border-stone-800 pb-4">
+      <div className="bg-[#FFFFFF] dark:bg-[#1B1E1C] border border-[#E4E2DA] dark:border-[#2B2F2C] rounded-[12px] p-5 sm:p-6 space-y-5 shadow-[0_2px_8px_rgba(24,24,21,0.03)] dark:shadow-none">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-[#E4E2DA] dark:border-[#2B2F2C] pb-4">
           <div className="space-y-1">
             <div className="flex items-center gap-2">
               <Clock className="w-4 h-4 text-[var(--accent-ink)]" />
-              <h3 className="text-sm font-semibold text-stone-900 dark:text-stone-100">
+              <h3 className="text-sm font-semibold text-[#1E211E] dark:text-[#ECEBE6]">
                 Daily Study Duration (Last 7 Days)
               </h3>
             </div>
-            <p className="text-xs text-stone-500 dark:text-stone-400 font-mono tabular-nums">
+            <p className="text-xs text-[#5A5F58] dark:text-[#9C9F97] font-mono tabular-nums">
               7-Day Total:{' '}
               <strong className="text-[var(--accent-ink)]">
                 {formatMinutesLabel(total7dMinutes)}
               </strong>{' '}
               · Daily Avg:{' '}
-              <strong className="text-stone-900 dark:text-stone-100">
+              <strong className="text-[#1E211E] dark:text-[#ECEBE6]">
                 {formatMinutesLabel(avg7dMinutes)}
               </strong>{' '}
               · Recorded automatically by the header timer or logged manually.
@@ -762,7 +762,7 @@ export const StatsTab: React.FC<StatsTabProps> = ({
               value={logDateKey}
               onChange={(e) => setLogDateKey(e.target.value)}
               aria-label="Study session date"
-              className="bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-300 dark:border-stone-700 text-xs rounded-lg px-2.5 py-1.5 text-stone-900 dark:text-stone-100 focus:outline-none focus:border-[var(--accent-solid)]"
+              className="bg-[#EDEBE4] dark:bg-[#141615] border border-[#D8D5CB] dark:border-[#2B2F2C] text-xs rounded-lg px-2.5 py-1.5 text-[#1E211E] dark:text-[#ECEBE6] focus:outline-none focus:border-[var(--accent-solid)]"
             >
               {last7Days.map((day) => (
                 <option key={day.dateKey} value={day.dateKey}>
@@ -777,7 +777,7 @@ export const StatsTab: React.FC<StatsTabProps> = ({
               value={logMinutes}
               onChange={(e) => setLogMinutes(e.target.value)}
               aria-label="Study duration in minutes"
-              className="w-20 bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-300 dark:border-stone-700 text-xs font-mono rounded-lg px-2.5 py-1.5 text-stone-900 dark:text-stone-100 focus:outline-none focus:border-[var(--accent-solid)]"
+              className="w-20 bg-[#EDEBE4] dark:bg-[#141615] border border-[#D8D5CB] dark:border-[#2B2F2C] text-xs font-mono rounded-lg px-2.5 py-1.5 text-[#1E211E] dark:text-[#ECEBE6] focus:outline-none focus:border-[var(--accent-solid)]"
             />
             <button
               type="submit"
@@ -802,20 +802,20 @@ export const StatsTab: React.FC<StatsTabProps> = ({
                 strokeDasharray="3 3"
                 vertical={false}
                 stroke="currentColor"
-                className="text-stone-200 dark:text-stone-800"
+                className="text-[#E4E2DA] dark:text-[#2B2F2C]"
               />
               <XAxis
                 dataKey="shortDay"
                 tickLine={false}
                 axisLine={false}
-                tick={{ fill: '#78716c', fontSize: 11, fontFamily: 'var(--font-mono)' }}
+                tick={{ fill: '#7A7E75', fontSize: 11, fontFamily: 'var(--font-mono)' }}
               />
               <YAxis
                 allowDecimals={false}
                 tickLine={false}
                 axisLine={false}
                 unit="m"
-                tick={{ fill: '#78716c', fontSize: 11, fontFamily: 'var(--font-mono)' }}
+                tick={{ fill: '#7A7E75', fontSize: 11, fontFamily: 'var(--font-mono)' }}
               />
               <Tooltip
                 cursor={{ stroke: 'var(--accent-solid)', strokeOpacity: 0.35 }}
@@ -826,8 +826,8 @@ export const StatsTab: React.FC<StatsTabProps> = ({
                     minutes: number;
                   };
                   return (
-                    <div className="bg-white dark:bg-[#0D1015] border border-stone-200 dark:border-stone-700 rounded-lg px-3 py-2 shadow-lg text-xs">
-                      <p className="text-stone-500 dark:text-stone-400">{item.fullLabel}</p>
+                    <div className="bg-[#FFFFFF] dark:bg-[#1B1E1C] border border-[#E4E2DA] dark:border-[#2B2F2C] rounded-lg px-3 py-2 shadow-lg text-xs">
+                      <p className="text-[#5A5F58] dark:text-[#9C9F97]">{item.fullLabel}</p>
                       <p className="font-mono font-bold text-[var(--accent-ink)] mt-0.5">
                         {formatMinutesLabel(item.minutes)} ({item.minutes} min)
                       </p>
@@ -844,7 +844,7 @@ export const StatsTab: React.FC<StatsTabProps> = ({
                   r: 4,
                   fill: 'var(--accent-solid)',
                   strokeWidth: 2,
-                  stroke: '#14171D',
+                  stroke: '#FFFFFF',
                 }}
                 activeDot={{
                   r: 6,
@@ -857,21 +857,21 @@ export const StatsTab: React.FC<StatsTabProps> = ({
       </div>
 
       {/* Progress History Ledger (Paginated) */}
-      <div className="bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 rounded-xl overflow-hidden">
-        <div className="px-5 py-3 border-b border-stone-200 dark:border-stone-800 flex items-center justify-between gap-3">
-          <span className="text-xs font-semibold text-stone-900 dark:text-stone-100">
+      <div className="bg-[#FFFFFF] dark:bg-[#1B1E1C] border border-[#E4E2DA] dark:border-[#2B2F2C] rounded-[12px] overflow-hidden shadow-[0_2px_8px_rgba(24,24,21,0.03)] dark:shadow-none">
+        <div className="px-5 py-3 bg-[#FAF9F5] dark:bg-[#171A18] border-b border-[#E4E2DA] dark:border-[#2B2F2C] flex items-center justify-between gap-3">
+          <span className="text-xs font-semibold text-[#1E211E] dark:text-[#ECEBE6]">
             Progress History ({logs.length})
           </span>
           {historyTotalPages > 1 && (
             <div className="flex items-center gap-1.5 text-xs font-mono">
-              <span className="text-stone-500 dark:text-stone-400">
+              <span className="text-[#5A5F58] dark:text-[#9C9F97]">
                 {safeHistoryPage + 1}/{historyTotalPages}
               </span>
               <button
                 type="button"
                 disabled={safeHistoryPage <= 0}
                 onClick={() => setHistoryPage((p) => Math.max(0, p - 1))}
-                className="p-1 bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-300 dark:border-stone-700 rounded disabled:opacity-40 cursor-pointer"
+                className="p-1 bg-[#FFFFFF] dark:bg-[#141615] border border-[#D8D5CB] dark:border-[#2B2F2C] text-[#1E211E] dark:text-[#ECEBE6] rounded disabled:opacity-40 cursor-pointer"
                 aria-label="Previous history page"
               >
                 <ArrowLeft className="w-3.5 h-3.5" />
@@ -880,7 +880,7 @@ export const StatsTab: React.FC<StatsTabProps> = ({
                 type="button"
                 disabled={safeHistoryPage >= historyTotalPages - 1}
                 onClick={() => setHistoryPage((p) => Math.min(historyTotalPages - 1, p + 1))}
-                className="p-1 bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-300 dark:border-stone-700 rounded disabled:opacity-40 cursor-pointer"
+                className="p-1 bg-[#FFFFFF] dark:bg-[#141615] border border-[#D8D5CB] dark:border-[#2B2F2C] text-[#1E211E] dark:text-[#ECEBE6] rounded disabled:opacity-40 cursor-pointer"
                 aria-label="Next history page"
               >
                 <ArrowRight className="w-3.5 h-3.5" />
@@ -889,11 +889,11 @@ export const StatsTab: React.FC<StatsTabProps> = ({
           )}
         </div>
         {logs.length === 0 ? (
-          <div className="p-8 text-center text-xs text-stone-500 dark:text-stone-400">
+          <div className="p-8 text-center text-xs text-[#5A5F58] dark:text-[#9C9F97]">
             No practice papers completed yet. Log a score from the Practice tab to track your progress.
           </div>
         ) : (
-          <div className="divide-y divide-stone-200 dark:divide-stone-800">
+          <div className="divide-y divide-[#E4E2DA] dark:divide-[#2B2F2C]">
             {pagedLogs.map((l) => {
               const pct = l.total > 0 ? Math.round((l.marks / l.total) * 100) : 0;
               const g = evaluateCambridgeGrade({
@@ -908,10 +908,10 @@ export const StatsTab: React.FC<StatsTabProps> = ({
                 <div key={l.id} className="px-5 py-3 space-y-1 text-xs">
                   <div className="flex items-center justify-between gap-3">
                     <div className="min-w-0 flex-1">
-                      <p className="font-semibold text-stone-900 dark:text-stone-100 truncate">
+                      <p className="font-semibold text-[#1E211E] dark:text-[#ECEBE6] truncate">
                         {l.name}
                       </p>
-                      <p className="text-stone-500 dark:text-stone-400">
+                      <p className="text-[#5A5F58] dark:text-[#9C9F97]">
                         Completed on {l.date}
                         {g.cutoffA !== undefined && (
                           <span className="font-mono"> · Grade A cutoff &ge; {g.cutoffA}</span>
@@ -919,7 +919,7 @@ export const StatsTab: React.FC<StatsTabProps> = ({
                       </p>
                     </div>
                     <div className="flex items-center gap-3 shrink-0 font-mono tabular-nums">
-                      <span className="text-stone-800 dark:text-stone-200 font-semibold">
+                      <span className="text-[#1E211E] dark:text-[#ECEBE6] font-semibold">
                         {l.marks} / {l.total} ({pct}%)
                       </span>
                       <span className={`font-bold ${g.colorClass}`}>Grade {g.grade}</span>
@@ -927,14 +927,14 @@ export const StatsTab: React.FC<StatsTabProps> = ({
                         type="button"
                         onClick={() => onDeleteLog(l.id)}
                         aria-label={`Delete log for ${l.name}`}
-                        className="text-stone-400 hover:text-rose-600 dark:hover:text-rose-400 p-1 cursor-pointer"
+                        className="text-[#7A7E75] dark:text-[#7E8279] hover:text-[#B83232] dark:hover:text-[#F28B82] p-1 cursor-pointer"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
                     </div>
                   </div>
                   {l.notes && (
-                    <p className="text-stone-600 dark:text-stone-400 pt-1">{l.notes}</p>
+                    <p className="text-[#5A5F58] dark:text-[#9C9F97] pt-1">{l.notes}</p>
                   )}
                 </div>
               );
@@ -948,13 +948,13 @@ export const StatsTab: React.FC<StatsTabProps> = ({
       {/* Sub-tab 4: Peer Comparison, Flagged Papers, Weak Topics, Journal & Backup */}
       {subTab === 'review' && (
       <div className="space-y-5">
-      <div className="bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 p-5 rounded-xl space-y-4">
+      <div className="bg-[#FFFFFF] dark:bg-[#1B1E1C] border border-[#E4E2DA] dark:border-[#2B2F2C] p-5 rounded-[12px] space-y-4 shadow-[0_2px_8px_rgba(24,24,21,0.03)] dark:shadow-none">
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
           <div>
-            <h3 className="text-sm font-semibold text-stone-900 dark:text-stone-100">
+            <h3 className="text-sm font-semibold text-[#1E211E] dark:text-[#ECEBE6]">
               Peer Comparison &amp; JSON Backup
             </h3>
-            <p className="text-xs text-stone-500 dark:text-stone-400">
+            <p className="text-xs text-[#5A5F58] dark:text-[#9C9F97]">
               Share score snippets with classmates or restore from a saved JSON archive.
             </p>
           </div>
@@ -970,7 +970,7 @@ export const StatsTab: React.FC<StatsTabProps> = ({
             <button
               type="button"
               onClick={() => setSnippetModalOpen(true)}
-              className="px-3 py-1.5 bg-[#FAF8F4] dark:bg-[#1B1F27] border border-stone-300 dark:border-stone-700 text-stone-800 dark:text-stone-200 text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 cursor-pointer"
+              className="px-3 py-1.5 bg-[#FFFFFF] dark:bg-[#141615] border border-[#D8D5CB] dark:border-[#2B2F2C] hover:border-[var(--accent-solid)] text-[#1E211E] dark:text-[#ECEBE6] text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 cursor-pointer"
             >
               <FileInput className="w-3.5 h-3.5" />
               <span>Import Peer</span>
@@ -978,12 +978,12 @@ export const StatsTab: React.FC<StatsTabProps> = ({
             <button
               type="button"
               onClick={handleExportBackup}
-              className="px-3 py-1.5 bg-[#FAF8F4] dark:bg-[#1B1F27] border border-stone-300 dark:border-stone-700 text-stone-800 dark:text-stone-200 text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 cursor-pointer"
+              className="px-3 py-1.5 bg-[#FFFFFF] dark:bg-[#141615] border border-[#D8D5CB] dark:border-[#2B2F2C] hover:border-[var(--accent-solid)] text-[#1E211E] dark:text-[#ECEBE6] text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 cursor-pointer"
             >
               <Download className="w-3.5 h-3.5" />
               <span>Backup JSON</span>
             </button>
-            <label className="px-3 py-1.5 bg-[#FAF8F4] dark:bg-[#1B1F27] border border-stone-300 dark:border-stone-700 text-stone-800 dark:text-stone-200 text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 cursor-pointer">
+            <label className="px-3 py-1.5 bg-[#FFFFFF] dark:bg-[#141615] border border-[#D8D5CB] dark:border-[#2B2F2C] hover:border-[var(--accent-solid)] text-[#1E211E] dark:text-[#ECEBE6] text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 cursor-pointer">
               <Upload className="w-3.5 h-3.5" />
               <span>Restore JSON</span>
               <input
@@ -997,7 +997,7 @@ export const StatsTab: React.FC<StatsTabProps> = ({
         </div>
 
         {Object.keys(peerData).length > 0 && (
-          <div className="divide-y divide-stone-200 dark:divide-stone-800 pt-2 border-t border-stone-200 dark:border-stone-800">
+          <div className="divide-y divide-[#E4E2DA] dark:divide-[#2B2F2C] pt-2 border-t border-[#E4E2DA] dark:border-[#2B2F2C]">
             {Object.entries(peerData).map(([peerUser, pLogs]) => {
               const pAvg =
                 pLogs.length > 0
@@ -1014,10 +1014,10 @@ export const StatsTab: React.FC<StatsTabProps> = ({
                   className="py-2.5 flex justify-between items-center text-xs"
                 >
                   <div>
-                    <span className="font-semibold text-stone-900 dark:text-stone-100 capitalize">
+                    <span className="font-semibold text-[#1E211E] dark:text-[#ECEBE6] capitalize">
                       {peerUser}
                     </span>
-                    <span className="text-stone-500 dark:text-stone-400 font-mono ml-2">
+                    <span className="text-[#5A5F58] dark:text-[#9C9F97] font-mono ml-2">
                       · {pLogs.length} papers
                     </span>
                   </div>
@@ -1032,28 +1032,28 @@ export const StatsTab: React.FC<StatsTabProps> = ({
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        <div className="bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 rounded-xl p-5 space-y-3">
-          <h4 className="text-xs font-semibold text-amber-700 dark:text-amber-400 flex items-center gap-1.5 border-b border-stone-200 dark:border-stone-800 pb-2.5">
+        <div className="bg-[#FFFFFF] dark:bg-[#1B1E1C] border border-[#E4E2DA] dark:border-[#2B2F2C] rounded-[12px] p-5 space-y-3 shadow-[0_2px_8px_rgba(24,24,21,0.03)] dark:shadow-none">
+          <h4 className="text-xs font-semibold text-[#B4690E] dark:text-[#E3A04F] flex items-center gap-1.5 border-b border-[#E4E2DA] dark:border-[#2B2F2C] pb-2.5">
             <Star className="w-3.5 h-3.5" />
             <span>Flagged for Review</span>
           </h4>
           {flagged.length === 0 ? (
-            <p className="text-xs text-stone-500 dark:text-stone-400">
+            <p className="text-xs text-[#5A5F58] dark:text-[#9C9F97]">
               No papers flagged for review yet.
             </p>
           ) : (
-            <div className="divide-y divide-stone-200 dark:divide-stone-800 text-xs">
+            <div className="divide-y divide-[#E4E2DA] dark:divide-[#2B2F2C] text-xs">
               {flagged.map((f) => (
                 <div
                   key={f.code}
                   className="py-2.5 flex justify-between items-center gap-2"
                 >
-                  <span className="text-stone-800 dark:text-stone-200 truncate">{f.name}</span>
+                  <span className="text-[#1E211E] dark:text-[#ECEBE6] truncate">{f.name}</span>
                   <button
                     type="button"
                     onClick={() => onToggleFlag(f.code, f.name)}
                     aria-label={`Remove ${f.name} from review list`}
-                    className="text-rose-600 dark:text-rose-400 cursor-pointer shrink-0"
+                    className="text-[#B83232] dark:text-[#F28B82] cursor-pointer shrink-0"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
@@ -1063,21 +1063,21 @@ export const StatsTab: React.FC<StatsTabProps> = ({
           )}
         </div>
 
-        <div className="bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 rounded-xl p-5 space-y-3">
-          <h4 className="text-xs font-semibold text-rose-700 dark:text-rose-400 flex items-center gap-1.5 border-b border-stone-200 dark:border-stone-800 pb-2.5">
+        <div className="bg-[#FFFFFF] dark:bg-[#1B1E1C] border border-[#E4E2DA] dark:border-[#2B2F2C] rounded-[12px] p-5 space-y-3 shadow-[0_2px_8px_rgba(24,24,21,0.03)] dark:shadow-none">
+          <h4 className="text-xs font-semibold text-[#B83232] dark:text-[#F28B82] flex items-center gap-1.5 border-b border-[#E4E2DA] dark:border-[#2B2F2C] pb-2.5">
             <AlertTriangle className="w-3.5 h-3.5" />
             <span>Focus Priority (Weak Topics)</span>
           </h4>
           {weakTopics.length === 0 ? (
-            <p className="text-xs text-stone-500 dark:text-stone-400">
+            <p className="text-xs text-[#5A5F58] dark:text-[#9C9F97]">
               No weak topics rated yet. Rate topics in the Topics tab.
             </p>
           ) : (
-            <div className="divide-y divide-stone-200 dark:divide-stone-800">
+            <div className="divide-y divide-[#E4E2DA] dark:divide-[#2B2F2C]">
               {weakTopics.map((wt) => (
                 <div
                   key={wt}
-                  className="py-2 font-mono text-xs text-rose-700 dark:text-rose-300"
+                  className="py-2 font-mono text-xs text-[#B83232] dark:text-[#F28B82]"
                 >
                   {wt}
                 </div>
@@ -1088,24 +1088,24 @@ export const StatsTab: React.FC<StatsTabProps> = ({
       </div>
 
       {/* Mistakes Journal */}
-      <div className="bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 rounded-xl p-5 space-y-3">
-        <h4 className="text-xs font-semibold text-[var(--accent-ink)] flex items-center gap-1.5 border-b border-stone-200 dark:border-stone-800 pb-2.5">
+      <div className="bg-[#FFFFFF] dark:bg-[#1B1E1C] border border-[#E4E2DA] dark:border-[#2B2F2C] rounded-[12px] p-5 space-y-3 shadow-[0_2px_8px_rgba(24,24,21,0.03)] dark:shadow-none">
+        <h4 className="text-xs font-semibold text-[var(--accent-ink)] flex items-center gap-1.5 border-b border-[#E4E2DA] dark:border-[#2B2F2C] pb-2.5">
           <BookMarked className="w-3.5 h-3.5" />
           <span>Mistakes &amp; Revision Journal</span>
         </h4>
         {logsWithNotes.length === 0 ? (
-          <p className="text-xs text-stone-500 dark:text-stone-400">
+          <p className="text-xs text-[#5A5F58] dark:text-[#9C9F97]">
             No revision notes added yet. Add notes when logging your scores.
           </p>
         ) : (
-          <div className="divide-y divide-stone-200 dark:divide-stone-800 text-xs">
+          <div className="divide-y divide-[#E4E2DA] dark:divide-[#2B2F2C] text-xs">
             {logsWithNotes.map((l) => (
               <div key={l.id} className="py-3 space-y-1">
-                <div className="flex justify-between font-semibold text-stone-900 dark:text-stone-100 gap-3">
+                <div className="flex justify-between font-semibold text-[#1E211E] dark:text-[#ECEBE6] gap-3">
                   <span>{l.name}</span>
-                  <span className="text-stone-500 font-mono tabular-nums shrink-0">{l.date}</span>
+                  <span className="text-[#5A5F58] dark:text-[#9C9F97] font-mono tabular-nums shrink-0">{l.date}</span>
                 </div>
-                <p className="text-stone-600 dark:text-stone-400 leading-relaxed">{l.notes}</p>
+                <p className="text-[#5A5F58] dark:text-[#9C9F97] leading-relaxed">{l.notes}</p>
               </div>
             ))}
           </div>

@@ -53,7 +53,7 @@ interface AccountTabProps {
 }
 
 const ACCENT_OPTIONS: Array<{ id: AccentId; label: string; swatch: string }> = [
-  { id: 'forest', label: 'Forest', swatch: '#166534' },
+  { id: 'forest', label: 'Forest', swatch: '#156145' },
   { id: 'cobalt', label: 'Cobalt', swatch: '#1d4ed8' },
   { id: 'ochre', label: 'Ochre', swatch: '#b45309' },
   { id: 'crimson', label: 'Crimson', swatch: '#be123c' },
@@ -389,21 +389,21 @@ export const AccountTab: React.FC<AccountTabProps> = ({
 
   return (
     <section className="space-y-8">
-      <div className="border-b border-stone-200 dark:border-stone-800 pb-5 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+      <div className="border-b border-[#E4E2DA] dark:border-[#2B2F2C] pb-5 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
-          <p className="text-xs font-mono uppercase tracking-widest text-stone-500 dark:text-stone-400">
+          <p className="text-xs font-mono uppercase tracking-widest text-[#5A5F58] dark:text-[#9C9F97]">
             Account &amp; Workspace Settings
           </p>
-          <h2 className="font-display text-2xl sm:text-3xl font-semibold text-stone-900 dark:text-stone-50 mt-1">
+          <h2 className="font-display text-2xl sm:text-3xl font-medium tracking-[-0.015em] text-[#1E211E] dark:text-[#ECEBE6] mt-1">
             {account.name}
           </h2>
-          <p className="text-xs text-stone-500 dark:text-stone-400 font-mono mt-1">
+          <p className="text-xs text-[#5A5F58] dark:text-[#9C9F97] font-mono mt-1">
             {account.email} · {account.emailVerified !== false ? 'Verified' : 'Unverified'}
             {account.googleConnected ? ' · Google connected' : ''} · Joined{' '}
             {new Date(account.createdAt).toLocaleDateString()}
           </p>
           {account.pendingEmail && (
-            <div className="mt-2.5 flex flex-wrap items-center gap-2 text-xs text-amber-800 dark:text-amber-300">
+            <div className="mt-2.5 flex flex-wrap items-center gap-2 text-xs text-[#B4690E] dark:text-[#E3A04F]">
               <span>
                 Pending switch to <strong className="font-mono">{account.pendingEmail}</strong>
               </span>
@@ -411,7 +411,7 @@ export const AccountTab: React.FC<AccountTabProps> = ({
                 type="button"
                 disabled={resendingPending}
                 onClick={handleResendPendingEmail}
-                className="px-2.5 py-1 bg-amber-100 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-700 rounded-md font-semibold cursor-pointer"
+                className="px-2.5 py-1 bg-[#FDF8EE] dark:bg-[#281F12] border border-[#E5CFA8] dark:border-[#533D1B] rounded-md font-semibold cursor-pointer"
               >
                 {resendingPending ? 'Sending...' : 'Resend Email'}
               </button>
@@ -431,7 +431,7 @@ export const AccountTab: React.FC<AccountTabProps> = ({
         <button
           type="button"
           onClick={onLogout}
-          className="px-4 py-2 bg-white dark:bg-[#14171D] border border-stone-300 dark:border-stone-700 hover:border-stone-500 text-stone-800 dark:text-stone-200 text-xs font-semibold rounded-lg inline-flex items-center gap-2 self-start sm:self-auto cursor-pointer"
+          className="px-4 py-2 bg-[#FFFFFF] dark:bg-[#1B1E1C] border border-[#D8D5CB] dark:border-[#2B2F2C] hover:border-[var(--accent-solid)] text-[#1E211E] dark:text-[#ECEBE6] text-xs font-semibold rounded-lg inline-flex items-center gap-2 self-start sm:self-auto cursor-pointer"
         >
           <LogOut className="w-3.5 h-3.5" />
           <span>Sign Out</span>
@@ -441,16 +441,16 @@ export const AccountTab: React.FC<AccountTabProps> = ({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
         {/* Left column: Quick Appearance Customizer */}
         <div className="lg:col-span-4 space-y-6">
-          <div className="bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 rounded-xl p-5 space-y-5">
-            <div className="flex items-center gap-2 border-b border-stone-200 dark:border-stone-800 pb-3">
+          <div className="bg-[#FFFFFF] dark:bg-[#1B1E1C] border border-[#E4E2DA] dark:border-[#2B2F2C] rounded-[12px] p-5 space-y-5 shadow-[0_2px_8px_rgba(24,24,21,0.03)] dark:shadow-none">
+            <div className="flex items-center gap-2 border-b border-[#E4E2DA] dark:border-[#2B2F2C] pb-3">
               <Palette className="w-4 h-4 text-[var(--accent-ink)]" />
-              <h3 className="text-sm font-semibold text-stone-900 dark:text-stone-100">
+              <h3 className="text-sm font-semibold text-[#1E211E] dark:text-[#ECEBE6]">
                 Curriculum &amp; Workspace
               </h3>
             </div>
 
-            <div className="space-y-2 pb-4 border-b border-stone-200 dark:border-stone-800">
-              <label className="block text-xs font-medium text-stone-600 dark:text-stone-400">
+            <div className="space-y-2 pb-4 border-b border-[#E4E2DA] dark:border-[#2B2F2C]">
+              <label className="block text-xs font-medium text-[#5A5F58] dark:text-[#9C9F97]">
                 Curriculum Track
               </label>
               <div className="grid grid-cols-3 gap-1.5">
@@ -475,7 +475,7 @@ export const AccountTab: React.FC<AccountTabProps> = ({
                       className={`py-2 px-2 rounded-lg border text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap ${
                         active
                           ? 'bg-[var(--accent-solid)] text-[var(--accent-fg)] border-transparent'
-                          : 'bg-[#FAF8F4] dark:bg-[#0D1015] border-stone-200 dark:border-stone-800 text-stone-700 dark:text-stone-300 hover:border-[var(--accent-solid)]'
+                          : 'bg-[#EDEBE4] dark:bg-[#141615] border-[#D8D5CB] dark:border-[#2B2F2C] text-[#5A5F58] dark:text-[#9C9F97] hover:border-[var(--accent-solid)] hover:text-[#1E211E] dark:hover:text-[#ECEBE6]'
                       }`}
                     >
                       {opt.label}
@@ -483,13 +483,13 @@ export const AccountTab: React.FC<AccountTabProps> = ({
                   );
                 })}
               </div>
-              <p className="text-[11px] text-stone-500 dark:text-stone-400 leading-relaxed">
+              <p className="text-[11px] text-[#5A5F58] dark:text-[#9C9F97] leading-relaxed">
                 Filters past papers, syllabus checklist, topical generator &amp; flashcard decks so you only drill your active exam tier.
               </p>
             </div>
 
             <div className="space-y-2">
-              <label className="block text-xs font-medium text-stone-600 dark:text-stone-400">
+              <label className="block text-xs font-medium text-[#5A5F58] dark:text-[#9C9F97]">
                 Surface Mode
               </label>
               <div className="grid grid-cols-2 gap-2">
@@ -505,7 +505,7 @@ export const AccountTab: React.FC<AccountTabProps> = ({
                       className={`py-2 px-3 rounded-lg border text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
                         active
                           ? 'bg-[var(--accent-solid)] text-[var(--accent-fg)] border-transparent'
-                          : 'bg-[#FAF8F4] dark:bg-[#0D1015] border-stone-200 dark:border-stone-800 text-stone-700 dark:text-stone-300'
+                          : 'bg-[#EDEBE4] dark:bg-[#141615] border-[#D8D5CB] dark:border-[#2B2F2C] text-[#5A5F58] dark:text-[#9C9F97] hover:text-[#1E211E] dark:hover:text-[#ECEBE6]'
                       }`}
                     >
                       {mode === 'light' ? (
@@ -521,7 +521,7 @@ export const AccountTab: React.FC<AccountTabProps> = ({
             </div>
 
             <div className="space-y-2">
-              <label className="block text-xs font-medium text-stone-600 dark:text-stone-400">
+              <label className="block text-xs font-medium text-[#5A5F58] dark:text-[#9C9F97]">
                 Accent Ink
               </label>
               <div className="grid grid-cols-2 gap-2">
@@ -536,8 +536,8 @@ export const AccountTab: React.FC<AccountTabProps> = ({
                       }
                       className={`py-2 px-3 rounded-lg border text-xs font-medium inline-flex items-center gap-2 cursor-pointer transition-colors ${
                         active
-                          ? 'border-[var(--accent-solid)] bg-[var(--accent-wash)] text-stone-900 dark:text-white font-semibold'
-                          : 'border-stone-200 dark:border-stone-800 bg-[#FAF8F4] dark:bg-[#0D1015] text-stone-700 dark:text-stone-300'
+                          ? 'border-[var(--accent-solid)] bg-[var(--accent-wash)] text-[#1E211E] dark:text-[#ECEBE6] font-semibold'
+                          : 'border-[#D8D5CB] dark:border-[#2B2F2C] bg-[#EDEBE4] dark:bg-[#141615] text-[#5A5F58] dark:text-[#9C9F97]'
                       }`}
                     >
                       <span
@@ -553,7 +553,7 @@ export const AccountTab: React.FC<AccountTabProps> = ({
             </div>
 
             <div className="space-y-2">
-              <label className="block text-xs font-medium text-stone-600 dark:text-stone-400">
+              <label className="block text-xs font-medium text-[#5A5F58] dark:text-[#9C9F97]">
                 Layout Density
               </label>
               <div className="grid grid-cols-2 gap-2">
@@ -569,7 +569,7 @@ export const AccountTab: React.FC<AccountTabProps> = ({
                       className={`py-2 px-3 rounded-lg border text-xs font-semibold capitalize cursor-pointer ${
                         active
                           ? 'bg-[var(--accent-solid)] text-[var(--accent-fg)] border-transparent'
-                          : 'bg-[#FAF8F4] dark:bg-[#0D1015] border-stone-200 dark:border-stone-800 text-stone-700 dark:text-stone-300'
+                          : 'bg-[#EDEBE4] dark:bg-[#141615] border-[#D8D5CB] dark:border-[#2B2F2C] text-[#5A5F58] dark:text-[#9C9F97] hover:text-[#1E211E] dark:hover:text-[#ECEBE6]'
                       }`}
                     >
                       {d}
@@ -579,8 +579,8 @@ export const AccountTab: React.FC<AccountTabProps> = ({
               </div>
             </div>
 
-            <div className="space-y-2 pt-2 border-t border-stone-200 dark:border-stone-800">
-              <label className="block text-xs font-medium text-stone-600 dark:text-stone-400">
+            <div className="space-y-2 pt-2 border-t border-[#E4E2DA] dark:border-[#2B2F2C]">
+              <label className="block text-xs font-medium text-[#5A5F58] dark:text-[#9C9F97]">
                 Default Study Timer Preset
               </label>
               <div className="flex flex-wrap gap-1.5">
@@ -597,7 +597,7 @@ export const AccountTab: React.FC<AccountTabProps> = ({
                     className={`px-2.5 py-1 rounded-md text-xs font-mono cursor-pointer border ${
                       prefs.defaultTimerMinutes === mins
                         ? 'bg-[var(--accent-solid)] text-[var(--accent-fg)] border-transparent font-semibold'
-                        : 'bg-[#FAF8F4] dark:bg-[#0D1015] border-stone-200 dark:border-stone-800 text-stone-700 dark:text-stone-300'
+                        : 'bg-[#EDEBE4] dark:bg-[#141615] border-[#D8D5CB] dark:border-[#2B2F2C] text-[#5A5F58] dark:text-[#9C9F97]'
                     }`}
                   >
                     {mins}m
@@ -606,8 +606,8 @@ export const AccountTab: React.FC<AccountTabProps> = ({
               </div>
             </div>
 
-            <label className="flex items-center justify-between gap-3 pt-2 border-t border-stone-200 dark:border-stone-800 cursor-pointer">
-              <span className="text-xs text-stone-700 dark:text-stone-300">
+            <label className="flex items-center justify-between gap-3 pt-2 border-t border-[#E4E2DA] dark:border-[#2B2F2C] cursor-pointer">
+              <span className="text-xs text-[#1E211E] dark:text-[#ECEBE6]">
                 Notify when timer finishes
               </span>
               <input
@@ -623,9 +623,9 @@ export const AccountTab: React.FC<AccountTabProps> = ({
               />
             </label>
 
-            <div className="pt-2 border-t border-stone-200 dark:border-stone-800 space-y-2.5">
+            <div className="pt-2 border-t border-[#E4E2DA] dark:border-[#2B2F2C] space-y-2.5">
               <label className="flex items-center justify-between gap-3 cursor-pointer">
-                <span className="text-xs text-stone-700 dark:text-stone-300">
+                <span className="text-xs text-[#1E211E] dark:text-[#ECEBE6]">
                   Sound notifications (chimes)
                 </span>
                 <input
@@ -646,7 +646,7 @@ export const AccountTab: React.FC<AccountTabProps> = ({
               <button
                 type="button"
                 onClick={() => playSound('timer', true)}
-                className="w-full py-1.5 px-3 bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-200 dark:border-stone-800 hover:border-[var(--accent-solid)] rounded-lg text-xs font-medium text-stone-700 dark:text-stone-300 inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                className="w-full py-1.5 px-3 bg-[#FAF9F5] dark:bg-[#141615] border border-[#D8D5CB] dark:border-[#2B2F2C] hover:border-[var(--accent-solid)] rounded-lg text-xs font-medium text-[#1E211E] dark:text-[#ECEBE6] inline-flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 <Volume2 className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
                 <span>Test Notification Chime</span>
@@ -656,7 +656,7 @@ export const AccountTab: React.FC<AccountTabProps> = ({
                 <button
                   type="button"
                   onClick={onReplayTour}
-                  className="w-full py-1.5 px-3 bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-200 dark:border-stone-800 hover:border-[var(--accent-solid)] rounded-lg text-xs font-medium text-stone-700 dark:text-stone-300 inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                  className="w-full py-1.5 px-3 bg-[#FAF9F5] dark:bg-[#141615] border border-[#D8D5CB] dark:border-[#2B2F2C] hover:border-[var(--accent-solid)] rounded-lg text-xs font-medium text-[#1E211E] dark:text-[#ECEBE6] inline-flex items-center justify-center gap-1.5 cursor-pointer"
                 >
                   <Sparkles className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
                   <span>Replay Feature Walkthrough</span>
@@ -668,7 +668,7 @@ export const AccountTab: React.FC<AccountTabProps> = ({
 
         {/* Right column: Tabbed Profile, Security, Danger Zone */}
         <div className="lg:col-span-8 space-y-5">
-          <div className="inline-flex bg-white dark:bg-[#14171D] p-1 rounded-lg border border-stone-200 dark:border-stone-800 gap-1">
+          <div className="inline-flex bg-[#EDEBE4] dark:bg-[#141615] p-1 rounded-lg border border-[#D8D5CB] dark:border-[#2B2F2C] gap-1">
             {(
               [
                 { id: 'profile', label: 'Profile & Subjects' },
@@ -683,7 +683,7 @@ export const AccountTab: React.FC<AccountTabProps> = ({
                 className={`px-3 py-1.5 text-xs font-semibold rounded-md whitespace-nowrap cursor-pointer transition-colors ${
                   sectionTab === t.id
                     ? 'bg-[var(--accent-solid)] text-[var(--accent-fg)]'
-                    : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-white'
+                    : 'text-[#5A5F58] dark:text-[#9C9F97] hover:text-[#1E211E] dark:hover:text-[#ECEBE6]'
                 }`}
               >
                 {t.label}
@@ -694,42 +694,42 @@ export const AccountTab: React.FC<AccountTabProps> = ({
           {sectionTab === 'profile' && (
           <form
             onSubmit={handleSaveProfile}
-            className="bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 rounded-xl p-6 space-y-5"
+            className="bg-[#FFFFFF] dark:bg-[#1B1E1C] border border-[#E4E2DA] dark:border-[#2B2F2C] rounded-[12px] p-6 space-y-5 shadow-[0_2px_8px_rgba(24,24,21,0.03)] dark:shadow-none"
           >
-            <div className="flex items-center gap-2 border-b border-stone-200 dark:border-stone-800 pb-3">
+            <div className="flex items-center gap-2 border-b border-[#E4E2DA] dark:border-[#2B2F2C] pb-3">
               <UserCog className="w-4 h-4 text-[var(--accent-ink)]" />
-              <h3 className="text-sm font-semibold text-stone-900 dark:text-stone-100">
+              <h3 className="text-sm font-semibold text-[#1E211E] dark:text-[#ECEBE6]">
                 Profile &amp; Exam Customization
               </h3>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-medium text-stone-600 dark:text-stone-400 mb-1">
+                <label className="block text-xs font-medium text-[#5A5F58] dark:text-[#9C9F97] mb-1">
                   Display Name
                 </label>
                 <input
                   type="text"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  className="w-full bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-300 dark:border-stone-700 text-sm rounded-lg px-3 py-2 text-stone-900 dark:text-stone-100 focus:outline-none focus:border-[var(--accent-solid)]"
+                  className="w-full bg-[#EDEBE4] dark:bg-[#141615] border border-[#D8D5CB] dark:border-[#2B2F2C] text-sm rounded-lg px-3 py-2 text-[#1E211E] dark:text-[#ECEBE6] focus:outline-none focus:border-[var(--accent-solid)]"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-stone-600 dark:text-stone-400 mb-1">
+                <label className="block text-xs font-medium text-[#5A5F58] dark:text-[#9C9F97] mb-1">
                   Email Address
                 </label>
                 <input
                   type="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  className="w-full bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-300 dark:border-stone-700 text-sm rounded-lg px-3 py-2 text-stone-900 dark:text-stone-100 focus:outline-none focus:border-[var(--accent-solid)]"
+                  className="w-full bg-[#EDEBE4] dark:bg-[#141615] border border-[#D8D5CB] dark:border-[#2B2F2C] text-sm rounded-lg px-3 py-2 text-[#1E211E] dark:text-[#ECEBE6] focus:outline-none focus:border-[var(--accent-solid)]"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-stone-600 dark:text-stone-400 mb-1">
+                <label className="block text-xs font-medium text-[#5A5F58] dark:text-[#9C9F97] mb-1">
                   Exam Series Label
                 </label>
                 <input
@@ -737,24 +737,24 @@ export const AccountTab: React.FC<AccountTabProps> = ({
                   placeholder="e.g. May/June 2027"
                   value={examSessionLabel}
                   onChange={(e) => setExamSessionLabel(e.target.value)}
-                  className="w-full bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-300 dark:border-stone-700 text-sm rounded-lg px-3 py-2 text-stone-900 dark:text-stone-100 focus:outline-none focus:border-[var(--accent-solid)]"
+                  className="w-full bg-[#EDEBE4] dark:bg-[#141615] border border-[#D8D5CB] dark:border-[#2B2F2C] text-sm rounded-lg px-3 py-2 text-[#1E211E] dark:text-[#ECEBE6] focus:outline-none focus:border-[var(--accent-solid)]"
                 />
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-medium text-stone-600 dark:text-stone-400 mb-1">
+                  <label className="block text-xs font-medium text-[#5A5F58] dark:text-[#9C9F97] mb-1">
                     Countdown Date
                   </label>
                   <input
                     type="date"
                     value={examTargetDate}
                     onChange={(e) => setExamTargetDate(e.target.value)}
-                    className="w-full bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-300 dark:border-stone-700 text-xs rounded-lg px-2.5 py-2 text-stone-900 dark:text-stone-100 focus:outline-none focus:border-[var(--accent-solid)]"
+                    className="w-full bg-[#EDEBE4] dark:bg-[#141615] border border-[#D8D5CB] dark:border-[#2B2F2C] text-xs rounded-lg px-2.5 py-2 text-[#1E211E] dark:text-[#ECEBE6] focus:outline-none focus:border-[var(--accent-solid)]"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-stone-600 dark:text-stone-400 mb-1">
+                  <label className="block text-xs font-medium text-[#5A5F58] dark:text-[#9C9F97] mb-1">
                     Weekly Goal
                   </label>
                   <input
@@ -763,14 +763,14 @@ export const AccountTab: React.FC<AccountTabProps> = ({
                     max={50}
                     value={weeklyGoal}
                     onChange={(e) => setWeeklyGoal(e.target.value)}
-                    className="w-full bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-300 dark:border-stone-700 text-sm font-mono rounded-lg px-3 py-2 text-stone-900 dark:text-stone-100 focus:outline-none focus:border-[var(--accent-solid)]"
+                    className="w-full bg-[#EDEBE4] dark:bg-[#141615] border border-[#D8D5CB] dark:border-[#2B2F2C] text-sm font-mono rounded-lg px-3 py-2 text-[#1E211E] dark:text-[#ECEBE6] focus:outline-none focus:border-[var(--accent-solid)]"
                   />
                 </div>
               </div>
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-stone-600 dark:text-stone-400 mb-1">
+              <label className="block text-xs font-medium text-[#5A5F58] dark:text-[#9C9F97] mb-1">
                 Study Focus / Personal Note
               </label>
               <textarea
@@ -778,12 +778,12 @@ export const AccountTab: React.FC<AccountTabProps> = ({
                 placeholder="e.g. Targeting A* in 9701 & 9709; focus on Organic Synthesis and Mechanics."
                 value={bio}
                 onChange={(e) => setBio(e.target.value)}
-                className="w-full bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-300 dark:border-stone-700 text-sm rounded-lg px-3 py-2 text-stone-900 dark:text-stone-100 focus:outline-none focus:border-[var(--accent-solid)]"
+                className="w-full bg-[#EDEBE4] dark:bg-[#141615] border border-[#D8D5CB] dark:border-[#2B2F2C] text-sm rounded-lg px-3 py-2 text-[#1E211E] dark:text-[#ECEBE6] focus:outline-none focus:border-[var(--accent-solid)]"
               />
             </div>
 
             <div className="space-y-2">
-              <label className="block text-xs font-medium text-stone-600 dark:text-stone-400">
+              <label className="block text-xs font-medium text-[#5A5F58] dark:text-[#9C9F97]">
                 My Registered Subjects (sets workspace defaults)
               </label>
               <div className="flex flex-wrap gap-2">
@@ -796,8 +796,8 @@ export const AccountTab: React.FC<AccountTabProps> = ({
                       onClick={() => toggleSubject(sub.code)}
                       className={`px-3 py-1.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
                         selected
-                          ? 'bg-[var(--accent-wash)] border-[var(--accent-solid)] text-stone-900 dark:text-white font-semibold'
-                          : 'bg-[#FAF8F4] dark:bg-[#0D1015] border-stone-200 dark:border-stone-800 text-stone-600 dark:text-stone-400'
+                          ? 'bg-[var(--accent-wash)] border-[var(--accent-solid)] text-[#1E211E] dark:text-[#ECEBE6] font-semibold'
+                          : 'bg-[#FAF9F5] dark:bg-[#141615] border-[#D8D5CB] dark:border-[#2B2F2C] text-[#5A5F58] dark:text-[#9C9F97]'
                       }`}
                     >
                       {selected && <Check className="w-3 h-3 text-[var(--accent-ink)]" />}
@@ -808,7 +808,7 @@ export const AccountTab: React.FC<AccountTabProps> = ({
               </div>
             </div>
 
-            <div className="pt-2 flex justify-end border-t border-stone-200 dark:border-stone-800">
+            <div className="pt-2 flex justify-end border-t border-[#E4E2DA] dark:border-[#2B2F2C]">
               <button
                 type="submit"
                 disabled={savingProfile}
@@ -825,24 +825,24 @@ export const AccountTab: React.FC<AccountTabProps> = ({
           {sectionTab === 'security' && (
           <form
             onSubmit={handleChangePassword}
-            className="bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 rounded-xl p-6 space-y-4"
+            className="bg-[#FFFFFF] dark:bg-[#1B1E1C] border border-[#E4E2DA] dark:border-[#2B2F2C] rounded-[12px] p-6 space-y-4 shadow-[0_2px_8px_rgba(24,24,21,0.03)] dark:shadow-none"
           >
-            <div className="flex items-center justify-between gap-2 border-b border-stone-200 dark:border-stone-800 pb-3">
+            <div className="flex items-center justify-between gap-2 border-b border-[#E4E2DA] dark:border-[#2B2F2C] pb-3">
               <div className="flex items-center gap-2">
                 <KeyRound className="w-4 h-4 text-[var(--accent-ink)]" />
-                <h3 className="text-sm font-semibold text-stone-900 dark:text-stone-100">
+                <h3 className="text-sm font-semibold text-[#1E211E] dark:text-[#ECEBE6]">
                   {hasPassword ? 'Change Password' : 'Set a Portal Password (Optional)'}
                 </h3>
               </div>
               {!hasPassword && (
-                <span className="text-[11px] font-mono text-stone-500 dark:text-stone-400">
+                <span className="text-[11px] font-mono text-[#5A5F58] dark:text-[#9C9F97]">
                   Signed in via Google
                 </span>
               )}
             </div>
 
             {!hasPassword && (
-              <p className="text-xs text-stone-600 dark:text-stone-400">
+              <p className="text-xs text-[#5A5F58] dark:text-[#9C9F97]">
                 You currently sign in with Google. Add a password below only if you also want to log in with your email and password.
               </p>
             )}
@@ -850,7 +850,7 @@ export const AccountTab: React.FC<AccountTabProps> = ({
             <div className={`grid grid-cols-1 ${hasPassword ? 'sm:grid-cols-3' : 'sm:grid-cols-2'} gap-3`}>
               {hasPassword && (
                 <div>
-                  <label className="block text-xs text-stone-600 dark:text-stone-400 mb-1">
+                  <label className="block text-xs text-[#5A5F58] dark:text-[#9C9F97] mb-1">
                     Current Password
                   </label>
                   <input
@@ -859,12 +859,12 @@ export const AccountTab: React.FC<AccountTabProps> = ({
                     autoComplete="current-password"
                     value={currentPassword}
                     onChange={(e) => setCurrentPassword(e.target.value)}
-                    className="w-full bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-300 dark:border-stone-700 text-sm rounded-lg px-3 py-2 text-stone-900 dark:text-stone-100 focus:outline-none focus:border-[var(--accent-solid)]"
+                    className="w-full bg-[#EDEBE4] dark:bg-[#141615] border border-[#D8D5CB] dark:border-[#2B2F2C] text-sm rounded-lg px-3 py-2 text-[#1E211E] dark:text-[#ECEBE6] focus:outline-none focus:border-[var(--accent-solid)]"
                   />
                 </div>
               )}
               <div>
-                <label className="block text-xs text-stone-600 dark:text-stone-400 mb-1">
+                <label className="block text-xs text-[#5A5F58] dark:text-[#9C9F97] mb-1">
                   New Password
                 </label>
                 <input
@@ -874,11 +874,11 @@ export const AccountTab: React.FC<AccountTabProps> = ({
                   placeholder="Min 8 characters"
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
-                  className="w-full bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-300 dark:border-stone-700 text-sm rounded-lg px-3 py-2 text-stone-900 dark:text-stone-100 focus:outline-none focus:border-[var(--accent-solid)]"
+                  className="w-full bg-[#EDEBE4] dark:bg-[#141615] border border-[#D8D5CB] dark:border-[#2B2F2C] text-sm rounded-lg px-3 py-2 text-[#1E211E] dark:text-[#ECEBE6] focus:outline-none focus:border-[var(--accent-solid)]"
                 />
               </div>
               <div>
-                <label className="block text-xs text-stone-600 dark:text-stone-400 mb-1">
+                <label className="block text-xs text-[#5A5F58] dark:text-[#9C9F97] mb-1">
                   Confirm New Password
                 </label>
                 <input
@@ -887,7 +887,7 @@ export const AccountTab: React.FC<AccountTabProps> = ({
                   autoComplete="new-password"
                   value={confirmNewPassword}
                   onChange={(e) => setConfirmNewPassword(e.target.value)}
-                  className="w-full bg-[#FAF8F4] dark:bg-[#0D1015] border border-stone-300 dark:border-stone-700 text-sm rounded-lg px-3 py-2 text-stone-900 dark:text-stone-100 focus:outline-none focus:border-[var(--accent-solid)]"
+                  className="w-full bg-[#EDEBE4] dark:bg-[#141615] border border-[#D8D5CB] dark:border-[#2B2F2C] text-sm rounded-lg px-3 py-2 text-[#1E211E] dark:text-[#ECEBE6] focus:outline-none focus:border-[var(--accent-solid)]"
                 />
               </div>
             </div>
@@ -896,7 +896,7 @@ export const AccountTab: React.FC<AccountTabProps> = ({
               <button
                 type="submit"
                 disabled={savingPassword}
-                className="px-4 py-2 bg-[#FAF8F4] dark:bg-[#1B1F27] border border-stone-300 dark:border-stone-700 hover:border-stone-500 text-stone-900 dark:text-stone-100 text-xs font-semibold rounded-lg cursor-pointer"
+                className="px-4 py-2 bg-[#FFFFFF] dark:bg-[#141615] border border-[#D8D5CB] dark:border-[#2B2F2C] hover:border-[var(--accent-solid)] text-[#1E211E] dark:text-[#ECEBE6] text-xs font-semibold rounded-lg cursor-pointer"
               >
                 {savingPassword
                   ? 'Updating...'
@@ -910,12 +910,12 @@ export const AccountTab: React.FC<AccountTabProps> = ({
 
           {/* Data Management & Account Deletion */}
           {sectionTab === 'data' && (
-          <div className="bg-white dark:bg-[#14171D] border border-stone-200 dark:border-stone-800 rounded-xl p-6 space-y-5">
-            <div className="border-b border-stone-200 dark:border-stone-800 pb-3">
-              <h3 className="text-sm font-semibold text-stone-900 dark:text-stone-100">
+          <div className="bg-[#FFFFFF] dark:bg-[#1B1E1C] border border-[#E4E2DA] dark:border-[#2B2F2C] rounded-[12px] p-6 space-y-5 shadow-[0_2px_8px_rgba(24,24,21,0.03)] dark:shadow-none">
+            <div className="border-b border-[#E4E2DA] dark:border-[#2B2F2C] pb-3">
+              <h3 className="text-sm font-semibold text-[#1E211E] dark:text-[#ECEBE6]">
                 Data &amp; Account Deletion
               </h3>
-              <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5">
+              <p className="text-xs text-[#5A5F58] dark:text-[#9C9F97] mt-0.5">
                 Export your progress archive, reset study records, or permanently remove your account.
               </p>
             </div>
@@ -924,7 +924,7 @@ export const AccountTab: React.FC<AccountTabProps> = ({
               <button
                 type="button"
                 onClick={handleExportBackup}
-                className="px-4 py-2 bg-[#FAF8F4] dark:bg-[#1B1F27] border border-stone-300 dark:border-stone-700 text-stone-800 dark:text-stone-200 text-xs font-semibold rounded-lg inline-flex items-center gap-2 cursor-pointer"
+                className="px-4 py-2 bg-[#FFFFFF] dark:bg-[#141615] border border-[#D8D5CB] dark:border-[#2B2F2C] hover:border-[var(--accent-solid)] text-[#1E211E] dark:text-[#ECEBE6] text-xs font-semibold rounded-lg inline-flex items-center gap-2 cursor-pointer"
               >
                 <Download className="w-3.5 h-3.5" />
                 <span>Download Full Archive</span>
@@ -934,27 +934,27 @@ export const AccountTab: React.FC<AccountTabProps> = ({
                 <button
                   type="button"
                   onClick={() => setConfirmClearOpen(true)}
-                  className="px-4 py-2 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300 text-xs font-semibold rounded-lg cursor-pointer"
+                  className="px-4 py-2 bg-[#FDF8EE] dark:bg-[#281F12] border border-[#E5CFA8] dark:border-[#533D1B] text-[#B4690E] dark:text-[#E3A04F] text-xs font-semibold rounded-lg cursor-pointer"
                 >
                   Reset Study Progress
                 </button>
               ) : (
-                <div className="flex items-center gap-2 bg-amber-50 dark:bg-amber-950/30 border border-amber-300 dark:border-amber-800 rounded-lg px-3 py-1.5">
-                  <span className="text-xs text-amber-900 dark:text-amber-200">
+                <div className="flex items-center gap-2 bg-[#FDF8EE] dark:bg-[#281F12] border border-[#E5CFA8] dark:border-[#533D1B] rounded-lg px-3 py-1.5">
+                  <span className="text-xs text-[#B4690E] dark:text-[#E3A04F]">
                     Clear all logs &amp; topics?
                   </span>
                   <button
                     type="button"
                     disabled={clearingData}
                     onClick={handleClearStudyData}
-                    className="px-2.5 py-1 bg-amber-600 text-white text-xs font-semibold rounded cursor-pointer"
+                    className="px-2.5 py-1 bg-[#B4690E] text-white text-xs font-semibold rounded cursor-pointer"
                   >
                     {clearingData ? 'Clearing...' : 'Confirm'}
                   </button>
                   <button
                     type="button"
                     onClick={() => setConfirmClearOpen(false)}
-                    className="px-2 py-1 text-xs text-stone-600 dark:text-stone-300 cursor-pointer"
+                    className="px-2 py-1 text-xs text-[#5A5F58] dark:text-[#9C9F97] cursor-pointer"
                   >
                     Cancel
                   </button>
@@ -965,7 +965,7 @@ export const AccountTab: React.FC<AccountTabProps> = ({
                 <button
                   type="button"
                   onClick={() => setDeleteOpen(true)}
-                  className="px-4 py-2 bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 cursor-pointer"
+                  className="px-4 py-2 bg-[#FDF2F2] dark:bg-[#2A1515] border border-[#E8C5C5] dark:border-[#522727] text-[#B83232] dark:text-[#F28B82] text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                   <span>Delete Account</span>
@@ -976,9 +976,9 @@ export const AccountTab: React.FC<AccountTabProps> = ({
             {deleteOpen && (
               <form
                 onSubmit={handleDeleteAccount}
-                className="p-4 bg-rose-50 dark:bg-rose-950/25 border border-rose-200 dark:border-rose-800/70 rounded-xl space-y-3"
+                className="p-4 bg-[#FDF2F2] dark:bg-[#2A1515] border border-[#E8C5C5] dark:border-[#522727] rounded-[10px] space-y-3"
               >
-                <p className="text-xs font-semibold text-rose-800 dark:text-rose-300">
+                <p className="text-xs font-semibold text-[#B83232] dark:text-[#F28B82]">
                   Confirm permanent deletion: all scores, topic ratings, and account settings will be erased.
                 </p>
                 <div className="flex flex-col sm:flex-row gap-2.5">
@@ -990,7 +990,7 @@ export const AccountTab: React.FC<AccountTabProps> = ({
                       placeholder="Enter your current password to confirm"
                       value={deletePassword}
                       onChange={(e) => setDeletePassword(e.target.value)}
-                      className="flex-1 bg-white dark:bg-[#0D1015] border border-rose-300 dark:border-rose-800 text-sm rounded-lg px-3 py-2 text-stone-900 dark:text-stone-100 focus:outline-none"
+                      className="flex-1 bg-[#FFFFFF] dark:bg-[#141615] border border-[#E8C5C5] dark:border-[#522727] text-sm rounded-lg px-3 py-2 text-[#1E211E] dark:text-[#ECEBE6] focus:outline-none"
                     />
                   ) : (
                     <input
@@ -999,14 +999,14 @@ export const AccountTab: React.FC<AccountTabProps> = ({
                       placeholder={`Type ${account.email} to confirm`}
                       value={deleteConfirmEmail}
                       onChange={(e) => setDeleteConfirmEmail(e.target.value)}
-                      className="flex-1 bg-white dark:bg-[#0D1015] border border-rose-300 dark:border-rose-800 text-sm rounded-lg px-3 py-2 text-stone-900 dark:text-stone-100 focus:outline-none"
+                      className="flex-1 bg-[#FFFFFF] dark:bg-[#141615] border border-[#E8C5C5] dark:border-[#522727] text-sm rounded-lg px-3 py-2 text-[#1E211E] dark:text-[#ECEBE6] focus:outline-none"
                     />
                   )}
                   <div className="flex gap-2">
                     <button
                       type="submit"
                       disabled={deleting}
-                      className="px-4 py-2 bg-rose-700 hover:bg-rose-800 text-white text-xs font-semibold rounded-lg cursor-pointer disabled:opacity-60"
+                      className="px-4 py-2 bg-[#B83232] hover:opacity-90 text-white text-xs font-semibold rounded-lg cursor-pointer disabled:opacity-60"
                     >
                       {deleting ? 'Deleting...' : 'Permanently Delete'}
                     </button>
@@ -1017,7 +1017,7 @@ export const AccountTab: React.FC<AccountTabProps> = ({
                         setDeletePassword('');
                         setDeleteConfirmEmail('');
                       }}
-                      className="px-3 py-2 bg-white dark:bg-[#1B1F27] border border-stone-300 dark:border-stone-700 text-xs font-medium rounded-lg text-stone-700 dark:text-stone-300 cursor-pointer"
+                      className="px-3 py-2 bg-[#FFFFFF] dark:bg-[#1B1E1C] border border-[#D8D5CB] dark:border-[#2B2F2C] text-xs font-medium rounded-lg text-[#5A5F58] dark:text-[#9C9F97] cursor-pointer"
                     >
                       Cancel
                     </button>
@@ -1026,12 +1026,12 @@ export const AccountTab: React.FC<AccountTabProps> = ({
               </form>
             )}
 
-            <div className="pt-4 border-t border-stone-200 dark:border-stone-800 space-y-2.5">
+            <div className="pt-4 border-t border-[#E4E2DA] dark:border-[#2B2F2C] space-y-2.5">
               <div>
-                <h4 className="text-xs font-semibold text-stone-900 dark:text-stone-100">
+                <h4 className="text-xs font-semibold text-[#1E211E] dark:text-[#ECEBE6]">
                   Legal &amp; Cookie Preferences
                 </h4>
-                <p className="text-[11px] text-stone-500 dark:text-stone-400">
+                <p className="text-[11px] text-[#5A5F58] dark:text-[#9C9F97]">
                   Review platform terms or adjust your local cookie storage preference.
                 </p>
               </div>
@@ -1039,7 +1039,7 @@ export const AccountTab: React.FC<AccountTabProps> = ({
                 <button
                   type="button"
                   onClick={() => onOpenLegal?.('terms')}
-                  className="px-3 py-1.5 bg-[#FAF8F4] dark:bg-[#1B1F27] border border-stone-300 dark:border-stone-700 text-stone-800 dark:text-stone-200 text-xs font-medium rounded-lg inline-flex items-center gap-1.5 cursor-pointer hover:border-stone-400 dark:hover:border-stone-500"
+                  className="px-3 py-1.5 bg-[#FFFFFF] dark:bg-[#141615] border border-[#D8D5CB] dark:border-[#2B2F2C] text-[#1E211E] dark:text-[#ECEBE6] text-xs font-medium rounded-lg inline-flex items-center gap-1.5 cursor-pointer hover:border-[var(--accent-solid)]"
                 >
                   <FileText className="w-3.5 h-3.5" />
                   <span>Terms &amp; Conditions</span>
@@ -1047,7 +1047,7 @@ export const AccountTab: React.FC<AccountTabProps> = ({
                 <button
                   type="button"
                   onClick={() => onOpenLegal?.('privacy')}
-                  className="px-3 py-1.5 bg-[#FAF8F4] dark:bg-[#1B1F27] border border-stone-300 dark:border-stone-700 text-stone-800 dark:text-stone-200 text-xs font-medium rounded-lg inline-flex items-center gap-1.5 cursor-pointer hover:border-stone-400 dark:hover:border-stone-500"
+                  className="px-3 py-1.5 bg-[#FFFFFF] dark:bg-[#141615] border border-[#D8D5CB] dark:border-[#2B2F2C] text-[#1E211E] dark:text-[#ECEBE6] text-xs font-medium rounded-lg inline-flex items-center gap-1.5 cursor-pointer hover:border-[var(--accent-solid)]"
                 >
                   <ShieldCheck className="w-3.5 h-3.5" />
                   <span>Cookies &amp; Privacy</span>
@@ -1055,7 +1055,7 @@ export const AccountTab: React.FC<AccountTabProps> = ({
                 <button
                   type="button"
                   onClick={() => onOpenCookiePrefs?.()}
-                  className="px-3 py-1.5 bg-[#FAF8F4] dark:bg-[#1B1F27] border border-stone-300 dark:border-stone-700 text-stone-800 dark:text-stone-200 text-xs font-medium rounded-lg inline-flex items-center gap-1.5 cursor-pointer hover:border-stone-400 dark:hover:border-stone-500"
+                  className="px-3 py-1.5 bg-[#FFFFFF] dark:bg-[#141615] border border-[#D8D5CB] dark:border-[#2B2F2C] text-[#1E211E] dark:text-[#ECEBE6] text-xs font-medium rounded-lg inline-flex items-center gap-1.5 cursor-pointer hover:border-[var(--accent-solid)]"
                 >
                   <Cookie className="w-3.5 h-3.5" />
                   <span>Cookie Preferences</span>
